@@ -1,4 +1,12 @@
 # Specifiche di Progetto: Applicazione di Mappe Mentali AI
+## Problema affrontato
+Il progetto risponde alle criticità legate alla creazione di materiale compensativo per studenti con DSA (bambini, adolescenti e adulti):
+
+- **Unicità del metodo di studio:** Ogni persona con DSA elabora le informazioni in modo differente (mappe concettuali, riduzione del testo alle sole parole chiave, schemi illustrati o soluzioni ibride).
+- **Elevato costo temporale:** Realizzare manualmente schemi efficaci richiede un'enorme quantità di tempo. Per molti studenti universitari, questa fase preparatoria può durare mesi, rallentando l'intero percorso accademico.
+- **Rigidità dei software attuali:** Gli strumenti oggi disponibili offrono una bassa personalizzazione e impongono strutture di output predefinite, spesso incompatibili con le reali esigenze del singolo.
+
+**La soluzione proposta:** Sfruttare tecniche di IA per abbattere la rigidità dei software tradizionali, creando una piattaforma che impara dallo stile e dagli schemi dell'utente per generare mappe altamente personalizzate in una frazione del tempo.
 
 ## 1. Visione e Obiettivi del Progetto
 L'applicazione si ispira a strumenti esistenti come **Algoreducation**, **SuperMappeX** e **Geco (Anastasis)**, puntando a offrire un compromesso ideale tra automazione e controllo dell'utente:
