@@ -1,743 +1,396 @@
-# Architettura dell'applicazione di mappe concettuali assistite da AI
+# Architettura dell'Applicazione Adattiva di Schemi e Mappe per DSA (Local-First)
 
-## 1. Obiettivo
+## 1. Obiettivo e Principi Architetturali
 
-L'applicazione è una **PWA Local-First** per PC e tablet. Permette di
-importare PDF, estrarne il testo, generare mappe concettuali con un LLM,
-modificarle manualmente e salvarle sul dispositivo. Il cloud viene usato
-solo per le richieste AI: nell'MVP non sono previsti account, database
-cloud, archiviazione cloud dei PDF o sincronizzazione tra dispositivi.
+L'applicazione è una **PWA Local-First** per PC e tablet progettata per studenti con DSA. Permette di importare PDF (libri, dispense), estrarne il testo, analizzarlo con tecniche **NLP** (`spaCy` + `KeyBERT` + `sentence-transformers`) e generare tramite **LLM** schemi altamente personalizzati sullo stile cognitivo dell'utente (con focus primario sullo **"Stile Maria"**: *griglia spaziale 2D + caviardage + domande-trigger attive*, affiancato dalla *mappa concettuale a nodi*).
 
-Principi: - i PDF, le mappe e le modifiche restano sul dispositivo; - il
-frontend non contiene chiavi API; - l'AI riceve solo il testo e il
-contesto necessari; - la mappa è un JSON indipendente dalla libreria
-grafica; - interfaccia, logica applicativa, storage e servizi esterni
-sono separati tramite moduli e interfacce.
+Il cloud/backend viene usato solo per l'elaborazione NLP/AI: nell'MVP non sono previsti account utente, login o database cloud obbligatori.
 
-## 2. Strumenti scelti e motivazioni
+**Principi cardine:**
+- **Local-First:** i PDF, gli schemi generati, i profili di stile dell'utente (`Style DNA`), gli esempi storici (*Few-Shot*) e le modifiche restano salvati sul dispositivo in `IndexedDB`.
+- **Sicurezza:** il frontend non contiene chiavi API; tutte le chiamate al modello AI passano dal backend `FastAPI`.
+- **Separazione Logica ↔ Vista (JSON Polimorfico):** l'AI e la pipeline NLP producono un **unico modello JSON semantico astratto** (`StudySchema`), indipendente dalla libreria grafica. Il frontend può "vestire" lo stesso JSON in 3 viste interattive diverse senza rigenerare nulla:
+  1. **Vista Stile Maria (Griglia Spaziale 2D + Domande-Trigger)**
+  2. **Vista Caviardage Didattico (Riduzione interattiva del testo)**
+  3. **Vista Mappa a Nodi (Grafo interattivo)**
+- **Zero Prompt-Loop (Modificabilità immediata):** ogni blocco, parola o domanda è un vero elemento HTML modificabile con un clic, doppio clic o trascinamento offline.
+- **Apprendimento dalle modifiche (Diff Loop):** quando l'utente modifica lo schema proposto dall'AI nell'editor, il sistema confronta `schema_proposto` e `schema_modificato` per aggiornare automaticamente il profilo stile dell'utente.
 
-### Frontend
+---
 
-  -----------------------------------------------------------------------
-  Tecnologia              Utilizzo                Perché
-  ----------------------- ----------------------- -----------------------
-  **Vanilla TypeScript**  Logica frontend         Tipizzazione e
-                                                  modularità senza
-                                                  introdurre un framework
-                                                  UI; riduce complessità
-                                                  e tempi dell'MVP.
+## 2. Strumenti Scelti e Motivazioni
 
-  **Vite**                Dev server e build      Avvio rapido,
-                                                  configurazione semplice
-                                                  e build ottimizzata.
+### Frontend e Interfaccia Utente
 
-  **HTML/CSS**            Interfaccia             Standard web, senza
-                                                  dipendenze aggiuntive.
+| Tecnologia | Utilizzo | Perché |
+| :--- | :--- | :--- |
+| **React 18 + TypeScript** | Architettura UI e gestione stato | Permette di costruire blocchi interattivi (parole cliccabili per il caviardage, caselle domanda-risposta, griglie dinamiche) come componenti HTML dichiarativi. È inoltre lo stack su cui gli assistenti AI (Claude Code / Antigravity) generano codice più pulito e affidabile. |
+| **Vite** | Dev server e bundler | Avvio istantaneo, configurazione minimale e build ottimizzata. |
+| **Tailwind CSS** | Styling responsive e accessibile | Ideale per creare rapidamente interfacce pulite ad alta leggibilità per DSA (contrasto controllato, spaziatura ampia, font dedicati come *OpenDyslexic* / *Lexend*). |
+| **vite-plugin-pwa** | Funzionalità PWA e offline | Gestisce manifest, service worker e installabilità su tablet (es. Samsung Galaxy Tab) e PC. |
 
-  **Tailwind CSS**        Styling responsive      Consente di creare
-                                                  rapidamente
-                                                  un'interfaccia coerente
-                                                  per PC e tablet.
+**Perché React invece di Vanilla TypeScript?**
+In un'applicazione dove la modifica di un nodo o di una parola deve aggiornare contemporaneamente la vista a griglia, la vista caviardage, la vista grafo, la barra degli strumenti e l'autosalvataggio su IndexedDB, usare Vanilla TypeScript richiederebbe centinaia di manipolazioni manuali del DOM (`document.getElementById`, listener manuali) soggette a bug di sincronizzazione. Con React la vista è una funzione diretta del JSON dello schema.
 
-  **vite-plugin-pwa**     PWA e offline           Semplifica manifest,
-                                                  service worker e
-                                                  installabilità.
-  -----------------------------------------------------------------------
+---
 
-**Perché PWA e non Flutter?** Una sola applicazione web può funzionare
-sui browser di PC e tablet. In un progetto di circa un mese riduce la
-necessità di gestire frontend e build distinti. Flutter potrà essere
-valutato in futuro, mantenendo il backend indipendente.
+### Motori di Visualizzazione ed Editing (Le 3 Viste)
 
-### Editor grafico
+| Tecnologia | Utilizzo | Perché |
+| :--- | :--- | :--- |
+| **Componenti HTML/React + CSS Grid** | **Vista 1: Stile Maria** (Griglia 2D + Domande-Trigger) e **Vista 2: Caviardage** | Lo stile di Maria usa l'allineamento spaziale in colonne (`Ancora` \| `Concetto + Simboli` \| `(Domanda?)`) e la cancellazione selettiva di parole dal testo. Usando veri elementi DOM (`<div>`, `<span>`, `contentEditable`), il testo va a capo da solo, non si sovrappone mai e permette bottoni interni (es. svela risposta `👁️` o clicca parola per barrarla). |
+| **React Flow (`@xyflow/react`)** | **Vista 3: Mappa Concettuale a Nodi** | A differenza di `Cytoscape.js` (che disegna pixel su un `<canvas>` rendendo complesso l'editing inline del testo e l'inserimento di bottoni/domande dentro i nodi), in React Flow **ogni nodo è un componente React/HTML completo**. Supporta nativamente drag-and-drop, zoom, frecce con etichette e layout automatico (`dagre`). |
 
-  -----------------------------------------------------------------------
-  Tecnologia              Utilizzo                Perché
-  ----------------------- ----------------------- -----------------------
-  **Cytoscape.js**        Visualizzazione e       È specializzato in
-                          interazione con la      grafi: nodi, archi,
-                          mappa                   selezione,
-                                                  trascinamento, layout e
-                                                  interazioni. Non
-                                                  richiede React o altri
-                                                  framework.
+---
 
-  -----------------------------------------------------------------------
+### Storage Locale
 
-Cytoscape.js mostra e manipola la rappresentazione grafica; non deve
-essere l'unica fonte dei dati. Il modello della mappa rimane un JSON
-autonomo, così da poterlo salvare, validare, esportare o visualizzare in
-futuro con un'altra libreria.
+| Tecnologia | Utilizzo | Perché |
+| :--- | :--- | :--- |
+| **IndexedDB** | Database locale del browser | Memorizza dati strutturati e `Blob` binari (PDF, schemi JSON, profili di stile, esempi passati). |
+| **Dexie.js** | Wrapper per IndexedDB | Semplifica query, transazioni, reattività (`useLiveQuery`) e versionamento dello schema locale. |
 
-L'editor deve consentire: aggiunta, modifica ed eliminazione di nodi;
-creazione e rimozione di collegamenti; modifica delle etichette;
-spostamento dei nodi; personalizzazione grafica; autosalvataggio.
+**Tabelle in IndexedDB:**
+- `schemas`: JSON completo dello schema (`StudySchema`), versione originale proposta dall'AI (`initialAiSchema` per calcolare il diff), titolo, date e metadati;
+- `documents`: metadati e `Blob` dei PDF caricati;
+- `extractedTexts`: testo estratto diviso per pagina/paragrafo con riferimento al documento;
+- `styleProfiles`: profili di stile dell'utente (es. `"Stile Maria"`, regole `Style DNA`, simboli preferiti, livello di compressione, esempi *Few-Shot* allineati e statistiche dei diff passati);
+- `settings`: preferenze di accessibilità (font DSA, spaziatura, vista predefinita, modalità Studio Attivo).
 
-### Storage locale
+**Repository Pattern:** i componenti e i servizi applicativi dialogano con interfacce (`SchemaRepository`, `DocumentRepository`, `StyleProfileRepository`, `SettingsRepository`), implementate tramite Dexie.
 
-  -----------------------------------------------------------------------
-  Tecnologia              Utilizzo                Perché
-  ----------------------- ----------------------- -----------------------
-  **IndexedDB**           Database locale del     Memorizza dati
-                          browser                 strutturati e Blob,
-                                                  quindi mappe JSON, PDF
-                                                  e immagini. È
-                                                  disponibile nei browser
-                                                  moderni su PC e tablet.
+---
 
-  **Dexie.js**            API per IndexedDB       Semplifica query,
-                                                  transazioni, schemi e
-                                                  versionamento, evitando
-                                                  di gestire direttamente
-                                                  l'API IndexedDB.
-  -----------------------------------------------------------------------
+### Backend, NLP e AI
 
-Non usare `localStorage` per PDF o dati voluminosi: è più adatto a
-piccole preferenze.
+| Tecnologia | Utilizzo | Perché |
+| :--- | :--- | :--- |
+| **Python 3.11+** | Linguaggio Backend | Ecosistema di riferimento per NLP (`spaCy`, `KeyBERT`), calcolo di embeddings ed elaborazione PDF. |
+| **FastAPI** | API HTTP asincrone | Leggero, veloce, genera automaticamente la documentazione OpenAPI/Swagger e si integra nativamente con Pydantic. |
+| **Pydantic v2** | Validazione e Structured Outputs | Garantisce che l'output dell'LLM rispetti al 100% il contratto JSON (`StudySchema`) atteso dal frontend. |
+| **spaCy (`it_core_news_md`)** | Analisi morfosintattica e **Svuotamento Sintattico** | Esegue POS-tagging e Dependency Parsing in italiano: identifica oggettivamente articoli, preposizioni e verbi ausiliari (per proporre il *caviardage* automatico) e individua Soggetto, Verbo e Complementi per guidare la struttura a colonne di Maria. |
+| **KeyBERT + `sentence-transformers`** | Estrazione concetti semantici e **Data Alignment** | Usa modelli multilingue (es. `paraphrase-multilingual-MiniLM-L12-v2`) per: 1) estrarre concetti chiave contestuali (molto più precisi del solo YAKE statistico); 2) allineare automaticamente i paragrafi del libro di Maria con le pagine dei suoi schemi storici; 3) recuperare i 3 esempi passati di Maria semanticamente più vicini al nuovo testo (*Few-Shot RAG*). |
+| **Provider LLM / Vision (es. Gemini 2.5 Flash/Pro o OpenAI)** | Generazione adattiva e OCR avanzato | Trasforma il testo + analisi NLP + `Style DNA` + esempi *Few-Shot* nello schema JSON finale e legge eventuali schemi scritti a mano. |
 
-Tabelle indicative: - `maps`: JSON delle mappe, titolo, date e
-metadati; - `documents`: metadati e Blob dei PDF; - `extractedTexts`:
-testo estratto e riferimento al documento; - `images`: immagini
-associate alle mappe; - `settings`: preferenze locali.
+---
 
-**Repository Pattern:** i servizi non devono usare Dexie direttamente.
-Definire interfacce `MapRepository`, `DocumentRepository`,
-`ImageRepository` e `SettingsRepository`, con implementazioni
-Dexie/IndexedDB. In futuro si potrà sostituire lo storage senza
-modificare la logica dell'app.
+### PDF e OCR
 
-### Backend e AI
+1. **Nel browser (Default per PDF digitali):** `PDF.js` (`pdfjs-dist`) legge, visualizza ed estrae il testo diviso per pagine/paragrafi direttamente sul dispositivo senza inviare l'intero PDF al server.
+2. **Per pagine scansionate o schemi manoscritti (Caso studio Maria):**
+   - `PyMuPDF` (`fitz`) per estrazione veloce lato Python durante la preparazione del dataset di Maria;
+   - Modello Vision multimodale (o `Tesseract` come fallback) per trascrivere pagine fotografate o schemi fatti a mano/iPad mantenendo la struttura spaziale.
 
-  -----------------------------------------------------------------------
-  Tecnologia              Utilizzo                Perché
-  ----------------------- ----------------------- -----------------------
-  **Python**              Backend                 Ecosistema maturo per
-                                                  AI, NLP ed elaborazione
-                                                  documentale.
+### Validazione Condivisa
+- **Pydantic** valida e forza lo schema JSON nel backend prima di inviare la risposta;
+- **Zod** valida lo stesso schema JSON nel frontend TypeScript prima di salvarlo in IndexedDB o renderizzarlo.
 
-  **FastAPI**             API HTTP                Framework leggero,
-                                                  asincrono e integrabile
-                                                  con Pydantic.
+---
 
-  **Pydantic**            Validazione backend     Verifica richieste e
-                                                  risposte e impone uno
-                                                  schema ai dati
-                                                  restituiti dall'LLM.
+## 3. Architettura Complessiva
 
-  **Google Cloud Run**    Hosting FastAPI         Esegue il backend senza
-                                                  amministrare un server;
-                                                  adatto a un servizio
-                                                  API iniziale.
-  -----------------------------------------------------------------------
-
-FastAPI riceve testo e parametri, seleziona il prompt/template, chiama
-il provider LLM, valida il JSON e restituisce il risultato. Le chiavi
-del provider devono rimanere esclusivamente sul backend. Nell'MVP prompt
-e template possono essere file JSON versionati nel repository: non serve
-un database cloud o un sistema RAG.
-
-### PDF e OCR: due alternative
-
-**Opzione A --- nel browser (preferita per Local-First)**
-
-  -----------------------------------------------------------------------
-  Tecnologia              Utilizzo                Perché
-  ----------------------- ----------------------- -----------------------
-  **PDF.js                Lettura, rendering ed   Permette di lavorare
-  (`pdfjs-dist`)**        estrazione testo PDF    sul PDF direttamente
-                                                  nel browser.
-
-  **Tesseract.js**        OCR delle pagine        Riconosce testo quando
-                          immagine                il PDF non contiene un
-                                                  livello testuale.
-  -----------------------------------------------------------------------
-
-Vantaggio: il PDF originale non viene inviato al backend. Limite: OCR e
-rendering possono essere lenti su tablet meno potenti.
-
-**Opzione B --- nel backend**
-
-  -----------------------------------------------------------------------
-  Tecnologia              Utilizzo                Perché
-  ----------------------- ----------------------- -----------------------
-  **PyMuPDF (`fitz`)**    Estrazione testo PDF    Libreria Python
-                                                  efficiente per leggere
-                                                  PDF.
-
-  **Tesseract +           OCR server-side         Riconoscimento testo
-  pytesseract**                                   delle pagine
-                                                  scannerizzate.
-
-  **Pillow**              Preparazione immagini   Operazioni preliminari
-                                                  sulle immagini prima
-                                                  dell'OCR.
-  -----------------------------------------------------------------------
-
-Questa opzione sfrutta le risorse server, ma richiede l'invio del PDF al
-backend. PyMuPDF non gira nel browser.
-
-**Scelta consigliata:** iniziare con PDF.js e Tesseract.js, verificando
-le prestazioni sui dispositivi target. Se l'OCR locale risultasse troppo
-lento, introdurre un adattatore alternativo per l'elaborazione
-server-side. Non implementare entrambe le pipeline nell'MVP.
-
-### NLP e keyword
-
-  ----------------------------------------------------------------------------------------------
-  Tecnologia                  Utilizzo                Perché
-  --------------------------- ----------------------- ------------------------------------------
-  **YAKE**                    Estrazione keyword      Leggero e non richiede modelli
-                                                      Transformer: buon punto di partenza.
-
-  **KeyBERT**                 Keyword semantiche      Alternativa da valutare se YAKE non offre
-                                                      qualità sufficiente.
-
-  **spaCy**                   Preprocessing           Tokenizzazione e preparazione del testo.
-                              linguistico             
-
-  **sentence-transformers**   Embedding e similarità  Da valutare per confrontare semanticamente
-                                                      concetti; possibile modello multilingue
-                                                      `paraphrase-multilingual-MiniLM-L12-v2`.
-  ----------------------------------------------------------------------------------------------
-
-Non è necessario introdurli tutti subito. Partire da YAKE e aggiungere
-gli altri solo dopo test su testi italiani. L'estrazione delle keyword
-non costruisce da sola una mappa: individua concetti candidati, mentre
-gerarchia e relazioni vengono proposte dall'LLM.
-
-### Validazione frontend
-
-**Zod** valida nel frontend la struttura JSON ricevuta prima di
-visualizzarla o salvarla. Pydantic valida lato backend; Zod ricontrolla
-lato client. Non considerare mai automaticamente valido l'output di un
-modello linguistico.
-
-## 3. Architettura complessiva
-
-``` text
-+------------------------------------+
-|             DISPOSITIVO            |
-|                                    |
-|  PWA: Vanilla TypeScript + Vite    |
-|  +------------------------------+  |
-|  | UI / Map Editor              |  |
-|  | Cytoscape.js                 |  |
-|  +--------------+---------------+  |
-|                 |                  |
-|  +--------------v---------------+  |
-|  | Services / Domain / Repos    |  |
-|  +--------------+---------------+  |
-|                 |                  |
-|  +--------------v---------------+  |
-|  | Dexie.js -> IndexedDB        |  |
-|  | PDF, testi, mappe, immagini  |  |
-|  +------------------------------+  |
-+-----------------+------------------+
-                  |
-                  | HTTPS: testo e parametri AI
-                  v
-+------------------------------------+
-|           CLOUD / BACKEND          |
-|  FastAPI su Google Cloud Run       |
-|  +------------------------------+  |
-|  | Prompt e template versionati |  |
-|  | Validazione Pydantic         |  |
-|  | Client provider LLM          |  |
-|  +--------------+---------------+  |
-|                 |                  |
-|                 v                  |
-|             Provider LLM           |
-+------------------------------------+
+```text
++-------------------------------------------------------------------+
+|                        DISPOSITIVO (Client)                       |
+|                                                                   |
+|  PWA: React + TypeScript + Vite + Tailwind CSS                    |
+|  +-------------------------------------------------------------+  |
+|  | Editor Multi-Vista (stesso JSON, 3 rappresentazioni):       |  |
+|  |  1. Vista Stile Maria (Griglia 3 colonne + Domande-Trigger) |  |
+|  |  2. Vista Caviardage (Testo con parole cliccabili/barrate)  |  |
+|  |  3. Vista Mappa a Nodi (@xyflow/react)                      |  |
+|  +------------------------------+------------------------------+  |
+|                                 |                                 |
+|  +------------------------------v------------------------------+  |
+|  | Services: SchemaService, StyleDiffService, PdfExtractor     |  |
+|  +------------------------------+------------------------------+  |
+|                                 |                                 |
+|  +------------------------------v------------------------------+  |
+|  | Repositories -> Dexie.js (IndexedDB)                        |  |
+|  | [schemas, documents, styleProfiles, extractedTexts, settings]|  |
+|  +-------------------------------------------------------------+  |
++---------------------------------+---------------------------------+
+                                  |
+                                  | HTTPS (JSON: testo, Style DNA,
+                                  |        few-shot examples, diff)
+                                  v
++-------------------------------------------------------------------+
+|                      BACKEND (Python + FastAPI)                   |
+|                                                                   |
+|  +-------------------------------------------------------------+  |
+|  | Pipeline NLP Locale (spaCy + KeyBERT + SentenceTransformers)|  |
+|  |  - POS Tagging / Svuotamento sintattico (pre-caviardage)    |  |
+|  |  - Estrazione concetti semantici e similarità Few-Shot      |  |
+|  |  - Allineamento automatico Testo Libro <-> Schema Utente    |  |
+|  +------------------------------+------------------------------+  |
+|                                 |                                 |
+|  +------------------------------v------------------------------+  |
+|  | Orchestratore AI (Prompt Builder + Validazione Pydantic)    |  |
+|  |  - Inietta Style DNA (es. Stile Maria) + Esempi Few-Shot    |  |
+|  |  - Genera JSON strutturato con domande-trigger e simboli    |  |
+|  +------------------------------+------------------------------+  |
+|                                 |                                 |
+|                                 v                                 |
+|                        Provider LLM / Vision                      |
++-------------------------------------------------------------------+
 ```
 
-## 4. Flusso di esecuzione
+---
 
-### 4.1 Avvio e apertura di una mappa
+## 4. Il Modello Dati JSON Polimorfico e Multi-Granulare (`StudySchema`)
 
-``` text
-+---------------------+
-| Utente apre la PWA  |
-+----------+----------+
-           |
-           v
-+---------------------+
-| Avvio UI e servizi  |
-+----------+----------+
-           |
-           v
-+---------------------+
-| Inizializza Dexie   |
-| e IndexedDB         |
-+----------+----------+
-           |
-           v
-+---------------------+
-| Carica elenco mappe |
-| tramite repository  |
-+----------+----------+
-           |
-           v
-+---------------------+
-| Utente apre mappa   |
-+----------+----------+
-           |
-           v
-+---------------------+
-| Carica JSON locale  |
-+----------+----------+
-           |
-           v
-+---------------------+
-| Cytoscape renderizza|
-| nodi e collegamenti |
-+----------+----------+
-           |
-           v
-+---------------------+
-| Modifica manuale    |
-| di nodi, archi,     |
-| layout e stile      |
-+----------+----------+
-           |
-           v
-+---------------------+
-| Map Service aggiorna|
-| il modello JSON     |
-+----------+----------+
-           |
-           v
-+---------------------+
-| Repository salva    |
-| in IndexedDB        |
-+---------------------+
-```
+Non tutti gli studenti con DSA usano solo parole chiave: chi soffre di *visual crowding* (sovraccarico visivo) vuole **1-3 parole chiave + simboli**, mentre chi ha difficoltà di accesso lessicale o ansia da esposizione orale ha bisogno di **sintagmi medi** o **frasi intere semplificate** con le parole chiave in grassetto. Inoltre, anche uno studente sintetico può voler espandere un singolo blocco difficile (es. una definizione rigorosa).
 
-### 4.2 Importazione PDF e generazione AI (pipeline browser)
+Per non perdere mai informazioni a monte (*architettura lossless*) e permettere sia il cambio istantaneo tra **Vista Stile Maria**, **Vista Caviardage** e **Vista Mappa a Nodi**, sia lo **Zoom Semantico di Granularità (`keyword` | `phrase` | `full`)** offline, il modello dati salva le 3 varianti di densità per ogni concetto:
 
-``` text
-+----------------------+
-| Utente importa PDF   |
-+----------+-----------+
-           |
-           v
-+----------------------+
-| Salva PDF in locale  |
-| (IndexedDB)          |
-+----------+-----------+
-           |
-           v
-+----------------------+
-| PDF.js legge pagine  |
-+----------+-----------+
-           |
-           v
-     +-----+------+
-     | Testo      |
-     | estraibile?|
-     +--+------+--+
-       sì      no
-        |       |
-        v       v
-+-----------+ +------------------+
-| Estrai    | | Render pagine e  |
-| testo     | | OCR Tesseract.js |
-+-----+-----+ +--------+---------+
-      |                |
-      +-------+--------+
-              |
-              v
-+----------------------+
-| Preprocessing testo  |
-| ed estrazione keyword|
-| (es. YAKE)           |
-+----------+-----------+
-           |
-           v
-+----------------------+
-| Utente sceglie       |
-| template/opzioni    |
-+----------+-----------+
-           |
-           v
-+----------------------+
-| Invia testo e        |
-| parametri a FastAPI  |
-+----------+-----------+
-           |
-           v
-+----------------------+
-| FastAPI compone      |
-| prompt e chiama LLM  |
-+----------+-----------+
-           |
-           v
-+----------------------+
-| LLM restituisce JSON |
-+----------+-----------+
-           |
-           v
-+----------------------+
-| Pydantic valida      |
-| output nel backend   |
-+----------+-----------+
-           |
-           v
-+----------------------+
-| PWA riceve JSON      |
-+----------+-----------+
-           |
-           v
-+----------------------+
-| Zod valida nel       |
-| frontend             |
-+----------+-----------+
-           |
-           v
-+----------------------+
-| Salva mappa in       |
-| IndexedDB            |
-+----------+-----------+
-           |
-           v
-+----------------------+
-| Cytoscape mostra     |
-| la mappa nell'editor |
-+----------------------+
-```
-
-### 4.3 Modifica manuale e modifica AI
-
-``` text
-             +-------------------+
-             | Mappa nell'editor |
-             +---------+---------+
-                       |
-                       v
-             +-------------------+
-             | Utente modifica   |
-             +---------+---------+
-                       |
-              +--------+--------+
-              |                 |
-              v                 v
-   +------------------+  +-------------------+
-   | Modifica manuale |  | Richiesta AI      |
-   | locale/offline   |  | espandi/riassumi/ |
-   |                  |  | riorganizza       |
-   +--------+---------+  +---------+---------+
-            |                      |
-            |                      v
-            |            +-------------------+
-            |            | FastAPI + LLM     |
-            |            +---------+---------+
-            |                      |
-            |                      v
-            |            +-------------------+
-            |            | Risposta JSON     |
-            |            | validata          |
-            |            +---------+---------+
-            |                      |
-            +-----------+----------+
-                        |
-                        v
-             +-------------------+
-             | Aggiorna modello  |
-             | JSON della mappa  |
-             +---------+---------+
-                       |
-                       v
-             +-------------------+
-             | Salva in IndexedDB|
-             +-------------------+
-```
-
-Le modifiche manuali funzionano offline. Le funzioni AI richiedono
-Internet e inviano al backend il testo/contesto necessario. Le risposte
-AI dovrebbero essere modifiche strutturate e circoscritte, così da non
-sovrascrivere indiscriminatamente le modifiche manuali dell'utente.
-
-## 5. Struttura delle directory
-
-``` text
-mindmap-app/
-|
-+-- frontend/
-|   +-- public/
-|   |   +-- icons/
-|   |   +-- manifest.webmanifest
-|   |
-|   +-- src/
-|       +-- app/
-|       |   +-- main.ts
-|       |   +-- app.ts
-|       |   +-- router.ts
-|       |
-|       +-- components/
-|       |   +-- toolbar/
-|       |   +-- sidebar/
-|       |   +-- dialogs/
-|       |   +-- common/
-|       |
-|       +-- features/
-|       |   +-- map-editor/
-|       |   |   +-- map-editor.ts
-|       |   |   +-- cytoscape-adapter.ts
-|       |   |   +-- node-actions.ts
-|       |   |   +-- edge-actions.ts
-|       |   |   +-- layout-actions.ts
-|       |   |
-|       |   +-- documents/
-|       |   |   +-- document-import.ts
-|       |   |   +-- pdf-viewer.ts
-|       |   |   +-- pdf-text-extractor.ts
-|       |   |   +-- ocr-service.ts
-|       |   |
-|       |   +-- map-generation/
-|       |   |   +-- generation-form.ts
-|       |   |   +-- generation-service.ts
-|       |   |   +-- ai-map-client.ts
-|       |   |
-|       |   +-- map-library/
-|       |       +-- map-list.ts
-|       |       +-- map-details.ts
-|       |
-|       +-- domain/
-|       |   +-- map.ts
-|       |   +-- node.ts
-|       |   +-- edge.ts
-|       |   +-- document.ts
-|       |   +-- template.ts
-|       |   +-- schemas.ts
-|       |
-|       +-- services/
-|       |   +-- map-service.ts
-|       |   +-- document-service.ts
-|       |   +-- keyword-service.ts
-|       |   +-- autosave-service.ts
-|       |
-|       +-- repositories/
-|       |   +-- interfaces/
-|       |   |   +-- map-repository.ts
-|       |   |   +-- document-repository.ts
-|       |   |   +-- image-repository.ts
-|       |   |   +-- settings-repository.ts
-|       |   |
-|       |   +-- dexie/
-|       |       +-- database.ts
-|       |       +-- dexie-map-repository.ts
-|       |       +-- dexie-document-repository.ts
-|       |       +-- dexie-image-repository.ts
-|       |       +-- dexie-settings-repository.ts
-|       |
-|       +-- infrastructure/
-|       |   +-- api/
-|       |   |   +-- http-client.ts
-|       |   |   +-- ai-api.ts
-|       |   +-- pdf/
-|       |   |   +-- pdfjs-adapter.ts
-|       |   |   +-- tesseract-adapter.ts
-|       |   +-- config/
-|       |       +-- environment.ts
-|       |
-|       +-- styles/
-|       |   +-- main.css
-|       |   +-- editor.css
-|       |
-|       +-- utils/
-|           +-- ids.ts
-|           +-- dates.ts
-|           +-- errors.ts
-|
-+-- backend/
-|   +-- app/
-|       +-- main.py
-|       +-- api/
-|       |   +-- routes/
-|       |       +-- generate_map.py
-|       |       +-- expand_node.py
-|       |       +-- summarize.py
-|       |       +-- templates.py
-|       +-- schemas/
-|       |   +-- map_schema.py
-|       |   +-- generation_schema.py
-|       |   +-- request_schema.py
-|       +-- services/
-|       |   +-- map_generation_service.py
-|       |   +-- prompt_service.py
-|       |   +-- keyword_service.py
-|       +-- ai/
-|       |   +-- llm_client.py
-|       |   +-- providers/
-|       |   +-- prompts/
-|       |       +-- map_generation.json
-|       |       +-- node_expansion.json
-|       |       +-- summarization.json
-|       +-- nlp/
-|       |   +-- keyword_extractor.py
-|       |   +-- text_preprocessor.py
-|       +-- document_processing/
-|       |   +-- pdf_extractor.py
-|       |   +-- ocr_processor.py
-|       +-- core/
-|       |   +-- config.py
-|       |   +-- logging.py
-|       |   +-- security.py
-|       +-- tests/
-|           +-- test_generation.py
-|           +-- test_schemas.py
-|
-+-- docs/
-|   +-- architecture.md
-|   +-- api.md
-|   +-- data-model.md
-|
-+-- .gitignore
-+-- README.md
-```
-
-La struttura è una proposta modulare, non significa che ogni file debba
-esistere dal primo giorno. `domain` contiene modelli indipendenti dalle
-librerie; `features` raggruppa le funzionalità utente; `services`
-coordina la logica; `repositories/interfaces` definisce i contratti;
-`repositories/dexie` implementa lo storage; `infrastructure` contiene
-adattatori esterni. La cartella backend `document_processing` serve solo
-se si adotta anche l'elaborazione PDF server-side; può essere rimossa se
-tutta l'estrazione avviene nel browser.
-
-## 6. API backend iniziali
-
-  Metodo   Endpoint              Funzione
-  -------- --------------------- ------------------------------------
-  `POST`   `/api/generate-map`   Genera una mappa dal testo
-  `POST`   `/api/expand-node`    Propone l'espansione di un nodo
-  `POST`   `/api/summarize`      Riassume testo o porzione di mappa
-  `GET`    `/api/templates`      Restituisce i template disponibili
-
-Per l'MVP basta iniziare da `POST /api/generate-map`; gli altri endpoint
-si aggiungono quando vengono implementate le rispettive funzioni.
-
-## 7. Modello dati indicativo
-
-``` json
+```json
 {
-  "id": "map_001",
-  "title": "La fotosintesi",
-  "createdAt": "2026-11-03T10:00:00Z",
-  "updatedAt": "2026-11-03T10:30:00Z",
-  "sourceDocumentId": "doc_001",
-  "nodes": [
+  "id": "schema_001",
+  "title": "Estetica di Hegel - Cap. 1",
+  "createdAt": "2026-11-05T10:00:00Z",
+  "updatedAt": "2026-11-05T10:15:00Z",
+  "sourceDocumentId": "doc_estetica_01",
+  "styleProfileId": "style_maria_v1",
+  "activeView": "maria_grid",
+  "defaultGranularity": "keyword",
+  "blocks": [
     {
-      "id": "node_001",
-      "label": "Fotosintesi",
-      "type": "central",
-      "position": { "x": 400, "y": 250 },
-      "style": {}
-    },
-    {
-      "id": "node_002",
-      "label": "Clorofilla",
-      "type": "concept",
-      "position": { "x": 220, "y": 120 },
-      "style": {}
-    }
-  ],
-  "edges": [
-    {
-      "id": "edge_001",
-      "source": "node_001",
-      "target": "node_002",
-      "label": "richiede"
+      "id": "block_01",
+      "order": 1,
+      "sourceParagraph": "Hegel muove gli attacchi più duri contro il romanticismo estetico, affermando una nuova categoria.",
+      "caviardageTokens": [
+        { "id": "t1", "text": "Hegel", "kept": true, "pos": "PROPN", "role": "anchor" },
+        { "id": "t2", "text": "muove", "kept": false, "pos": "VERB" },
+        { "id": "t3", "text": "gli", "kept": false, "pos": "DET" },
+        { "id": "t4", "text": "attacchi", "kept": true, "pos": "NOUN", "role": "concept" },
+        { "id": "t5", "text": "più", "kept": true, "pos": "ADV", "symbolReplacement": "+" },
+        { "id": "t6", "text": "duri", "kept": true, "pos": "ADJ", "role": "concept" },
+        { "id": "t7", "text": "contro", "kept": false, "pos": "ADP" },
+        { "id": "t8", "text": "il", "kept": false, "pos": "DET" },
+        { "id": "t9", "text": "romanticismo", "kept": false, "pos": "NOUN", "isHiddenAnswer": true }
+      ],
+      "mariaRow": {
+        "leftAnchor": "Hegel",
+        "centerConcept": {
+          "activeLevel": "keyword",
+          "variants": {
+            "keyword": "attacchi + duri",
+            "phrase": "muove gli attacchi più duri",
+            "full": "Hegel muove gli **attacchi più duri** contro la corrente romantica"
+          }
+        },
+        "logicalOperator": "→",
+        "rightTarget": {
+          "isTriggerQuestion": true,
+          "questionText": "(contro cosa?)",
+          "answerVariants": {
+            "keyword": "romanticismo estetico",
+            "phrase": "contro il romanticismo estetico",
+            "full": "contro il **romanticismo estetico** dell'epoca"
+          },
+          "activeLevel": "keyword",
+          "isRevealed": false
+        },
+        "subRows": [
+          {
+            "centerConcept": {
+              "activeLevel": "keyword",
+              "variants": {
+                "keyword": "nuova categoria estetica",
+                "phrase": "afferma nuova categoria estetica",
+                "full": "afferma una **nuova categoria estetica** fondata sullo spirito"
+              }
+            },
+            "logicalOperator": "→",
+            "rightTarget": {
+              "isTriggerQuestion": true,
+              "questionText": "(quale?)",
+              "answerVariants": {
+                "keyword": "bello artistico",
+                "phrase": "il bello artistico come spirito",
+                "full": "il **bello artistico** inteso come manifestazione dello spirito"
+              },
+              "activeLevel": "keyword",
+              "isRevealed": false
+            }
+          }
+        ]
+      },
+      "graphRepresentation": {
+        "nodes": [
+          {
+            "id": "n1",
+            "kind": "anchor",
+            "activeLevel": "keyword",
+            "variants": { "keyword": "Hegel", "phrase": "G.W.F. Hegel", "full": "Il filosofo **Hegel**" },
+            "position": { "x": 100, "y": 100 }
+          },
+          {
+            "id": "n2",
+            "kind": "concept",
+            "activeLevel": "keyword",
+            "variants": {
+              "keyword": "Attacchi + duri",
+              "phrase": "Muove attacchi più duri",
+              "full": "Muove gli **attacchi più duri**"
+            },
+            "position": { "x": 320, "y": 100 }
+          },
+          {
+            "id": "n3",
+            "kind": "question",
+            "questionText": "(contro cosa?)",
+            "activeLevel": "keyword",
+            "variants": {
+              "keyword": "Romanticismo estetico",
+              "phrase": "Il romanticismo estetico",
+              "full": "Contro il **romanticismo estetico**"
+            },
+            "position": { "x": 560, "y": 100 }
+          }
+        ],
+        "edges": [
+          { "id": "e1", "source": "n1", "target": "n2", "label": "azione" },
+          { "id": "e2", "source": "n2", "target": "n3", "label": "→" }
+        ]
+      }
     }
   ]
 }
 ```
 
-Il modello definitivo deve essere descritto da uno schema condiviso
-TypeScript/Zod e Pydantic. Nodi, identificativi e archi costituiscono la
-struttura concettuale; coordinate e stili sono proprietà di
-presentazione.
+### Come funzionano le modifiche offline su questo JSON:
+1. **Zoom Semantico (`[+] / [-]` o Slider Globale):** L'utente può cambiare `defaultGranularity` in alto (`Parole Chiave` ↔ `Sintagmi` ↔ `Frasi Complete`) per espandere o comprimere tutto lo schema, oppure cliccare `[+]` su un singolo blocco difficile per passare da `keyword` a `full` senza alcuna chiamata al server.
+2. **In Vista Caviardage:** L'utente vede le parole di `caviardageTokens`. Quelle con `"kept": false` appaiono barrate/sbiadite. Cliccando su una parola si inverte `kept` (`true ↔ false`) e si aggiorna il testo visibile.
+3. **In Vista Stile Maria:** L'utente vede una tabella pulita a 3 colonne (`leftAnchor` | `centerConcept` | `rightTarget`). Può fare clic su qualsiasi cella per riscriverla al volo, cambiare la granularità con `[+]/[-]`, cambiare l'operatore (`=`, `≠`, `+`, `//`, `→`), oppure cliccare sul bottone `[?]` per trasformare una risposta esplicita in una **domanda-trigger** (o viceversa).
+4. **In Vista Mappa a Nodi (`@xyflow/react`):** L'utente trascina i nodi, ne modifica il testo o il livello di dettaglio (`keyword`/`phrase`/`full`) dentro il componente React o tira nuove frecce.
 
-## 8. Privacy e limiti del Local-First
+---
 
-Local-First non significa che nessun dato lasci il dispositivo: per
-usare l'AI, il testo o il contesto richiesto viene inviato a FastAPI e
-al provider LLM.
+## 5. Flussi di Esecuzione Principali
 
-Misure da prevedere: - non inviare il PDF se l'estrazione avviene nel
-browser; - trasmettere solo il testo necessario; - conservare le chiavi
-LLM sul backend; - evitare di scrivere nei log contenuti di PDF, mappe e
-testi; - informare l'utente quando il contenuto viene trasmesso a un
-servizio AI; - usare HTTPS e gestire limiti di dimensione e durata delle
-richieste.
+### 5.1 Fase 0 (Offline/Dataset): Allineamento Libro ↔ Schemi di Maria
+Per sfruttare subito il materiale reale di Maria senza dover ritagliare a mano 40 pagine di schemi:
+1. Uno script Python nel backend (`backend/scripts/align_maria_dataset.py`) legge il PDF del libro (con `PyMuPDF`) e il PDF degli schemi di Maria.
+2. `sentence-transformers` calcola gli embedding di ogni paragrafo del libro e di ogni blocco/pagina dello schema di Maria.
+3. Tramite *Cosine Similarity* accoppia automaticamente ogni schema di Maria al paragrafo originale corrispondente, salvando un file `maria_few_shot_dataset.json` e generando il profilo iniziale `maria_style_dna.json`.
 
-IndexedDB è legato al browser e all'origine dell'app: non è un backup
-garantito. Dati del browser possono essere cancellati dall'utente, dal
-browser o dal sistema. Implementare quindi esportazione/importazione
-JSON o archivio, valutare `navigator.storage.persist()` e controllare lo
-spazio con `navigator.storage.estimate()`.
+### 5.2 Generazione di uno Schema da un Nuovo Testo
+1. L'utente importa un PDF (o incolla un capitolo) nella PWA.
+2. `PDF.js` estrae il testo nel browser e lo salva in `IndexedDB`.
+3. L'utente seleziona i paragrafi da schematizzare e lo stile (es. *"Stile Maria - Caviardage + Domande"*).
+4. Il frontend invia a `POST /api/generate-schema`:
+   - il testo selezionato;
+   - il `Style DNA` corrente dell'utente;
+   - eventuali esempi personalizzati salvati dall'utente.
+5. Il backend `FastAPI`:
+   - esegue **`spaCy`** sul testo per pre-etichettare i token (`caviardageTokens`: articoli/ausiliari vs nomi/concetti chiave);
+   - esegue **`KeyBERT` / `sentence-transformers`** per estrarre le keyword semantiche e recuperare i 3 esempi di Maria più simili al testo corrente;
+   - compone il prompt strutturato e chiama l'LLM chiedendo un output conforme allo schema `Pydantic`;
+   - restituisce il JSON validato al frontend.
+6. Il frontend valida con `Zod`, salva una copia in `initialAiSchema` (per il futuro calcolo del diff) e mostra lo schema nell'editor.
 
-Senza account e sincronizzazione, le mappe non si trasferiscono
-automaticamente tra dispositivi. L'utente può trasferirle tramite backup
-esportato.
+### 5.3 Ciclo di Feedback: Apprendimento dalle Modifiche dell'Utente (Diff Loop)
+1. Maria (o un altro utente) corregge lo schema nell'editor: ad esempio cancella 2 verbi rimasti, sostituisce `"differente da"` con `"≠"`, e trasforma un nodo finale in `"(perché?)"`.
+2. Quando clicca **"Salva e Aggiorna il mio Stile"**, il servizio `StyleDiffService` confronta `initialAiSchema` con `currentSchema`.
+3. Il diff (insieme alla coppia `paragrafo_originale -> schema_corretto_dall_utente`) viene aggiunto ai `fewShotExamples` del profilo utente e usato per raffinare le regole del `Style DNA` (es. *"Grado di sintesi richiesto aumentato; preferenza per simbolo ≠; frequenza domande-trigger: alta"*).
 
-## 9. Piano di sviluppo indicativo (quattro settimane)
+---
 
-  -----------------------------------------------------------------------
-  Periodo                 Attività                Risultato
-  ----------------------- ----------------------- -----------------------
-  Settimana 1             Setup Vite/TS/PWA,      Editor che visualizza e
-                          layout responsive,      modifica una mappa di
-                          schema JSON, primo      prova
-                          Cytoscape editor        
+## 6. Struttura delle Directory
 
-  Settimana 2             Dexie, repository,      Documenti e mappe
-                          import PDF, PDF.js e    locali; estrazione
-                          prova OCR               testo
+```text
+SamsungInnovationCampus/
+|
++-- AGENTS.md                        # Guida architetturale e operativa per gli agenti AI
++-- Specifiche.md                    # Specifiche funzionali e obiettivi del progetto
++-- Architettura_App_Mappe_Concettuali_Local_First.md
+|
++-- data/                            # Dataset locale per esperimenti (es. caso studio Maria)
+|   +-- raw/                         # PDF libro originale e PDF schemi di Maria (in .gitignore se pesanti)
+|   +-- processed/                   # Coppie (paragrafo -> schema) allineate e Style DNA JSON
+|
++-- backend/                         # Backend Python + FastAPI + NLP + AI
+|   +-- pyproject.toml / requirements.txt
+|   +-- scripts/
+|   |   +-- align_maria_dataset.py   # Script NLP per allineare libro e schemi di Maria
+|   |   +-- test_nlp_pipeline.py     # Script di test rapido per spaCy + KeyBERT + LLM
+|   +-- app/
+|       +-- main.py                  # Entrypoint FastAPI + CORS
+|       +-- api/
+|       |   +-- routes/
+|       |       +-- generate_schema.py
+|       |       +-- analyze_diff.py
+|       |       +-- expand_block.py
+|       |       +-- style_profiles.py
+|       +-- schemas/
+|       |   +-- study_schema.py      # Modelli Pydantic condivisi (Caviardage, MariaRow, Graph)
+|       |   +-- style_dna.py         # Modello Pydantic per il profilo stile utente
+|       +-- nlp/
+|       |   +-- spacy_processor.py   # POS tagging, svuotamento sintattico, token caviardage
+|       |   +-- semantic_matcher.py  # KeyBERT + sentence-transformers per keyword e Few-Shot
+|       |   +-- readability.py       # Metriche linguistiche (es. Indice Gulpease pre/post)
+|       +-- ai/
+|       |   +-- llm_client.py        # Client Gemini / OpenAI con structured outputs
+|       |   +-- prompt_builder.py    # Costruzione dinamica prompt (Style DNA + Few-Shot)
+|       |   +-- prompts/             # Template base e Style DNA predefiniti
+|       +-- core/
+|       |   +-- config.py
+|       +-- tests/
+|
++-- frontend/                        # PWA React + TypeScript + Vite + Tailwind
+    +-- package.json
+    +-- vite.config.ts
+    +-- src/
+        +-- main.tsx
+        +-- App.tsx
+        +-- domain/
+        |   +-- study-schema.ts      # Tipi TypeScript e validatori Zod dello schema
+        |   +-- style-dna.ts         # Tipi per i profili di stile e diff
+        +-- components/
+        |   +-- layout/              # Navbar, Sidebar documenti, Selettore Stile/Vista
+        |   +-- views/
+        |   |   +-- MariaGridView.tsx      # Vista 1: Griglia 3 colonne + Domande-Trigger
+        |   |   +-- CaviardageView.tsx     # Vista 2: Testo interattivo con parole barrabili
+        |   |   +-- ConceptGraphView.tsx   # Vista 3: Grafo @xyflow/react con nodi custom
+        |   +-- pdf/
+        |   |   +-- PdfImporter.tsx        # Importazione e selezione testo con PDF.js
+        |   +-- style-trainer/
+        |       +-- DiffFeedbackModal.tsx  # Mostra cosa l'AI ha imparato dalle modifiche
+        +-- services/
+        |   +-- schema-service.ts
+        |   +-- diff-calculator.ts   # Calcola le differenze tra output AI e modifiche utente
+        |   +-- pdf-extractor.ts
+        +-- repositories/
+        |   +-- db.ts                # Configurazione Dexie.js (IndexedDB)
+        |   +-- schema-repository.ts
+        |   +-- style-repository.ts
+        +-- api/
+            +-- backend-client.ts    # Chiamate HTTP a FastAPI
+```
 
-  Settimana 3             FastAPI, LLM,           Generazione AI
-                          prompt/template,        funzionante
-                          validazione JSON        
+---
 
-  Settimana 4             Autosave, editing       MVP end-to-end
-                          completo, error         
-                          handling, test          
-                          PC/tablet,              
-                          export/import           
-  -----------------------------------------------------------------------
+## 7. API Backend Iniziali
 
-La priorità è completare il percorso: importare un PDF, estrarre testo,
-generare una mappa, modificarla e ritrovarla dopo aver riaperto l'app.
+| Metodo | Endpoint | Funzione |
+| :--- | :--- | :--- |
+| `POST` | `/api/generate-schema` | Riceve testo + `styleProfile` + `fewShotExamples`, esegue `spaCy` + `KeyBERT` + LLM e restituisce il `StudySchema` JSON completo e le metriche di riduzione/leggibilità. |
+| `POST` | `/api/learn-from-diff` | Riceve lo schema iniziale dell'AI e lo schema modificato dall'utente, estrae le preferenze implicite e restituisce il `StyleDNA` aggiornato. |
+| `POST` | `/api/extract-style-from-examples` | (Opzionale/Onboarding) Analizza coppie `(testo, foto/PDF schema utente)` con un modello multimodale per creare un nuovo `StyleDNA`. |
+| `GET` | `/api/default-styles` | Restituisce i profili pre-addestrati (es. *"Stile Maria"*, *"Caviardage Puro"*, *"Mappa Concettuale Classica"*). |
 
-## 10. Da sviluppare dopo che l'MVP è fatto
+---
 
-Account e autenticazione, sincronizzazione cloud, database e storage.
-cloud, RAG su raccolte documentali, template personalizzati complessi,
-generazione immagini
+## 8. Riepilogo Tecnologico Finale
 
-
-## 11. Riepilogo
-
-  Area                     Scelta MVP
-  ------------------------ ---------------------------------------
-  Applicazione             PWA Local-First
-  Frontend                 Vanilla TypeScript + Vite
-  UI                       HTML/CSS + Tailwind CSS
-  Editor                   Cytoscape.js
-  PWA/offline              vite-plugin-pwa
-  Storage                  IndexedDB + Dexie.js
-  Architettura storage     Repository Pattern
-  Backend                  Python + FastAPI
-  Hosting                  Google Cloud Run
-  AI                       Provider LLM chiamato dal backend
-  Prompt/template          File versionati nel backend
-  PDF browser              PDF.js
-  OCR browser              Tesseract.js
-  Keyword iniziali         YAKE
-  NLP opzionale            KeyBERT, spaCy, sentence-transformers
-  Validazione              Zod (frontend), Pydantic (backend)
-  Database cloud e login   Non previsti nell'MVP
-
-**Risultato atteso:** una PWA per PC e tablet che consente di generare
-mappe concettuali con AI, modificarle liberamente e conservarle sul
-dispositivo, anche offline. La connessione è necessaria soltanto per le
-operazioni AI.
+| Area | Scelta Definitiva per l'MVP (Consegna 7 Dicembre) |
+| :--- | :--- |
+| **Applicazione** | PWA Local-First (PC e Tablet) |
+| **Frontend** | React 18 + TypeScript + Vite + Tailwind CSS |
+| **Editor Multi-Vista** | 1) Griglia HTML/CSS (*Stile Maria*), 2) *Caviardage* interattivo, 3) `@xyflow/react` (*Grafo*) |
+| **Storage Locale** | IndexedDB + Dexie.js (con Repository Pattern) |
+| **Backend** | Python 3.11 + FastAPI |
+| **Pipeline NLP** | `spaCy` (`it_core_news_md`) + `KeyBERT` + `sentence-transformers` + Indice Gulpease |
+| **AI / LLM** | Modello LLM/Vision con Structured Outputs validati da `Pydantic` (backend) e `Zod` (frontend) |
+| **Personalizzazione** | *Style DNA* + *Few-Shot semantico* (da esempi di Maria) + *Apprendimento dal Diff* nell'editor |

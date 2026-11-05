@@ -1,47 +1,57 @@
-# Specifiche di Progetto: Applicazione di Mappe Mentali AI
+# Specifiche di Progetto: Piattaforma Adattiva di Schemi e Studio Attivo per DSA
+
 ## Problema affrontato
-Il progetto risponde alle criticità legate alla creazione di materiale compensativo per studenti con DSA (bambini, adolescenti e adulti):
+Il progetto risponde alle criticità reali legate alla creazione di materiale compensativo per studenti con DSA (bambini, adolescenti e studenti universitari):
 
-- **Unicità del metodo di studio:** Ogni persona con DSA elabora le informazioni in modo differente (mappe concettuali, riduzione del testo alle sole parole chiave, schemi illustrati o soluzioni ibride).
-- **Elevato costo temporale:** Realizzare manualmente schemi efficaci richiede un'enorme quantità di tempo. Per molti studenti universitari, questa fase preparatoria può durare mesi, rallentando l'intero percorso accademico.
-- **Rigidità dei software attuali:** Gli strumenti oggi disponibili offrono una bassa personalizzazione e impongono strutture di output predefinite, spesso incompatibili con le reali esigenze del singolo.
+- **Unicità del metodo di studio:** Ogni persona con DSA elabora le informazioni in modo differente. Alcuni usano mappe concettuali classiche (nodi e frecce), mentre molti altri sviluppano metodi ibridi personali: **caviardage didattico** (cancellazione/oscuramento delle parole superflue sul testo originale), **griglie spaziali logiche senza frecce** (ancora a sinistra, concetto centrale, conseguenza a destra), **simboli logici sintetici** (`=`, `≠`, `+`, `//`, `→`) e **domande-trigger tra parentesi** (`(da chi?)`, `(a cosa?)`) per stimolare il recupero attivo della memoria durante la ripetizione.
+- **Elevato costo temporale:** Realizzare manualmente questi schemi richiede un'enorme quantità di tempo. Per molti studenti liceali e universitari, questa fase preparatoria può richiedere mesi per un singolo esame, rallentando l'intero percorso accademico.
+- **Rigidità dei software attuali e "Paradosso Pedagogico":** Gli strumenti oggi sul mercato (es. *Algor Education*, *SuperMappeX*, *Geco*) impongono template rigidi top-down (alberi di rettangoli e frecce) che molti studenti DSA rifiutano. Inoltre, generare una mappa passiva pronta al 100% riduce l'elaborazione cognitiva dello studente, che si ritrova davanti uno schema che non sente suo.
 
-**La soluzione proposta:** Sfruttare tecniche di IA per abbattere la rigidità dei software tradizionali, creando una piattaforma che impara dallo stile e dagli schemi dell'utente per generare mappe altamente personalizzate in una frazione del tempo.
+**La soluzione proposta:** Sfruttare tecniche di **NLP** (`spaCy`, `KeyBERT`, `sentence-transformers`) e **LLM multimodali** per abbattere la rigidità dei software tradizionali, creando una Web App (PWA Local-First) che:
+1. **Impara dallo stile reale e dalla densità testuale dell'utente** (disponendo sia degli schemi PDF sia dei libri originali, e adattandosi sia a chi usa solo parole chiave sia a chi necessita di sintagmi o frasi discorsive intere per l'esposizione orale) e dalle modifiche che l'utente effettua nell'editor.
+2. **Rappresenta lo schema in modo polimorfico e Multi-Granulare (Lossless)** a partire da un unico modello JSON astratto: ogni concetto conserva 3 livelli di zoom testuale (`keyword`, `phrase`, `full`) e può essere visualizzato in **Vista Stile Griglia Spaziale + Domande-Trigger**, **Vista Caviardage (Riduzione del testo)** e **Vista Mappa a Nodi classica**.
+3. **Risolve il Paradosso Pedagogico** tramite la modalità **Studio Attivo / Schema Semi-Compilato**, dove i complementi chiave diventano domande-gancio interattive che lo studente può svelare o completare.
+
+---
 
 ## 1. Visione e Obiettivi del Progetto
-L'applicazione si ispira a strumenti esistenti come **Algoreducation**, **SuperMappeX** e **Geco (Anastasis)**, puntando a offrire un compromesso ideale tra automazione e controllo dell'utente:
-- **Creazione dinamica:** L'IA supporta la generazione dei contenuti e l'espansione della mappa, lasciando all'utente la libertà di organizzare la struttura (ispirato a SuperMappeX).
-- **Sostenibilità economica:** Abbattere i costi elevati dei concorrenti (circa 5€/mese) introducendo funzioni gratuite basate su tecnologie locali ed efficienti (es. librerie NLP viste a lezione) anziché affidarsi unicamente a servizi cloud costosi.
+L'applicazione supera i limiti di **Algor Education**, **SuperMappeX** e **Geco (Anastasis)** puntando su tre pilastri:
+- **Personalizzazione sullo stile cognitivo (Focus "Stile Maria" + Generalizzazione):** Capacità di imitare pattern idiosincratici (svuotamento sintattico, layout a colonne spaziali, domande-trigger) per chi ha già un metodo consolidato, offrendo al contempo stili pre-addestrati ("stile Canva") per i più piccoli che devono ancora scoprire il proprio metodo.
+- **Modificabilità immediata (Zero Prompt-Loop):** Ogni elemento generato (parola cancellata nel caviardage, blocco nella griglia, nodo nel grafo) è un componente HTML interattivo modificabile con un clic o drag-and-drop offline, senza dover riscrivere prompt come su ChatGPT.
+- **Sostenibilità economica e Privacy (Local-First + NLP Ibrido):** Archiviazione locale sul dispositivo (`IndexedDB`) e utilizzo di una pipeline NLP leggera (`spaCy` per analisi morfosintattica/svuotamento + `KeyBERT`/`sentence-transformers` per keyword e allineamento semantico) combinata con chiamate mirate a LLM cloud.
 
 ---
 
 ## 2. Funzionalità Chiave (Features)
-- **Elaborazione Testo (OCR e PDF):** Estrazione di testi da immagini o documenti PDF utilizzando librerie di computer vision e parsing dedicate, ottimizzando tempi e costi rispetto all'uso diretto di un LLM.
-- **Gestione delle Immagini:**
-  - Ricerca web tramite API (es. Unsplash).
-  - Libreria di icone stilizzate salvate in locale.
-  - Generazione di immagini tramite IA su richiesta.
-- **Estrazione Parole Chiave:**
-  - Opzione locale tramite librerie NLP leggere.
-  - Opzione cloud tramite LLM per analisi più avanzate.
-- **Gestione dei Template:**
-  - Selezione da una libreria di template preimpostati (punto di partenza comune ad Algoreducation).
-  - Creazione da zero e modifica dei template esistenti.
-- **Personalizzazione Avanzata:**
-  - Possibilità per l'utente di caricare i propri appunti per guidare l'IA nello stile di generazione, sfruttando LLM multimodali.
+- **Elaborazione Documenti (PDF e OCR):**
+  - Estrazione rapida del testo nel browser tramite `PDF.js` per PDF digitali.
+  - Fallback per pagine scansionate o schemi scritti a mano tramite OCR/Vision sul backend.
+- **Pipeline NLP + AI di Estrazione e Allineamento:**
+  - **Allineamento semantico (Data Alignment):** Uso di embeddings (`sentence-transformers` / `KeyBERT`) per accoppiare automaticamente i paragrafi del libro originale con le porzioni corrispondenti degli schemi storici(creazione automatica del dataset `(testo_originale, schema_target)`).
+  - **Svuotamento sintattico assistito da NLP (`spaCy`):** Analisi POS (Part-of-Speech) e Dependency Parsing in italiano per identificare articoli, preposizioni e verbi ausiliari da oscurare nel caviardage, isolando Soggetto/Ancora, Concetto/Verbo e Complemento/Target.
+  - **Generazione Adattiva (Style DNA + Few-Shot):** Un LLM riceve il profilo stile dell'utente (`Style DNA`), i 3-4 esempi passati più simili recuperati tramite similarità semantica e l'analisi NLP per generare il JSON strutturato dello schema.
+- **Editor Multi-Vista e Multi-Granularità (basato su un unico JSON astratto *lossless*):**
+  - **Zoom Semantico / Granularità Variabile (`keyword` | `phrase` | `full`):** Non tutti gli studenti DSA usano solo parole chiave; chi ha difficoltà di accesso lessicale o ansia da esposizione orale ha bisogno di frasi strutturate o definizioni intere. Ogni blocco del JSON conserva 3 livelli di densità testuale: l'utente può cambiare la densità dell'intero schema con uno slider o espandere/comprimere un singolo blocco cliccando `[+]` / `[-]` offline senza richiamare l'AI.
+  1. **Vista Stile Maria (Griglia Spaziale 2D + Domande-Trigger):** Layout a colonne logiche (`Ancora` | `Concetto + Simboli` | `(Domanda-Trigger?)`) senza grovigli di frecce, con click per rivelare o modificare la risposta nascosta e regolare la granularità della cella.
+  2. **Vista Caviardage Didattico:** Visualizzazione del paragrafo originale con le parole superflue barrate/attenuate; l'utente può cliccare su qualsiasi parola per includerla o escluderla dallo schema.
+  3. **Vista Mappa Concettuale (Grafo):** Visualizzazione a nodi e frecce orientate (tramite `@xyflow/react`) con supporto agli stessi 3 livelli di densità testuale dentro ogni nodo.
+- **Apprendimento dalle Modifiche (Diff Feedback Loop):**
+  - Quando l'utente modifica lo schema proposto nell'editor (aggiunge una domanda, espande un blocco da parola chiave a frase intera con `[+]`, riattiva parole nel caviardage) e salva, il sistema calcola il *diff* tra la proposta AI e la versione finale dell'utente, aggiornando il suo `Style Profile` (inclusa la sua densità testuale preferita) e la memoria locale degli esempi (*Few-Shot*).
 
 ---
 
 ## 3. Infrastruttura e Architettura
-- **Frontend:** 
-  - Valutazione tra **Web App** (più semplice da generalizzare ma dipendente dalla connessione internet) e **App nativa/cross-platform** (tramite **Flutter** come framework ideale).
-- **Divisione Carichi (Locale vs Cloud):**
-  - **In locale:** Salvataggio di immagini stilizzate, PDF e file multimediali caricati dall'utente.
-  - **Nel Cloud:** Gestione delle task computazionalmente pesanti (LLM, chiamate a tool esterni) e del database RAG (es. **Supabase**).
+- **Frontend (PWA Local-First per PC e Tablet):**
+  - **React + TypeScript + Vite + Tailwind CSS**: Componenti dichiarativi modulari per gestire agevolmente l'editor multi-vista, il caviardage interattivo e i nodi HTML personalizzati (`@xyflow/react`).
+  - **Storage Locale (`Dexie.js` su `IndexedDB`)**: Salvataggio sul dispositivo di PDF, schemi JSON, profili di stile (`styleProfiles`), esempi dell'utente e cronologia dei diff.
+- **Backend (Python + FastAPI):**
+  - **Modulo NLP (`spaCy` + `KeyBERT` / `sentence-transformers`)**: Preprocessing linguistico italiano, estrazione keyword concettuali, svuotamento sintattico e calcolo di similarità semantica per l'allineamento Libro ↔ Schema di Maria.
+  - **Modulo AI / LLM**: Gestione dei prompt, iniezione del `Style DNA` + esempi *Few-Shot*, chiamata al modello LLM/Vision e validazione rigorosa dell'output JSON tramite `Pydantic`.
 
 ---
 
-## 4. 3 principali blocchi di sviluppo
-- **Sviluppo A (RAG):** Utilizzo di un database nel cloud per memorizzare i dati, consentendo all'IA un accesso rapido ed efficiente (es. tramite Supabase).
-- **Sviluppo B:** Definizione tra frontend e backend, per fare si che lo schema creato dall'AI sia interattivo.
-- **Sviluppo C:** Salvataggio dello stream dei feedback utente per il successivo fine-tuning del modello (opzione complessa da valutare in base alle tempistiche di sviluppo).
+## 4. I 4 Blocchi Principali di Sviluppo e Ricerca
+- **Blocco 1 — Dataset "Maria" e Pipeline NLP/Allineamento:** Estrazione testo dai libri e dagli schemi di Maria, allineamento semantico paragrafo-schema, test di `spaCy` + `KeyBERT` e formalizzazione del `Style DNA` di Maria.
+- **Blocco 2 — Modello JSON Astratto e Backend FastAPI:** Definizione dello schema dati condiviso (`Pydantic` / `Zod`) capace di rappresentare contemporaneamente Caviardage, Griglia di Maria e Grafo a Nodi (e anche la possibilità di aggiungere nuovi stili modificando il meno possibile il JSON); endpoint di generazione AI.
+- **Blocco 3 — Frontend PWA ed Editor Multi-Vista:** Implementazione in React dell'editor interattivo (Vista Griglia Maria con domande-trigger, Vista Caviardage cliccabile, Vista Mappa React Flow) con persistenza locale su `IndexedDB`.
+- **Blocco 4 — Apprendimento dal Diff, Validazione Ergonomica DSA e Presentazione:** Meccanismo che impara dalle correzioni dell'utente, metriche di leggibilità/carico cognitivo (es. indice Gulpease, ergonomia visiva DSA) e test reale con Maria per la presentazione finale.
