@@ -1,0 +1,76 @@
+/**
+ * DATABASE LOCALE (IndexedDB tramite Dexie.js)
+ * --------------------------------------------
+ * Tutto resta sul dispositivo dello studente (Local-First): niente login,
+ * niente cloud. I componenti NON usano direttamente `db`: passano dai
+ * Repository (schema-repository.ts, document-repository.ts, ...).
+ *
+ * Se cambi la struttura delle tabelle, aggiungi una nuova `this.version(N)`
+ * invece di modificare quella esistente (così i dati salvati non si perdono).
+ */
+import Dexie, { type Table } from 'dexie';
+import type { StudySchema } from '../domain/study-schema';
+import type { StyleProfile } from '../domain/style-dna';
+import type { AppSettings } from '../domain/settings';
+import type { PdfBox, PdfWord } from '../services/pdf-extractor';
+
+/** Uno schema salvato: versione corrente + versione originale proposta dall'AI. */
+export interface SchemaRecord {
+  id: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+  sourceDocumentId?: string;
+  /** Lo schema così come lo vede/modifica lo studente. */
+  current: StudySchema;
+  /** Lo schema originale generato dall'AI: serve al DiffCalculator. */
+  initialAiSchema: StudySchema;
+  /** Da dove arriva: demo, bozza offline, backend AI, file JSON importato. */
+  origin: 'demo' | 'offline_draft' | 'ai' | 'import';
+}
+
+/** Un PDF caricato dallo studente. */
+export interface DocumentRecord {
+  id: string;
+  name: string;
+  sizeBytes: number;
+  pageCount: number;
+  uploadedAt: string;
+  file: Blob;
+}
+
+/** Testo estratto da un documento, diviso per pagina e paragrafo. */
+export interface ExtractedTextRecord {
+  id: string;
+  documentId: string;
+  page: number;
+  paragraphIndex: number;
+  text: string;
+  /** Posizione sulla pagina e parole (assenti nei PDF caricati con versioni precedenti). */
+  box?: PdfBox;
+  words?: PdfWord[];
+  fontSize?: number;
+  isHeading?: boolean;
+}
+
+export class AppDatabase extends Dexie {
+  schemas!: Table<SchemaRecord, string>;
+  documents!: Table<DocumentRecord, string>;
+  extractedTexts!: Table<ExtractedTextRecord, string>;
+  styleProfiles!: Table<StyleProfile, string>;
+  settings!: Table<AppSettings, string>;
+
+  constructor(name = 'dsa-schemi-db') {
+    super(name);
+    // Solo i campi indicizzati vanno elencati qui (il primo è la chiave primaria).
+    this.version(1).stores({
+      schemas: 'id, updatedAt, sourceDocumentId',
+      documents: 'id, uploadedAt',
+      extractedTexts: 'id, documentId, [documentId+page]',
+      styleProfiles: 'id',
+      settings: 'id',
+    });
+  }
+}
+
+export const db = new AppDatabase();

@@ -1,0 +1,1359 @@
+{
+  "id": "schema_demo_hegel",
+  "title": "Estetica di Hegel — Cap. 1 (Demo Maria)",
+  "createdAt": "2026-11-05T10:00:00Z",
+  "updatedAt": "2026-11-05T10:00:00Z",
+  "sourceDocumentId": "doc_estetica_01",
+  "styleProfileId": "style_maria_v1",
+  "activeView": "maria_grid",
+  "defaultGranularity": "keyword",
+  "blocks": [
+    {
+      "id": "block_01",
+      "order": 1,
+      "sourceParagraph": "Hegel muove gli attacchi più duri contro il romanticismo estetico, affermando una nuova categoria.",
+      "caviardageTokens": [
+        {
+          "id": "b1_t1",
+          "text": "Hegel",
+          "kept": true,
+          "pos": "PROPN",
+          "role": "anchor"
+        },
+        {
+          "id": "b1_t2",
+          "text": "muove",
+          "kept": false,
+          "pos": "VERB"
+        },
+        {
+          "id": "b1_t3",
+          "text": "gli",
+          "kept": false,
+          "pos": "DET"
+        },
+        {
+          "id": "b1_t4",
+          "text": "attacchi",
+          "kept": true,
+          "pos": "NOUN",
+          "role": "concept"
+        },
+        {
+          "id": "b1_t5",
+          "text": "più",
+          "kept": true,
+          "pos": "ADV",
+          "symbolReplacement": "+"
+        },
+        {
+          "id": "b1_t6",
+          "text": "duri",
+          "kept": true,
+          "pos": "ADJ",
+          "role": "concept"
+        },
+        {
+          "id": "b1_t7",
+          "text": "contro",
+          "kept": false,
+          "pos": "ADP"
+        },
+        {
+          "id": "b1_t8",
+          "text": "il",
+          "kept": false,
+          "pos": "DET"
+        },
+        {
+          "id": "b1_t9",
+          "text": "romanticismo",
+          "kept": false,
+          "pos": "NOUN",
+          "isHiddenAnswer": true
+        },
+        {
+          "id": "b1_t10",
+          "text": "estetico",
+          "kept": false,
+          "pos": "ADJ",
+          "isHiddenAnswer": true
+        },
+        {
+          "id": "b1_t11",
+          "text": ",",
+          "kept": false,
+          "pos": "PUNCT"
+        },
+        {
+          "id": "b1_t12",
+          "text": "affermando",
+          "kept": false,
+          "pos": "VERB"
+        },
+        {
+          "id": "b1_t13",
+          "text": "una",
+          "kept": false,
+          "pos": "DET"
+        },
+        {
+          "id": "b1_t14",
+          "text": "nuova",
+          "kept": true,
+          "pos": "ADJ"
+        },
+        {
+          "id": "b1_t15",
+          "text": "categoria",
+          "kept": true,
+          "pos": "NOUN",
+          "role": "concept"
+        },
+        {
+          "id": "b1_t16",
+          "text": ".",
+          "kept": false,
+          "pos": "PUNCT"
+        }
+      ],
+      "mariaRow": {
+        "leftAnchor": "Hegel",
+        "centerConcept": {
+          "activeLevel": "keyword",
+          "variants": {
+            "keyword": "attacchi + duri",
+            "phrase": "muove gli attacchi più duri",
+            "full": "Hegel muove gli **attacchi più duri** contro la corrente romantica"
+          }
+        },
+        "logicalOperator": "→",
+        "rightTarget": {
+          "isTriggerQuestion": true,
+          "questionText": "(contro cosa?)",
+          "answerVariants": {
+            "keyword": "romanticismo estetico",
+            "phrase": "contro il romanticismo estetico",
+            "full": "contro il **romanticismo estetico** dell'epoca"
+          },
+          "activeLevel": "keyword",
+          "isRevealed": false
+        },
+        "subRows": [
+          {
+            "centerConcept": {
+              "activeLevel": "keyword",
+              "variants": {
+                "keyword": "nuova categoria estetica",
+                "phrase": "afferma nuova categoria estetica",
+                "full": "afferma una **nuova categoria estetica** fondata sullo spirito"
+              }
+            },
+            "logicalOperator": "→",
+            "rightTarget": {
+              "isTriggerQuestion": true,
+              "questionText": "(quale?)",
+              "answerVariants": {
+                "keyword": "bello artistico",
+                "phrase": "il bello artistico come spirito",
+                "full": "il **bello artistico** inteso come manifestazione dello spirito"
+              },
+              "activeLevel": "keyword",
+              "isRevealed": false
+            }
+          }
+        ]
+      },
+      "graphRepresentation": {
+        "nodes": [
+          {
+            "id": "b1_n1",
+            "kind": "anchor",
+            "activeLevel": "keyword",
+            "variants": {
+              "keyword": "Hegel",
+              "phrase": "G.W.F. Hegel",
+              "full": "Il filosofo **Hegel**"
+            },
+            "position": {
+              "x": 40,
+              "y": 40
+            }
+          },
+          {
+            "id": "b1_n2",
+            "kind": "concept",
+            "activeLevel": "keyword",
+            "variants": {
+              "keyword": "attacchi + duri",
+              "phrase": "muove gli attacchi più duri",
+              "full": "Hegel muove gli **attacchi più duri** contro la corrente romantica"
+            },
+            "position": {
+              "x": 420,
+              "y": 40
+            }
+          },
+          {
+            "id": "b1_n3",
+            "kind": "question",
+            "questionText": "(contro cosa?)",
+            "activeLevel": "keyword",
+            "variants": {
+              "keyword": "romanticismo estetico",
+              "phrase": "contro il romanticismo estetico",
+              "full": "contro il **romanticismo estetico** dell'epoca"
+            },
+            "position": {
+              "x": 800,
+              "y": 40
+            }
+          },
+          {
+            "id": "b1_s1c",
+            "kind": "concept",
+            "activeLevel": "keyword",
+            "variants": {
+              "keyword": "nuova categoria estetica",
+              "phrase": "afferma nuova categoria estetica",
+              "full": "afferma una **nuova categoria estetica** fondata sullo spirito"
+            },
+            "position": {
+              "x": 420,
+              "y": 190
+            }
+          },
+          {
+            "id": "b1_s1q",
+            "kind": "question",
+            "questionText": "(quale?)",
+            "activeLevel": "keyword",
+            "variants": {
+              "keyword": "bello artistico",
+              "phrase": "il bello artistico come spirito",
+              "full": "il **bello artistico** inteso come manifestazione dello spirito"
+            },
+            "position": {
+              "x": 800,
+              "y": 190
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "b1_e1",
+            "source": "b1_n1",
+            "target": "b1_n2",
+            "label": "azione"
+          },
+          {
+            "id": "b1_e2",
+            "source": "b1_n2",
+            "target": "b1_n3",
+            "label": "→"
+          },
+          {
+            "id": "b1_s1e1",
+            "source": "b1_n2",
+            "target": "b1_s1c",
+            "label": ""
+          },
+          {
+            "id": "b1_s1e2",
+            "source": "b1_s1c",
+            "target": "b1_s1q",
+            "label": "→"
+          }
+        ]
+      }
+    },
+    {
+      "id": "block_02",
+      "order": 2,
+      "sourceParagraph": "Per Hegel l'arte è la prima forma dello spirito assoluto, insieme alla religione e alla filosofia.",
+      "caviardageTokens": [
+        {
+          "id": "b2_t1",
+          "text": "Per",
+          "kept": false,
+          "pos": "ADP"
+        },
+        {
+          "id": "b2_t2",
+          "text": "Hegel",
+          "kept": false,
+          "pos": "PROPN"
+        },
+        {
+          "id": "b2_t3",
+          "text": "l'",
+          "kept": false,
+          "pos": "DET"
+        },
+        {
+          "id": "b2_t4",
+          "text": "arte",
+          "kept": true,
+          "pos": "NOUN",
+          "role": "anchor"
+        },
+        {
+          "id": "b2_t5",
+          "text": "è",
+          "kept": false,
+          "pos": "AUX"
+        },
+        {
+          "id": "b2_t6",
+          "text": "la",
+          "kept": false,
+          "pos": "DET"
+        },
+        {
+          "id": "b2_t7",
+          "text": "prima",
+          "kept": true,
+          "pos": "NOUN"
+        },
+        {
+          "id": "b2_t8",
+          "text": "forma",
+          "kept": true,
+          "pos": "NOUN",
+          "role": "concept"
+        },
+        {
+          "id": "b2_t9",
+          "text": "dello",
+          "kept": false,
+          "pos": "ADP"
+        },
+        {
+          "id": "b2_t10",
+          "text": "spirito",
+          "kept": true,
+          "pos": "NOUN",
+          "role": "concept"
+        },
+        {
+          "id": "b2_t11",
+          "text": "assoluto",
+          "kept": true,
+          "pos": "NOUN"
+        },
+        {
+          "id": "b2_t12",
+          "text": ",",
+          "kept": false,
+          "pos": "PUNCT"
+        },
+        {
+          "id": "b2_t13",
+          "text": "insieme",
+          "kept": false,
+          "pos": "ADV",
+          "symbolReplacement": "+"
+        },
+        {
+          "id": "b2_t14",
+          "text": "alla",
+          "kept": false,
+          "pos": "ADP"
+        },
+        {
+          "id": "b2_t15",
+          "text": "religione",
+          "kept": true,
+          "pos": "NOUN",
+          "isHiddenAnswer": true
+        },
+        {
+          "id": "b2_t16",
+          "text": "e",
+          "kept": false,
+          "pos": "CCONJ"
+        },
+        {
+          "id": "b2_t17",
+          "text": "alla",
+          "kept": false,
+          "pos": "ADP"
+        },
+        {
+          "id": "b2_t18",
+          "text": "filosofia",
+          "kept": true,
+          "pos": "NOUN",
+          "isHiddenAnswer": true
+        },
+        {
+          "id": "b2_t19",
+          "text": ".",
+          "kept": false,
+          "pos": "PUNCT"
+        }
+      ],
+      "mariaRow": {
+        "leftAnchor": "Arte",
+        "centerConcept": {
+          "activeLevel": "keyword",
+          "variants": {
+            "keyword": "1ª forma spirito assoluto",
+            "phrase": "prima forma dello spirito assoluto",
+            "full": "per Hegel l'arte è la **prima forma dello spirito assoluto**"
+          }
+        },
+        "logicalOperator": "+",
+        "rightTarget": {
+          "isTriggerQuestion": true,
+          "questionText": "(insieme a cosa?)",
+          "answerVariants": {
+            "keyword": "religione + filosofia",
+            "phrase": "insieme a religione e filosofia",
+            "full": "insieme alla **religione** e alla **filosofia**, le altre due forme"
+          },
+          "activeLevel": "keyword",
+          "isRevealed": false
+        },
+        "subRows": []
+      },
+      "graphRepresentation": {
+        "nodes": [
+          {
+            "id": "b2_n1",
+            "kind": "anchor",
+            "activeLevel": "keyword",
+            "variants": {
+              "keyword": "Arte",
+              "phrase": "Arte",
+              "full": "**Arte**"
+            },
+            "position": {
+              "x": 40,
+              "y": 400
+            }
+          },
+          {
+            "id": "b2_n2",
+            "kind": "concept",
+            "activeLevel": "keyword",
+            "variants": {
+              "keyword": "1ª forma spirito assoluto",
+              "phrase": "prima forma dello spirito assoluto",
+              "full": "per Hegel l'arte è la **prima forma dello spirito assoluto**"
+            },
+            "position": {
+              "x": 420,
+              "y": 400
+            }
+          },
+          {
+            "id": "b2_n3",
+            "kind": "question",
+            "questionText": "(insieme a cosa?)",
+            "activeLevel": "keyword",
+            "variants": {
+              "keyword": "religione + filosofia",
+              "phrase": "insieme a religione e filosofia",
+              "full": "insieme alla **religione** e alla **filosofia**, le altre due forme"
+            },
+            "position": {
+              "x": 800,
+              "y": 400
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "b2_e1",
+            "source": "b2_n1",
+            "target": "b2_n2",
+            "label": "azione"
+          },
+          {
+            "id": "b2_e2",
+            "source": "b2_n2",
+            "target": "b2_n3",
+            "label": "+"
+          }
+        ]
+      }
+    },
+    {
+      "id": "block_03",
+      "order": 3,
+      "sourceParagraph": "Il bello artistico è superiore al bello naturale, perché è prodotto dallo spirito.",
+      "caviardageTokens": [
+        {
+          "id": "b3_t1",
+          "text": "Il",
+          "kept": false,
+          "pos": "DET"
+        },
+        {
+          "id": "b3_t2",
+          "text": "bello",
+          "kept": true,
+          "pos": "NOUN"
+        },
+        {
+          "id": "b3_t3",
+          "text": "artistico",
+          "kept": true,
+          "pos": "ADJ",
+          "role": "anchor"
+        },
+        {
+          "id": "b3_t4",
+          "text": "è",
+          "kept": false,
+          "pos": "AUX"
+        },
+        {
+          "id": "b3_t5",
+          "text": "superiore",
+          "kept": true,
+          "pos": "ADJ",
+          "role": "concept"
+        },
+        {
+          "id": "b3_t6",
+          "text": "al",
+          "kept": false,
+          "pos": "ADP"
+        },
+        {
+          "id": "b3_t7",
+          "text": "bello",
+          "kept": true,
+          "pos": "NOUN"
+        },
+        {
+          "id": "b3_t8",
+          "text": "naturale",
+          "kept": true,
+          "pos": "ADJ"
+        },
+        {
+          "id": "b3_t9",
+          "text": ",",
+          "kept": false,
+          "pos": "PUNCT"
+        },
+        {
+          "id": "b3_t10",
+          "text": "perché",
+          "kept": false,
+          "pos": "SCONJ"
+        },
+        {
+          "id": "b3_t11",
+          "text": "è",
+          "kept": false,
+          "pos": "AUX"
+        },
+        {
+          "id": "b3_t12",
+          "text": "prodotto",
+          "kept": false,
+          "pos": "VERB",
+          "isHiddenAnswer": true
+        },
+        {
+          "id": "b3_t13",
+          "text": "dallo",
+          "kept": false,
+          "pos": "ADP"
+        },
+        {
+          "id": "b3_t14",
+          "text": "spirito",
+          "kept": true,
+          "pos": "NOUN"
+        },
+        {
+          "id": "b3_t15",
+          "text": ".",
+          "kept": false,
+          "pos": "PUNCT"
+        }
+      ],
+      "mariaRow": {
+        "leftAnchor": "Bello artistico",
+        "centerConcept": {
+          "activeLevel": "keyword",
+          "variants": {
+            "keyword": "> bello naturale",
+            "phrase": "superiore al bello naturale",
+            "full": "il bello artistico è **superiore al bello naturale**"
+          }
+        },
+        "logicalOperator": "→",
+        "rightTarget": {
+          "isTriggerQuestion": true,
+          "questionText": "(perché?)",
+          "answerVariants": {
+            "keyword": "prodotto spirito",
+            "phrase": "perché prodotto dallo spirito",
+            "full": "perché è **prodotto dallo spirito**, non dalla natura"
+          },
+          "activeLevel": "keyword",
+          "isRevealed": false
+        },
+        "subRows": []
+      },
+      "graphRepresentation": {
+        "nodes": [
+          {
+            "id": "b3_n1",
+            "kind": "anchor",
+            "activeLevel": "keyword",
+            "variants": {
+              "keyword": "Bello artistico",
+              "phrase": "Bello artistico",
+              "full": "**Bello artistico**"
+            },
+            "position": {
+              "x": 40,
+              "y": 610
+            }
+          },
+          {
+            "id": "b3_n2",
+            "kind": "concept",
+            "activeLevel": "keyword",
+            "variants": {
+              "keyword": "> bello naturale",
+              "phrase": "superiore al bello naturale",
+              "full": "il bello artistico è **superiore al bello naturale**"
+            },
+            "position": {
+              "x": 420,
+              "y": 610
+            }
+          },
+          {
+            "id": "b3_n3",
+            "kind": "question",
+            "questionText": "(perché?)",
+            "activeLevel": "keyword",
+            "variants": {
+              "keyword": "prodotto spirito",
+              "phrase": "perché prodotto dallo spirito",
+              "full": "perché è **prodotto dallo spirito**, non dalla natura"
+            },
+            "position": {
+              "x": 800,
+              "y": 610
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "b3_e1",
+            "source": "b3_n1",
+            "target": "b3_n2",
+            "label": "azione"
+          },
+          {
+            "id": "b3_e2",
+            "source": "b3_n2",
+            "target": "b3_n3",
+            "label": "→"
+          }
+        ]
+      }
+    },
+    {
+      "id": "block_04",
+      "order": 4,
+      "sourceParagraph": "L'arte si sviluppa in tre forme storiche: l'arte simbolica dell'Oriente, l'arte classica della Grecia e l'arte romantica del mondo cristiano.",
+      "caviardageTokens": [
+        {
+          "id": "b4_t1",
+          "text": "L'",
+          "kept": false,
+          "pos": "DET"
+        },
+        {
+          "id": "b4_t2",
+          "text": "arte",
+          "kept": true,
+          "pos": "NOUN"
+        },
+        {
+          "id": "b4_t3",
+          "text": "si",
+          "kept": false,
+          "pos": "PRON"
+        },
+        {
+          "id": "b4_t4",
+          "text": "sviluppa",
+          "kept": false,
+          "pos": "VERB"
+        },
+        {
+          "id": "b4_t5",
+          "text": "in",
+          "kept": false,
+          "pos": "ADP"
+        },
+        {
+          "id": "b4_t6",
+          "text": "tre",
+          "kept": true,
+          "pos": "NUM"
+        },
+        {
+          "id": "b4_t7",
+          "text": "forme",
+          "kept": true,
+          "pos": "NOUN",
+          "role": "concept"
+        },
+        {
+          "id": "b4_t8",
+          "text": "storiche",
+          "kept": true,
+          "pos": "ADJ"
+        },
+        {
+          "id": "b4_t9",
+          "text": ":",
+          "kept": false,
+          "pos": "PUNCT"
+        },
+        {
+          "id": "b4_t10",
+          "text": "l'",
+          "kept": false,
+          "pos": "DET"
+        },
+        {
+          "id": "b4_t11",
+          "text": "arte",
+          "kept": true,
+          "pos": "NOUN"
+        },
+        {
+          "id": "b4_t12",
+          "text": "simbolica",
+          "kept": true,
+          "pos": "ADJ"
+        },
+        {
+          "id": "b4_t13",
+          "text": "dell'",
+          "kept": false,
+          "pos": "ADP"
+        },
+        {
+          "id": "b4_t14",
+          "text": "Oriente",
+          "kept": false,
+          "pos": "PROPN",
+          "isHiddenAnswer": true
+        },
+        {
+          "id": "b4_t15",
+          "text": ",",
+          "kept": false,
+          "pos": "PUNCT"
+        },
+        {
+          "id": "b4_t16",
+          "text": "l'",
+          "kept": false,
+          "pos": "DET"
+        },
+        {
+          "id": "b4_t17",
+          "text": "arte",
+          "kept": true,
+          "pos": "NOUN"
+        },
+        {
+          "id": "b4_t18",
+          "text": "classica",
+          "kept": true,
+          "pos": "ADJ"
+        },
+        {
+          "id": "b4_t19",
+          "text": "della",
+          "kept": false,
+          "pos": "ADP"
+        },
+        {
+          "id": "b4_t20",
+          "text": "Grecia",
+          "kept": false,
+          "pos": "PROPN",
+          "isHiddenAnswer": true
+        },
+        {
+          "id": "b4_t21",
+          "text": "e",
+          "kept": false,
+          "pos": "CCONJ"
+        },
+        {
+          "id": "b4_t22",
+          "text": "l'",
+          "kept": false,
+          "pos": "DET"
+        },
+        {
+          "id": "b4_t23",
+          "text": "arte",
+          "kept": true,
+          "pos": "NOUN"
+        },
+        {
+          "id": "b4_t24",
+          "text": "romantica",
+          "kept": true,
+          "pos": "ADJ"
+        },
+        {
+          "id": "b4_t25",
+          "text": "del",
+          "kept": false,
+          "pos": "ADP"
+        },
+        {
+          "id": "b4_t26",
+          "text": "mondo",
+          "kept": false,
+          "pos": "NOUN"
+        },
+        {
+          "id": "b4_t27",
+          "text": "cristiano",
+          "kept": false,
+          "pos": "NOUN",
+          "isHiddenAnswer": true
+        },
+        {
+          "id": "b4_t28",
+          "text": ".",
+          "kept": false,
+          "pos": "PUNCT"
+        }
+      ],
+      "mariaRow": {
+        "leftAnchor": "Arte",
+        "centerConcept": {
+          "activeLevel": "keyword",
+          "variants": {
+            "keyword": "3 forme storiche",
+            "phrase": "si sviluppa in tre forme storiche",
+            "full": "l'arte si sviluppa in **tre forme storiche** successive"
+          }
+        },
+        "logicalOperator": "=",
+        "rightTarget": {
+          "isTriggerQuestion": true,
+          "questionText": "(quali?)",
+          "answerVariants": {
+            "keyword": "simbolica // classica // romantica",
+            "phrase": "simbolica, classica e romantica",
+            "full": "arte **simbolica**, arte **classica** e arte **romantica**"
+          },
+          "activeLevel": "keyword",
+          "isRevealed": false
+        },
+        "subRows": [
+          {
+            "leftAnchor": "simbolica",
+            "centerConcept": {
+              "activeLevel": "keyword",
+              "variants": {
+                "keyword": "squilibrio forma-contenuto",
+                "phrase": "forma non adeguata al contenuto",
+                "full": "la forma sensibile **non è adeguata** all'idea"
+              }
+            },
+            "logicalOperator": "→",
+            "rightTarget": {
+              "isTriggerQuestion": true,
+              "questionText": "(dove?)",
+              "answerVariants": {
+                "keyword": "Oriente",
+                "phrase": "nell'arte dell'Oriente",
+                "full": "tipica dell'arte dell'**Oriente**"
+              },
+              "activeLevel": "keyword",
+              "isRevealed": false
+            }
+          },
+          {
+            "leftAnchor": "classica",
+            "centerConcept": {
+              "activeLevel": "keyword",
+              "variants": {
+                "keyword": "equilibrio perfetto",
+                "phrase": "equilibrio tra forma e contenuto",
+                "full": "forma e contenuto sono in **perfetto equilibrio**"
+              }
+            },
+            "logicalOperator": "→",
+            "rightTarget": {
+              "isTriggerQuestion": true,
+              "questionText": "(dove?)",
+              "answerVariants": {
+                "keyword": "Grecia",
+                "phrase": "nella Grecia antica",
+                "full": "realizzata nella **Grecia** antica"
+              },
+              "activeLevel": "keyword",
+              "isRevealed": false
+            }
+          },
+          {
+            "leftAnchor": "romantica",
+            "centerConcept": {
+              "activeLevel": "keyword",
+              "variants": {
+                "keyword": "spirito > forma",
+                "phrase": "lo spirito supera la forma",
+                "full": "lo **spirito supera** la forma sensibile"
+              }
+            },
+            "logicalOperator": "→",
+            "rightTarget": {
+              "isTriggerQuestion": true,
+              "questionText": "(quale mondo?)",
+              "answerVariants": {
+                "keyword": "mondo cristiano",
+                "phrase": "il mondo cristiano",
+                "full": "propria del **mondo cristiano**"
+              },
+              "activeLevel": "keyword",
+              "isRevealed": false
+            }
+          }
+        ]
+      },
+      "graphRepresentation": {
+        "nodes": [
+          {
+            "id": "b4_n1",
+            "kind": "anchor",
+            "activeLevel": "keyword",
+            "variants": {
+              "keyword": "Arte",
+              "phrase": "Arte",
+              "full": "**Arte**"
+            },
+            "position": {
+              "x": 40,
+              "y": 820
+            }
+          },
+          {
+            "id": "b4_n2",
+            "kind": "concept",
+            "activeLevel": "keyword",
+            "variants": {
+              "keyword": "3 forme storiche",
+              "phrase": "si sviluppa in tre forme storiche",
+              "full": "l'arte si sviluppa in **tre forme storiche** successive"
+            },
+            "position": {
+              "x": 420,
+              "y": 820
+            }
+          },
+          {
+            "id": "b4_n3",
+            "kind": "question",
+            "questionText": "(quali?)",
+            "activeLevel": "keyword",
+            "variants": {
+              "keyword": "simbolica // classica // romantica",
+              "phrase": "simbolica, classica e romantica",
+              "full": "arte **simbolica**, arte **classica** e arte **romantica**"
+            },
+            "position": {
+              "x": 800,
+              "y": 820
+            }
+          },
+          {
+            "id": "b4_s1c",
+            "kind": "concept",
+            "activeLevel": "keyword",
+            "variants": {
+              "keyword": "simbolica: squilibrio forma-contenuto",
+              "phrase": "simbolica: forma non adeguata al contenuto",
+              "full": "arte **simbolica**: la forma sensibile **non è adeguata** all'idea"
+            },
+            "position": {
+              "x": 420,
+              "y": 970
+            }
+          },
+          {
+            "id": "b4_s1q",
+            "kind": "question",
+            "questionText": "(dove?)",
+            "activeLevel": "keyword",
+            "variants": {
+              "keyword": "Oriente",
+              "phrase": "nell'arte dell'Oriente",
+              "full": "tipica dell'arte dell'**Oriente**"
+            },
+            "position": {
+              "x": 800,
+              "y": 970
+            }
+          },
+          {
+            "id": "b4_s2c",
+            "kind": "concept",
+            "activeLevel": "keyword",
+            "variants": {
+              "keyword": "classica: equilibrio perfetto",
+              "phrase": "classica: equilibrio tra forma e contenuto",
+              "full": "arte **classica**: forma e contenuto sono in **perfetto equilibrio**"
+            },
+            "position": {
+              "x": 420,
+              "y": 1120
+            }
+          },
+          {
+            "id": "b4_s2q",
+            "kind": "question",
+            "questionText": "(dove?)",
+            "activeLevel": "keyword",
+            "variants": {
+              "keyword": "Grecia",
+              "phrase": "nella Grecia antica",
+              "full": "realizzata nella **Grecia** antica"
+            },
+            "position": {
+              "x": 800,
+              "y": 1120
+            }
+          },
+          {
+            "id": "b4_s3c",
+            "kind": "concept",
+            "activeLevel": "keyword",
+            "variants": {
+              "keyword": "romantica: spirito > forma",
+              "phrase": "romantica: lo spirito supera la forma",
+              "full": "arte **romantica**: lo **spirito supera** la forma sensibile"
+            },
+            "position": {
+              "x": 420,
+              "y": 1270
+            }
+          },
+          {
+            "id": "b4_s3q",
+            "kind": "question",
+            "questionText": "(quale mondo?)",
+            "activeLevel": "keyword",
+            "variants": {
+              "keyword": "mondo cristiano",
+              "phrase": "il mondo cristiano",
+              "full": "propria del **mondo cristiano**"
+            },
+            "position": {
+              "x": 800,
+              "y": 1270
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "b4_e1",
+            "source": "b4_n1",
+            "target": "b4_n2",
+            "label": "azione"
+          },
+          {
+            "id": "b4_e2",
+            "source": "b4_n2",
+            "target": "b4_n3",
+            "label": "="
+          },
+          {
+            "id": "b4_s1e1",
+            "source": "b4_n2",
+            "target": "b4_s1c",
+            "label": ""
+          },
+          {
+            "id": "b4_s1e2",
+            "source": "b4_s1c",
+            "target": "b4_s1q",
+            "label": "→"
+          },
+          {
+            "id": "b4_s2e1",
+            "source": "b4_n2",
+            "target": "b4_s2c",
+            "label": ""
+          },
+          {
+            "id": "b4_s2e2",
+            "source": "b4_s2c",
+            "target": "b4_s2q",
+            "label": "→"
+          },
+          {
+            "id": "b4_s3e1",
+            "source": "b4_n2",
+            "target": "b4_s3c",
+            "label": ""
+          },
+          {
+            "id": "b4_s3e2",
+            "source": "b4_s3c",
+            "target": "b4_s3q",
+            "label": "→"
+          }
+        ]
+      }
+    },
+    {
+      "id": "block_05",
+      "order": 5,
+      "sourceParagraph": "Con l'arte romantica l'arte giunge alla sua fine, perché lo spirito non può più esprimersi pienamente nella forma sensibile.",
+      "caviardageTokens": [
+        {
+          "id": "b5_t1",
+          "text": "Con",
+          "kept": false,
+          "pos": "ADP"
+        },
+        {
+          "id": "b5_t2",
+          "text": "l'",
+          "kept": false,
+          "pos": "DET"
+        },
+        {
+          "id": "b5_t3",
+          "text": "arte",
+          "kept": true,
+          "pos": "NOUN"
+        },
+        {
+          "id": "b5_t4",
+          "text": "romantica",
+          "kept": true,
+          "pos": "ADJ",
+          "role": "anchor"
+        },
+        {
+          "id": "b5_t5",
+          "text": "l'",
+          "kept": false,
+          "pos": "DET"
+        },
+        {
+          "id": "b5_t6",
+          "text": "arte",
+          "kept": true,
+          "pos": "NOUN"
+        },
+        {
+          "id": "b5_t7",
+          "text": "giunge",
+          "kept": true,
+          "pos": "VERB"
+        },
+        {
+          "id": "b5_t8",
+          "text": "alla",
+          "kept": false,
+          "pos": "ADP"
+        },
+        {
+          "id": "b5_t9",
+          "text": "sua",
+          "kept": false,
+          "pos": "DET"
+        },
+        {
+          "id": "b5_t10",
+          "text": "fine",
+          "kept": true,
+          "pos": "NOUN",
+          "role": "concept"
+        },
+        {
+          "id": "b5_t11",
+          "text": ",",
+          "kept": false,
+          "pos": "PUNCT"
+        },
+        {
+          "id": "b5_t12",
+          "text": "perché",
+          "kept": false,
+          "pos": "SCONJ"
+        },
+        {
+          "id": "b5_t13",
+          "text": "lo",
+          "kept": false,
+          "pos": "DET"
+        },
+        {
+          "id": "b5_t14",
+          "text": "spirito",
+          "kept": true,
+          "pos": "NOUN"
+        },
+        {
+          "id": "b5_t15",
+          "text": "non",
+          "kept": true,
+          "pos": "ADV",
+          "symbolReplacement": "≠"
+        },
+        {
+          "id": "b5_t16",
+          "text": "può",
+          "kept": false,
+          "pos": "AUX"
+        },
+        {
+          "id": "b5_t17",
+          "text": "più",
+          "kept": false,
+          "pos": "ADV"
+        },
+        {
+          "id": "b5_t18",
+          "text": "esprimersi",
+          "kept": false,
+          "pos": "VERB"
+        },
+        {
+          "id": "b5_t19",
+          "text": "pienamente",
+          "kept": false,
+          "pos": "ADV"
+        },
+        {
+          "id": "b5_t20",
+          "text": "nella",
+          "kept": false,
+          "pos": "ADP"
+        },
+        {
+          "id": "b5_t21",
+          "text": "forma",
+          "kept": true,
+          "pos": "NOUN"
+        },
+        {
+          "id": "b5_t22",
+          "text": "sensibile",
+          "kept": true,
+          "pos": "NOUN",
+          "isHiddenAnswer": true
+        },
+        {
+          "id": "b5_t23",
+          "text": ".",
+          "kept": false,
+          "pos": "PUNCT"
+        }
+      ],
+      "mariaRow": {
+        "leftAnchor": "Arte romantica",
+        "centerConcept": {
+          "activeLevel": "keyword",
+          "variants": {
+            "keyword": "fine arte",
+            "phrase": "l'arte giunge alla sua fine",
+            "full": "con essa l'arte **giunge alla sua fine** (\"morte dell'arte\")"
+          }
+        },
+        "logicalOperator": "→",
+        "rightTarget": {
+          "isTriggerQuestion": true,
+          "questionText": "(perché?)",
+          "answerVariants": {
+            "keyword": "spirito ≠ forma sensibile",
+            "phrase": "lo spirito non si esprime più nel sensibile",
+            "full": "lo **spirito** non può più esprimersi pienamente nella **forma sensibile**"
+          },
+          "activeLevel": "keyword",
+          "isRevealed": false
+        },
+        "subRows": []
+      },
+      "graphRepresentation": {
+        "nodes": [
+          {
+            "id": "b5_n1",
+            "kind": "anchor",
+            "activeLevel": "keyword",
+            "variants": {
+              "keyword": "Arte romantica",
+              "phrase": "Arte romantica",
+              "full": "**Arte romantica**"
+            },
+            "position": {
+              "x": 40,
+              "y": 1480
+            }
+          },
+          {
+            "id": "b5_n2",
+            "kind": "concept",
+            "activeLevel": "keyword",
+            "variants": {
+              "keyword": "fine arte",
+              "phrase": "l'arte giunge alla sua fine",
+              "full": "con essa l'arte **giunge alla sua fine** (\"morte dell'arte\")"
+            },
+            "position": {
+              "x": 420,
+              "y": 1480
+            }
+          },
+          {
+            "id": "b5_n3",
+            "kind": "question",
+            "questionText": "(perché?)",
+            "activeLevel": "keyword",
+            "variants": {
+              "keyword": "spirito ≠ forma sensibile",
+              "phrase": "lo spirito non si esprime più nel sensibile",
+              "full": "lo **spirito** non può più esprimersi pienamente nella **forma sensibile**"
+            },
+            "position": {
+              "x": 800,
+              "y": 1480
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "b5_e1",
+            "source": "b5_n1",
+            "target": "b5_n2",
+            "label": "azione"
+          },
+          {
+            "id": "b5_e2",
+            "source": "b5_n2",
+            "target": "b5_n3",
+            "label": "→"
+          }
+        ]
+      }
+    }
+  ]
+}

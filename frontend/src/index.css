@@ -1,0 +1,209 @@
+/*
+ * STILI GLOBALI E TEMI DSA
+ * ------------------------
+ * I colori sono "token" (variabili CSS) che cambiano in base al tema scelto
+ * nelle Impostazioni (attributo data-theme su <html>). Nei componenti usiamo
+ * le classi Tailwind generate da questi token: bg-paper, text-ink, border-line...
+ * Per cambiare un colore basta modificarlo qui, in un solo posto.
+ *
+ * Linee guida seguite (RicercaDSA.md / British Dyslexia Association):
+ *  - sfondo uniforme, mai bianco puro abbagliante nel tema di default;
+ *  - testo quasi-nero morbido, allineato a sinistra, niente corsivo;
+ *  - grassetto per i concetti chiave; spaziatura configurabile.
+ */
+@import 'tailwindcss';
+@import '@fontsource/lexend/400.css';
+@import '@fontsource/lexend/600.css';
+@import '@fontsource/atkinson-hyperlegible/400.css';
+@import '@fontsource/atkinson-hyperlegible/700.css';
+@import '@fontsource/opendyslexic/400.css';
+@import '@fontsource/opendyslexic/700.css';
+
+/*
+ * Alcuni font (es. Lexend) non hanno i simboli logici di Maria (≠, →, ↔...).
+ * Questo font "di ripiego" si attiva SOLO per quei caratteri (unicode-range)
+ * e usa un font di sistema che li contiene.
+ */
+@font-face {
+  font-family: 'SimboliLogici';
+  src: local('Roboto'), local('Noto Sans Math'), local('Noto Sans'), local('Segoe UI'), local('DejaVu Sans'), local('Arial');
+  unicode-range: U+2190-21FF, U+2200-22FF, U+2260;
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-anchor: var(--anchor);
+  --color-anchor-ink: var(--anchor-ink);
+  --color-target: var(--target);
+  --color-question: var(--question);
+  --color-danger: var(--danger);
+  --font-sans: var(--app-font);
+}
+
+/* Tema "Crema" (default): contrasto morbido, niente bianco accecante */
+:root,
+:root[data-theme='crema'] {
+  --paper: #f7f2e7;
+  --surface: #fffcf4;
+  --surface-2: #efe7d6;
+  --ink: #2b2925;
+  --ink-soft: #5c564b;
+  --line: #d8ccb4;
+  --accent: #2f5d62;
+  --accent-ink: #ffffff;
+  --accent-soft: #dceae9;
+  --anchor: #e1ecee;
+  --anchor-ink: #1f4a4f;
+  --target: #fbf0d6;
+  --question: #8a5300;
+  --danger: #a33a2c;
+  color-scheme: light;
+}
+
+:root[data-theme='chiaro'] {
+  --paper: #f3f4f6;
+  --surface: #ffffff;
+  --surface-2: #e8eaee;
+  --ink: #1f2328;
+  --ink-soft: #545b66;
+  --line: #d0d5dc;
+  --accent: #2c5a8a;
+  --accent-ink: #ffffff;
+  --accent-soft: #dde8f4;
+  --anchor: #e3edf8;
+  --anchor-ink: #1d4470;
+  --target: #fdf3dc;
+  --question: #87520a;
+  --danger: #a3302a;
+  color-scheme: light;
+}
+
+:root[data-theme='azzurro'] {
+  --paper: #e6f0f5;
+  --surface: #f6fafc;
+  --surface-2: #d6e5ed;
+  --ink: #1f2a30;
+  --ink-soft: #4b5c66;
+  --line: #b9cfdb;
+  --accent: #245e78;
+  --accent-ink: #ffffff;
+  --accent-soft: #d2e6ef;
+  --anchor: #d5e8f0;
+  --anchor-ink: #1a4c61;
+  --target: #f8eed6;
+  --question: #81500c;
+  --danger: #9f3328;
+  color-scheme: light;
+}
+
+:root[data-theme='scuro'] {
+  --paper: #1d1f22;
+  --surface: #26292d;
+  --surface-2: #31353a;
+  --ink: #e9e4d8;
+  --ink-soft: #b3ad9f;
+  --line: #474c53;
+  --accent: #7fb7bd;
+  --accent-ink: #13282a;
+  --accent-soft: #2f4446;
+  --anchor: #2b3d40;
+  --anchor-ink: #bfe1e4;
+  --target: #3d3526;
+  --question: #f0c070;
+  --danger: #f08a7c;
+  color-scheme: dark;
+}
+
+/* Valori impostati dinamicamente da SettingsProvider */
+:root {
+  --app-font: 'SimboliLogici', 'Lexend', system-ui, sans-serif;
+  --app-letter-spacing: 0.03em;
+  --app-word-spacing: 0.12em;
+  --app-line-height: 1.7;
+}
+
+html {
+  background: var(--paper);
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--app-font);
+  letter-spacing: var(--app-letter-spacing);
+  word-spacing: var(--app-word-spacing);
+  line-height: var(--app-line-height);
+  text-align: left;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Nessun corsivo nell'app (difficile da leggere per molti studenti DSA) */
+em,
+i {
+  font-style: normal;
+  font-weight: 600;
+}
+
+/* Focus sempre ben visibile per tastiera (WCAG 2.4.7) */
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* Modalità "riduci animazioni" (impostazioni o preferenza di sistema) */
+:root[data-reduce-motion='true'] *,
+:root[data-reduce-motion='true'] *::before,
+:root[data-reduce-motion='true'] *::after {
+  transition: none !important;
+  animation: none !important;
+  scroll-behavior: auto !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+/* React Flow: adattiamo i colori ai nostri temi */
+.react-flow {
+  --xy-background-color: var(--paper);
+  --xy-edge-stroke: var(--ink-soft);
+  --xy-edge-stroke-selected: var(--accent);
+  --xy-edge-label-background-color: var(--surface);
+  --xy-edge-label-color: var(--ink);
+  --xy-controls-button-background-color: var(--surface);
+  --xy-controls-button-color: var(--ink);
+  --xy-controls-button-border-color: var(--line);
+  --xy-controls-button-background-color-hover: var(--surface-2);
+  --xy-attribution-background-color: transparent;
+}
+/* Pulsanti di zoom della mappa più grandi (bersagli facili da toccare su tablet) */
+.graph-controls .react-flow__controls-button {
+  width: 36px;
+  height: 36px;
+}
+.graph-controls .react-flow__controls-button svg {
+  max-width: 16px;
+  max-height: 16px;
+}
+.react-flow__edge-text {
+  font-family: var(--app-font);
+  font-size: 15px;
+}
+.react-flow__handle {
+  width: 12px;
+  height: 12px;
+  background: var(--accent);
+  border: 2px solid var(--surface);
+}

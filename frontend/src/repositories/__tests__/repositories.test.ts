@@ -1,0 +1,60 @@
+/** Test dei repository Dexie su un IndexedDB simulato (fake-indexeddb). */
+import { describe, expect, it } from 'vitest';
+import { produce } from 'immer';
+import { AppDatabase } from '../db';
+import { DexieSchemaRepository } from '../schema-repository';
+import { DexieDocumentRepository } from '../document-repository';
+import { DexieSettingsRepository, DexieStyleProfileRepository } from '../style-repository';
+import { getDemoSchema } from '../../services/demo-loader';
+import { DEFAULT_SETTINGS } from '../../domain/settings';
+
+const freshDb = () => new AppDatabase(`test-${Math.random()}`);
+
+describe('SchemaRepository', () => {
+  it('create salva anche initialAiSchema; saveCurrent non lo tocca; rebaseInitial lo aggiorna', async () => {
+    const repo = new DexieSchemaRepository(freshDb());
+    const demo = getDemoSchema();
+    await repo.create(demo, 'demo');
+
+    const edited = produce(demo, (d) => {
+      d.title = 'Modificato';
+    });
+    await repo.saveCurrent(edited);
+    let rec = await repo.get(demo.id);
+    expect(rec?.current.title).toBe('Modificato');
+    expect(rec?.initialAiSchema.title).toBe(demo.title);
+
+    await repo.rebaseInitial(demo.id);
+    rec = await repo.get(demo.id);
+    expect(rec?.initialAiSchema.title).toBe('Modificato');
+    expect(await repo.list()).toHaveLength(1);
+  });
+});
+
+describe('DocumentRepository', () => {
+  it('salva PDF + paragrafi e li elimina insieme', async () => {
+    const repo = new DexieDocumentRepository(freshDb());
+    await repo.saveWithText({ id: 'doc1', name: 'libro.pdf', sizeBytes: 10, pageCount: 2, uploadedAt: new Date().toISOString(), file: new Blob(['x']) }, [
+      { page: 2, paragraphIndex: 0, text: 'secondo' },
+      { page: 1, paragraphIndex: 0, text: 'primo' },
+    ]);
+    expect((await repo.getTexts('doc1')).map((t) => t.text)).toEqual(['primo', 'secondo']);
+    await repo.delete('doc1');
+    expect(await repo.getTexts('doc1')).toHaveLength(0);
+    expect(await repo.get('doc1')).toBeUndefined();
+  });
+});
+
+describe('Profili e impostazioni', () => {
+  it('crea lo Stile Maria al primo avvio e restituisce le impostazioni di default', async () => {
+    const database = freshDb();
+    const styles = new DexieStyleProfileRepository(database);
+    await styles.ensureDefaults();
+    expect((await styles.get('style_maria_v1'))?.name).toBe('Stile Maria');
+
+    const settings = new DexieSettingsRepository(database);
+    expect(await settings.get()).toEqual(DEFAULT_SETTINGS);
+    await settings.save({ ...DEFAULT_SETTINGS, theme: 'scuro' });
+    expect((await settings.get()).theme).toBe('scuro');
+  });
+});
