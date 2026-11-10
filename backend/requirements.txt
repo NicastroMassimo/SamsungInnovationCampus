@@ -1,0 +1,25 @@
+# =============================================================================
+# Backend Requirements — Samsung Innovation Campus 2026 (Gruppo 5)
+# Apprendimento Inclusivo per Studenti con DSA (Caviardage + Stile Maria)
+# =============================================================================
+
+# Web Framework & Validazione Contratto Dati
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+pydantic>=2.9.0
+python-dotenv>=1.0.1
+python-multipart>=0.0.12
+
+# Client LLM Ufficiale Google Gemini (Gemini AI Pro / Google AI Studio)
+google-genai>=1.0.0
+
+# Pipeline NLP (Morfosintassi, Allineamento Caviardage e Similarità Semantica)
+spacy>=3.8.0
+rapidfuzz>=3.10.0
+numpy>=2.0.0
+scikit-learn>=1.5.0
+sentence-transformers>=3.2.0
+keybert>=0.8.5
+
+# Estrazione Testo e Layout Spaziale da PDF
+pymupdf>=1.24.10
