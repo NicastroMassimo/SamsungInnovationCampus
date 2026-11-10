@@ -13,3 +13,6 @@ __pycache__/
 
 # Dati grezzi privati non anonimizzati
 data/raw/
+
+#grafo grapifhy
+graphify-out/
