@@ -3,26 +3,37 @@
  * -----------------------------
  * Per mappe mentali e concettuali, alberi, diagrammi di flusso, lisca di pesce,
  * cicli, processi, linee del tempo, tela libera e insiemi.
- * Tutto con clic e trascinamenti, pensato anche per il tablet:
- *  - trascina un elemento per spostarlo (la posizione resta salvata);
+ * Tutto con clic, dita e trascinamenti:
+ *  - trascina un elemento per spostarlo; tira gli angoli (quando è selezionato) per ingrandirlo;
  *  - doppio clic (o "✎ Scrivi") per cambiare il testo;
- *  - selezionato un elemento: ＋ ramo, ＋ accanto, colore, dimensione, forma, elimina;
- *  - tira una freccia dal pallino di un elemento a un altro per collegarli;
- *  - clic su una freccia per scriverne l'etichetta o eliminarla.
- * I rami (genitore -> figlio) sono linee continue; le frecce trasversali hanno la punta.
+ *  - la barra sopra la tela cambia testo (grassetto, corsivo, sottolineato, dimensione),
+ *    colore, forma e sfondo di TUTTI gli elementi selezionati;
+ *  - "☑ Seleziona più elementi" (pensato per il tablet): ogni tocco aggiunge o toglie
+ *    un elemento, e trascinando sul vuoto si disegna un rettangolo di selezione;
+ *    su PC funziona anche Ctrl+clic;
+ *  - per collegare due elementi: si trascina (anche col dito) dal pallino di un elemento
+ *    fino all'altro, oppure con "↗ Collega" si tocca il primo e poi il secondo;
+ *  - tocca una freccia o un ramo per cambiarne linea (piena, tratteggiata, a puntini),
+ *    spessore, colore e punta, scriverne l'etichetta o eliminarla.
+ *
+ * Due regole rendono la tela prevedibile:
+ *  1. ogni linea parte dal lato dell'elemento rivolto verso l'altro (sopra, sotto,
+ *     destra o sinistra), così i rami non si attorcigliano spostando gli elementi;
+ *  2. alla prima modifica le posizioni che lo studente vede vengono "fissate": staccare
+ *     un ramo o aggiungere un elemento non sposta mai gli altri.
  */
 import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
+  ConnectionMode,
   Controls,
   Handle,
   MarkerType,
-  Panel,
+  NodeResizer,
   Position as HandlePosition,
   ReactFlow,
   ReactFlowProvider,
   getNodesBounds,
   getViewportForBounds,
-  useEdgesState,
   useNodesState,
   useReactFlow,
   type Connection,
@@ -33,22 +44,27 @@ import {
 import '@xyflow/react/dist/style.css';
 import { toPng } from 'html-to-image';
 import { getSchemaType } from '../../domain/catalog';
-import type { Look, SchemaElement, StudySchema } from '../../domain/study-schema';
-import { computeLayout, NODE_W } from '../../services/layout';
+import type { LinkLook, Look, Position, SchemaElement, StudySchema } from '../../domain/study-schema';
+import { computeLayout, NODE_H, NODE_W, tidyLayout, type Size } from '../../services/layout';
 import {
   addChild,
   addLink,
-  clearPositions,
+  colorByBranch,
+  freezePositions,
   newId,
-  removeElement,
+  removeElements,
   removeLink,
+  setBranchLook,
   setLinkLabel,
-  setLook,
+  setLinkLook,
+  setLookMany,
   setParent,
   setPosition,
+  setPositions,
   updateElement,
   type Recipe,
 } from '../../services/schema-ops';
+import { continueList, isEmptyItem, listKindOf, toggleList, type ListKind } from '../../services/text-lists';
 import { readImageFile } from './image-input';
 
 type Apply = (recipe: Recipe, options?: { history?: boolean }) => void;
@@ -60,100 +76,235 @@ interface Props {
   focusedId?: string | null;
   onFocusChange?: (id: string | null) => void;
   /** L'editor fornisce una funzione che restituisce la tela come immagine PNG (per l'esportazione). */
-  onExporterReady?: (exporter: (() => Promise<string>) | null) => void;
+  onExporterReady?: (exporter: CanvasExporter | null) => void;
   height?: number | string;
 }
 
-const COLORS = ['#fde68a', '#bbf7d0', '#bfdbfe', '#fbcfe8', '#ddd6fe', '#fed7aa', '#e5e7eb'];
-const SIZE_CLASS: Record<NonNullable<Look['size']>, string> = { s: 'text-sm', m: 'text-base', l: 'text-xl' };
+/** Pochi colori pronti (si sceglie in fretta); con 🎨 si può scegliere qualunque colore. */
+export const NODE_COLORS = ['#fde68a', '#fecaca', '#bbf7d0', '#bfdbfe', '#e9d5ff', '#e5e7eb'];
+/** Sfondi del foglio: chiari, per non stancare la vista e per stampare bene. */
+export const BACKGROUNDS = ['#ffffff', '#fffcf4', '#f7f2e7', '#eef6ff', '#f0fdf4', '#fdf2f8'];
+/** Colori scuri per testo e linee: si leggono bene su qualunque riquadro chiaro. */
+export const INK_COLORS = ['#1f2937', '#1d4ed8', '#15803d', '#b91c1c', '#a16207', '#7e22ce'];
+
+/** Dimensione del testo in px per i passi che può proporre l'AI; lo studente poi sceglie i px. */
+const SIZE_PX: Record<NonNullable<Look['size']>, number> = { s: 14, m: 16, l: 20, xl: 30 };
+const fontPx = (look: Look) => look.fontSize ?? SIZE_PX[look.size ?? 'm'];
 const SHAPE_CLASS: Record<NonNullable<Look['shape']>, string> = {
   rect: 'rounded-lg',
-  pill: 'rounded-full',
-  circle: 'rounded-full aspect-square flex items-center justify-center',
-  none: 'rounded-lg border-transparent bg-transparent shadow-none',
+  pill: 'rounded-full px-5',
+  circle: 'rounded-full aspect-square flex items-center justify-center text-center',
+  none: 'rounded-lg',
 };
 const TREE = 'tree:';
+const SIDES = [
+  { id: 't', pos: HandlePosition.Top },
+  { id: 'r', pos: HandlePosition.Right },
+  { id: 'b', pos: HandlePosition.Bottom },
+  { id: 'l', pos: HandlePosition.Left },
+] as const;
 
 type ElementNode = Node<{ element: SchemaElement }, 'element'>;
 
-const EditingContext = createContext<{ editingId: string | null; commit: (id: string, text: string) => void; cancel: () => void } | null>(null);
+/**
+ * Restituisce la mappa intera come immagine PNG, centrata e con un po' di margine.
+ * Con `aspect` (larghezza/altezza, es. 297/210 per un A4 orizzontale) l'immagine ha
+ * esattamente quelle proporzioni, così in stampa riempie il foglio senza deformarsi.
+ */
+export type CanvasExporter = (options?: { aspect?: number }) => Promise<string>;
+const MAX_EXPORT_SIDE = 3000;
+
+interface CanvasActions {
+  editingId: string | null;
+  commitText: (id: string, text: string) => void;
+  cancelText: () => void;
+  resize: (id: string, box: { x: number; y: number; width: number; height: number }) => void;
+  /** Modalità "Collega": i pallini si vedono su tutti gli elementi; `linkFrom` è il primo toccato. */
+  linking: boolean;
+  linkFrom: string | null;
+}
+const CanvasContext = createContext<CanvasActions | null>(null);
 
 const ElementNodeView = memo(function ElementNodeView({ data, selected }: NodeProps<ElementNode>) {
-  const ctx = useContext(EditingContext);
+  const ctx = useContext(CanvasContext);
   const el = data.element;
   const look = el.look ?? {};
   const editing = ctx?.editingId === el.id;
   const [draft, setDraft] = useState(el.text);
   useEffect(() => setDraft(el.text), [el.text, editing]);
-  const tone = el.kind === 'question' ? 'text-question' : el.kind === 'title' ? 'font-semibold text-[1.15em]' : '';
+  const tone = el.kind === 'question' ? 'text-question' : el.kind === 'title' ? 'font-semibold' : '';
+  const textStyle = `${look.bold ? 'font-bold' : ''} ${look.italic ? 'italic' : ''} ${look.underline ? 'underline' : ''}`;
+  const textOnly = look.shape === 'none';
+  const active = selected || ctx?.linkFrom === el.id;
+  // "Solo testo": niente riquadro né sfondo; quando è selezionato si vede un bordo tratteggiato
+  const frame = textOnly
+    ? `border-2 ${active ? 'border-dashed border-accent' : 'border-transparent'}`
+    : `border-2 shadow-sm ${look.color ? '' : 'bg-surface'} ${active ? 'border-accent ring-2 ring-accent/40' : 'border-line'}`;
   return (
     <div
-      style={{ background: look.color, maxWidth: NODE_W + 60 }}
-      className={`min-w-28 border-2 bg-surface px-3 py-2 shadow-sm ${SHAPE_CLASS[look.shape ?? 'rect']} ${SIZE_CLASS[look.size ?? 'm']} ${selected ? 'border-accent' : 'border-line'} ${look.bold ? 'font-semibold' : ''}`}
+      style={{
+        background: textOnly ? undefined : look.color,
+        maxWidth: look.width ? undefined : NODE_W + 60,
+        fontSize: fontPx(look),
+        color: look.textColor,
+        textAlign: look.align,
+      }}
+      className={`group h-full w-full min-w-24 px-3 py-2 ${SHAPE_CLASS[look.shape ?? 'rect']} ${frame}`}
     >
-      <Handle type="target" position={HandlePosition.Left} className="!h-3 !w-3 !bg-accent" />
+      {ctx && (
+        <NodeResizer
+          isVisible={selected}
+          minWidth={80}
+          minHeight={40}
+          lineClassName="!border-accent"
+          handleClassName="!h-3.5 !w-3.5 !rounded-sm !border-2 !border-accent !bg-surface"
+          onResizeEnd={(_, box) => ctx.resize(el.id, box)}
+        />
+      )}
+      {/* Un pallino per lato: le linee partono dal lato rivolto verso l'altro elemento */}
+      {SIDES.map((s) => (
+        <Handle
+          key={s.id}
+          id={s.id}
+          type="source"
+          position={s.pos}
+          // Pallini grandi (si prendono col dito) e visibili quando l'elemento è selezionato o si sta collegando
+          className={`!h-5 !w-5 !border-2 !border-surface !bg-accent ${selected || ctx?.linking ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}
+        />
+      ))}
       {el.kind === 'image' && el.imageData ? (
-        <img src={el.imageData} alt={el.text} className="max-h-40 max-w-[240px] rounded" draggable={false} />
-      ) : editing ? (
+        <img src={el.imageData} alt={el.text} className="h-full max-h-[60vh] w-full rounded object-contain" draggable={false} />
+      ) : editing && ctx ? (
         <textarea
           autoFocus
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          onBlur={() => ctx?.commit(el.id, draft)}
+          onBlur={() => ctx.commitText(el.id, draft)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault();
-              ctx?.commit(el.id, draft);
-            } else if (e.key === 'Escape') ctx?.cancel();
+              const ta = e.currentTarget;
+              const before = draft.slice(0, ta.selectionStart);
+              const after = draft.slice(ta.selectionEnd);
+              if (isEmptyItem(before)) {
+                // Invio su una voce vuota: l'elenco finisce e il testo si salva
+                ctx.commitText(el.id, (before.slice(0, before.lastIndexOf('\n') + 1) + after).replace(/\n$/, ''));
+                return;
+              }
+              const next = continueList(before);
+              if (next) {
+                // Dentro un elenco Invio crea una nuova voce
+                const caret = before.length + next.length;
+                setDraft(before + next + after);
+                requestAnimationFrame(() => ta.setSelectionRange(caret, caret));
+              } else ctx.commitText(el.id, draft);
+            } else if (e.key === 'Escape') ctx.cancelText();
           }}
-          className="nodrag nowheel w-56 resize-none rounded border border-accent bg-paper p-1 text-ink outline-none"
-          rows={2}
+          style={{ textAlign: look.align, color: look.textColor }}
+          className={`nodrag nowheel w-full min-w-48 resize-none rounded border border-accent bg-paper p-1 text-ink outline-none ${textStyle}`}
+          rows={3}
         />
       ) : (
-        <p className={`whitespace-pre-wrap break-words ${tone}`}>{el.text.replace(/\t/g, '   ') || '…'}</p>
+        <p className={`whitespace-pre-wrap break-words ${tone} ${textStyle}`}>{el.text.replace(/\t/g, '   ') || '…'}</p>
       )}
-      <Handle type="source" position={HandlePosition.Right} className="!h-3 !w-3 !bg-accent" />
     </div>
   );
 });
 
 const nodeTypes = { element: ElementNodeView };
 
+/** Disposizione: quella imparata dai suoi schemi, se c'è, altrimenti quella del tipo. */
+function canvasLayout(schema: StudySchema) {
+  return schema.arrangement ?? getSchemaType(schema.schemaType).layout ?? 'free';
+}
+
 function toNodes(schema: StudySchema): ElementNode[] {
-  const layout = getSchemaType(schema.schemaType).layout ?? 'free';
-  const positions = computeLayout(schema.elements, layout);
+  const layout = canvasLayout(schema);
+  const positions = computeLayout(schema.elements, layout, undefined, schema.links);
   return schema.elements.map((element) => ({
     id: element.id,
     type: 'element' as const,
     position: positions.get(element.id) ?? { x: 0, y: 0 },
+    // Riquadro ridimensionato dallo studente: la misura salvata vince su quella automatica
+    ...(element.look?.width ? { width: element.look.width, height: element.look.height } : {}),
     data: { element },
   }));
 }
 
-function toEdges(schema: StudySchema): Edge[] {
+/** Il lato di partenza e quello di arrivo: quelli che si guardano, così le linee non fanno giri. */
+function facingSides(a: ElementNode, b: ElementNode): [string, string] {
+  const center = (n: ElementNode) => ({
+    x: n.position.x + (n.measured?.width ?? NODE_W) / 2,
+    y: n.position.y + (n.measured?.height ?? NODE_H) / 2,
+  });
+  const ca = center(a);
+  const cb = center(b);
+  const dx = cb.x - ca.x;
+  const dy = cb.y - ca.y;
+  if (Math.abs(dx) >= Math.abs(dy) * 0.8) return dx >= 0 ? ['r', 'l'] : ['l', 'r'];
+  return dy >= 0 ? ['b', 't'] : ['t', 'b'];
+}
+
+/** Colori per le linee: più scuri di quelli dei riquadri, così si vedono bene. */
+export const LINE_COLORS = INK_COLORS;
+const DASH: Record<NonNullable<LinkLook['line']>, string | undefined> = { solid: undefined, dashed: '8 5', dotted: '1 6' };
+
+/** Da aspetto salvato a stile della linea; `fallback` sono i valori normali di rami e frecce. */
+/**
+ * Colore normale delle linee. È scritto sulla linea stessa (non lasciato al foglio di stile di
+ * React Flow): la libreria che crea l'immagine e il PDF non legge i colori del foglio di stile
+ * e senza questo le linee sparirebbero dai file scaricati.
+ */
+const LINE_DEFAULT = '#6b7280';
+
+function edgeLook(look: LinkLook | undefined, fallback: Required<Pick<LinkLook, 'line' | 'arrow'>>) {
+  const width = look?.width ?? 2;
+  const line = look?.line ?? fallback.line;
+  const arrow = look?.arrow ?? fallback.arrow;
+  const color = look?.color ?? LINE_DEFAULT;
+  const marker = { type: MarkerType.ArrowClosed, width: 10 + width * 3, height: 10 + width * 3, color };
+  return {
+    style: { stroke: color, strokeWidth: width, strokeDasharray: DASH[line], strokeLinecap: 'round' as const, fill: 'none' },
+    ...(arrow !== 'none' ? { markerEnd: marker } : {}),
+    ...(arrow === 'both' ? { markerStart: marker } : {}),
+  };
+}
+
+/** Rami e frecce, calcolati dalle posizioni ATTUALI (anche mentre si trascina). */
+function toEdges(schema: StudySchema, nodes: ElementNode[]): Edge[] {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
   const arrows = schema.schemaType !== 'mind_map';
-  const ids = new Set(schema.elements.map((e) => e.id));
+  const sides = (s: string, t: string) => {
+    const a = byId.get(s);
+    const b = byId.get(t);
+    if (!a || !b) return {};
+    const [sourceHandle, targetHandle] = facingSides(a, b);
+    return { sourceHandle, targetHandle };
+  };
   const tree: Edge[] = schema.elements
-    .filter((e) => e.parentId && ids.has(e.parentId))
+    .filter((e) => e.parentId && byId.has(e.parentId))
     .map((e) => ({
       id: `${TREE}${e.id}`,
       source: e.parentId!,
       target: e.id,
+      ...sides(e.parentId!, e.id),
       type: schema.schemaType === 'mind_map' ? 'default' : 'smoothstep',
-      style: { strokeWidth: 2 },
-      interactionWidth: 24,
-      ...(arrows ? { markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16 } } : {}),
+      interactionWidth: 28,
+      ...edgeLook(e.branchLook, { line: 'solid', arrow: arrows ? 'end' : 'none' }),
     }));
   const links: Edge[] = schema.links.map((l) => ({
     id: l.id,
     source: l.source,
     target: l.target,
+    ...sides(l.source, l.target),
     label: l.label,
-    style: { strokeWidth: 2, strokeDasharray: '6 4' },
-    markerEnd: { type: MarkerType.ArrowClosed, width: 18, height: 18 },
-    interactionWidth: 24,
+    interactionWidth: 28,
+    ...edgeLook(l.look, { line: 'dashed', arrow: 'end' }),
     labelBgPadding: [6, 3] as [number, number],
     labelBgBorderRadius: 4,
+    // Anche l'etichetta ha colori espliciti, per lo stesso motivo (altrimenti nel PNG lo sfondo diventa nero)
+    labelStyle: { fill: '#1f2937', fontSize: 13 },
+    labelBgStyle: { fill: '#ffffff', fillOpacity: 0.9 },
   }));
   return [...tree, ...links];
 }
@@ -168,218 +319,590 @@ export function CanvasEditor(props: Props) {
 
 function CanvasInner({ schema, apply, readOnly = false, focusedId = null, onFocusChange, onExporterReady, height = '70vh' }: Props) {
   const derivedNodes = useMemo(() => toNodes(schema), [schema]);
-  const derivedEdges = useMemo(() => toEdges(schema), [schema]);
   const [nodes, setNodes, onNodesChange] = useNodesState<ElementNode>(derivedNodes);
-  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>(derivedEdges);
+  const edges = useMemo(() => toEdges(schema, nodes), [schema, nodes]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [edgeId, setEdgeId] = useState<string | null>(null);
   const [reparenting, setReparenting] = useState(false);
+  /** null = spento; 'primo' = aspetta il primo elemento; altrimenti l'id del primo elemento toccato. */
+  const [linkStep, setLinkStep] = useState<null | 'primo' | string>(null);
+  const [multiSelect, setMultiSelect] = useState(false);
+  const pendingSelect = useRef<string | null>(null);
   const imageInput = useRef<HTMLInputElement>(null);
   const flow = useReactFlow();
   const wrapper = useRef<HTMLDivElement>(null);
+  const background = schema.background;
 
   // Lo schema è la fonte di verità: a ogni modifica riallineiamo la tela mantenendo la selezione
   useEffect(() => {
     setNodes((prev) => {
       const selected = new Set(prev.filter((n) => n.selected).map((n) => n.id));
-      return derivedNodes.map((n) => ({ ...n, selected: selected.has(n.id) || n.id === focusedId }));
+      if (pendingSelect.current) {
+        selected.clear();
+        selected.add(pendingSelect.current);
+        pendingSelect.current = null;
+      }
+      return derivedNodes.map((n) => ({ ...n, selected: selected.has(n.id) }));
     });
-  }, [derivedNodes, setNodes, focusedId]);
-  useEffect(() => setEdges(derivedEdges), [derivedEdges, setEdges]);
+  }, [derivedNodes, setNodes]);
 
-  // Esportazione come immagine
-  const exportPng = useCallback(async () => {
-    const viewport = wrapper.current?.querySelector<HTMLElement>('.react-flow__viewport');
-    if (!viewport) throw new Error('Tela non pronta');
-    const bounds = getNodesBounds(flow.getNodes());
-    const width = Math.min(2400, Math.max(600, bounds.width + 120));
-    const heightPx = Math.min(2400, Math.max(400, bounds.height + 120));
-    const vp = getViewportForBounds(bounds, width, heightPx, 0.2, 2, 0.05);
-    return toPng(viewport, {
-      backgroundColor: '#ffffff',
-      width,
-      height: heightPx,
-      style: { width: `${width}px`, height: `${heightPx}px`, transform: `translate(${vp.x}px, ${vp.y}px) scale(${vp.zoom})` },
-    });
-  }, [flow]);
+  const selectedIds = useMemo(() => nodes.filter((n) => n.selected).map((n) => n.id), [nodes]);
+  const onlyOne = selectedIds.length === 1 ? schema.elements.find((e) => e.id === selectedIds[0]) : undefined;
+  const selectedEls = schema.elements.filter((e) => selectedIds.includes(e.id));
+
+  // L'elemento "attivo" per il resto della pagina (es. dove aggiungere le parole dal testo originale)
+  useEffect(() => {
+    const next = selectedIds[0] ?? null;
+    if (next !== focusedId) onFocusChange?.(next);
+  }, [selectedIds, focusedId, onFocusChange]);
+
+  /** Ogni modifica fissa prima le posizioni visibili: così nient'altro si sposta "da solo". */
+  const edit = useCallback(
+    (recipe: Recipe, options?: { history?: boolean }) => {
+      if (!apply) return;
+      const visible = new Map<string, Position>(flow.getNodes().map((n) => [n.id, n.position]));
+      apply((d) => {
+        freezePositions(visible)(d);
+        recipe(d);
+      }, options);
+    },
+    [apply, flow],
+  );
+
+  // Esportazione come immagine (con lo sfondo scelto)
+  const exportPng = useCallback<CanvasExporter>(
+    async (options) => {
+      const viewport = wrapper.current?.querySelector<HTMLElement>('.react-flow__viewport');
+      if (!viewport) throw new Error('Tela non pronta');
+      const bounds = getNodesBounds(flow.getNodes());
+      // Area dell'immagine: tutta la mappa più un margine, allargata o alzata per avere le proporzioni del foglio
+      let w = bounds.width + 120;
+      let h = bounds.height + 120;
+      if (options?.aspect) {
+        if (w / h < options.aspect) w = h * options.aspect;
+        else h = w / options.aspect;
+      }
+      const scale = Math.min(2, MAX_EXPORT_SIDE / Math.max(w, h));
+      const width = Math.round(w * scale);
+      const heightPx = Math.round(h * scale);
+      // La mappa viene centrata nell'immagine (getViewportForBounds calcola zoom e spostamento)
+      const vp = getViewportForBounds(bounds, width, heightPx, 0.05, 4, 0.04);
+      // Nell'immagine non servono i pallini per collegare né le maniglie per ridimensionare
+      wrapper.current?.classList.add('exporting');
+      try {
+        return await toPng(viewport, {
+          backgroundColor: background ?? '#ffffff',
+          width,
+          height: heightPx,
+          style: { width: `${width}px`, height: `${heightPx}px`, transform: `translate(${vp.x}px, ${vp.y}px) scale(${vp.zoom})` },
+        });
+      } finally {
+        wrapper.current?.classList.remove('exporting');
+      }
+    },
+    [flow, background],
+  );
   useEffect(() => {
     onExporterReady?.(exportPng);
     return () => onExporterReady?.(null);
   }, [exportPng, onExporterReady]);
 
-  const editing = useMemo(
+  const actions = useMemo<CanvasActions>(
     () => ({
       editingId,
-      commit: (id: string, text: string) => {
+      commitText: (id, text) => {
         setEditingId(null);
         const el = schema.elements.find((e) => e.id === id);
-        if (apply && el && el.text !== text) apply(updateElement(id, { text }));
+        if (el && el.text !== text) edit(updateElement(id, { text }));
       },
-      cancel: () => setEditingId(null),
+      cancelText: () => setEditingId(null),
+      linking: linkStep !== null,
+      linkFrom: linkStep && linkStep !== 'primo' ? linkStep : null,
+      resize: (id, box) =>
+        edit((d) => {
+          setPosition(id, { x: box.x, y: box.y })(d);
+          setLookMany([id], { width: Math.round(box.width), height: Math.round(box.height) })(d);
+        }),
     }),
-    [editingId, schema.elements, apply],
+    [editingId, schema.elements, edit, linkStep],
   );
 
-  const selected = focusedId ? schema.elements.find((e) => e.id === focusedId) : undefined;
-  const selectedEdge = edgeId ? schema.links.find((l) => l.id === edgeId) : undefined;
-  const selectedTreeEdge = edgeId?.startsWith(TREE) ? edgeId.slice(TREE.length) : null;
+  const canvasStyle = { height, background, printColorAdjust: 'exact', WebkitPrintColorAdjust: 'exact' } as const;
+
+  if (readOnly || !apply) {
+    return (
+      <div style={canvasStyle} className="overflow-hidden rounded-xl border border-line bg-surface">
+        <ReactFlow
+          nodes={derivedNodes}
+          edges={toEdges(schema, derivedNodes)}
+          nodeTypes={nodeTypes}
+          connectionMode={ConnectionMode.Loose}
+          fitView
+          nodesDraggable={false}
+          nodesConnectable={false}
+          elementsSelectable={false}
+          proOptions={{ hideAttribution: true }}
+        />
+      </div>
+    );
+  }
 
   const center = () => {
     const box = wrapper.current?.getBoundingClientRect();
     return flow.screenToFlowPosition({ x: (box?.left ?? 0) + (box?.width ?? 600) / 2, y: (box?.top ?? 0) + (box?.height ?? 400) / 2 });
   };
 
-  if (readOnly || !apply) {
-    return (
-      <div style={{ height }} className="overflow-hidden rounded-xl border border-line bg-surface">
-        <ReactFlow nodes={derivedNodes} edges={derivedEdges} nodeTypes={nodeTypes} fitView nodesDraggable={false} nodesConnectable={false} elementsSelectable={false} proOptions={{ hideAttribution: true }} />
-      </div>
-    );
-  }
-
-  const addNew = (asChildOf: string | null) => {
+  const addNew = (asChildOf: string | null, textOnly = false) => {
     const id = newId('el');
-    const parent = asChildOf ? schema.elements.find((e) => e.id === asChildOf) : undefined;
-    const base = parent ? nodes.find((n) => n.id === parent.id)?.position : undefined;
-    // Se lo studente ha già sistemato a mano la tela, il nuovo elemento nasce vicino al genitore
-    const position = schema.elements.some((e) => e.position) ? (base ? { x: base.x + NODE_W + 60, y: base.y + 40 } : center()) : undefined;
-    apply(addChild(asChildOf, { id, text: 'Nuovo' }, position));
-    onFocusChange?.(id);
+    const base = asChildOf ? nodes.find((n) => n.id === asChildOf)?.position : undefined;
+    const position = base ? { x: base.x + NODE_W + 60, y: base.y + 40 } : center();
+    pendingSelect.current = id;
+    edit((d) => {
+      addChild(asChildOf, { id, text: textOnly ? 'Testo' : 'Nuovo' }, position)(d);
+      if (textOnly) setLookMany([id], { shape: 'none' })(d);
+    });
     setEditingId(id);
   };
 
   const addImage = async (file: File) => {
     const imageData = await readImageFile(file);
-    apply(addChild(selected?.id ?? null, { kind: 'image', imageData, text: file.name }, center()));
+    edit(addChild(onlyOne?.id ?? null, { kind: 'image', imageData, text: file.name }, center()));
   };
 
-  return (
-    <EditingContext.Provider value={editing}>
-      <div ref={wrapper} style={{ height }} className="overflow-hidden rounded-xl border border-line bg-surface">
-        <ReactFlow
-          nodes={nodes}
-          edges={edges}
-          nodeTypes={nodeTypes}
-          onNodesChange={onNodesChange}
-          onEdgesChange={onEdgesChange}
-          fitView
-          minZoom={0.2}
-          deleteKeyCode={['Delete', 'Backspace']}
-          onNodeClick={(_, node) => {
-            if (reparenting && selected && node.id !== selected.id) {
-              apply(setParent(selected.id, node.id));
-              setReparenting(false);
-              return;
-            }
-            setEdgeId(null);
-            onFocusChange?.(node.id);
-          }}
-          onNodeDoubleClick={(_, node) => setEditingId(node.id)}
-          onPaneClick={() => {
-            setEdgeId(null);
-            setReparenting(false);
-            onFocusChange?.(null);
-          }}
-          onEdgeClick={(_, edge) => setEdgeId(edge.id)}
-          onNodeDragStop={(_, __, dragged) => {
-            // Una sola voce nell'annulla anche se si spostano più elementi insieme
-            dragged.forEach((n, i) => apply(setPosition(n.id, n.position), { history: i === 0 }));
-          }}
-          onConnect={(c: Connection) => c.source && c.target && apply(addLink(c.source, c.target))}
-          onNodesDelete={(deleted) => deleted.forEach((n, i) => apply(removeElement(n.id), { history: i === 0 }))}
-          onEdgesDelete={(deleted) =>
-            deleted.forEach((e, i) =>
-              apply(e.id.startsWith(TREE) ? setParent(e.id.slice(TREE.length), null) : removeLink(e.id), { history: i === 0 }),
-            )
-          }
-          proOptions={{ hideAttribution: true }}
-        >
-          <Controls showInteractive={false} />
+  /** "✦ Sistema la mappa": ridispone tutto con le misure vere dei riquadri e centra la vista. */
+  const tidy = () => {
+    const sizes = new Map<string, Size>(flow.getNodes().map((n) => [n.id, { width: n.measured?.width ?? NODE_W, height: n.measured?.height ?? NODE_H }]));
+    edit(setPositions(tidyLayout(schema.elements, canvasLayout(schema), sizes, schema.links)));
+    setTimeout(() => flow.fitView({ padding: 0.1, duration: 300 }), 50);
+  };
 
-          <Panel position="top-left" className="flex max-w-[95%] flex-wrap gap-1 rounded-xl border border-line bg-surface/95 p-2 shadow print:hidden">
-            <Tool onClick={() => addNew(null)} label="Nuovo elemento">＋ Elemento</Tool>
-            <Tool onClick={() => imageInput.current?.click()} label="Aggiungi un'immagine dal dispositivo">🖼 Immagine</Tool>
-            <Tool onClick={() => apply(clearPositions())} label="Dimentica gli spostamenti e ridisponi in automatico">⟲ Riordina</Tool>
-            {selected && (
-              <>
-                <span className="mx-1 w-px self-stretch bg-line" aria-hidden="true" />
-                <Tool onClick={() => setEditingId(selected.id)} label="Scrivi il testo">✎ Scrivi</Tool>
-                <Tool onClick={() => addNew(selected.id)} label="Nuovo ramo da questo elemento">＋ Ramo</Tool>
-                <Tool onClick={() => addNew(selected.parentId ?? null)} label="Nuovo elemento accanto">＋ Accanto</Tool>
-                <Tool active={reparenting} onClick={() => setReparenting((v) => !v)} label="Attacca a un altro elemento: poi clicca il nuovo genitore">
-                  {reparenting ? 'Clicca il nuovo genitore…' : '↪ Attacca a…'}
-                </Tool>
-                {selected.parentId && <Tool onClick={() => apply(setParent(selected.id, null))} label="Stacca dal ramo">✂ Stacca</Tool>}
+  const selectAll = (value: boolean) => setNodes((ns) => ns.map((n) => ({ ...n, selected: value })));
+  /**
+   * Selezione multipla con un tocco: la tela seleziona da sola l'elemento toccato (e deseleziona gli altri),
+   * quindi si riparte dalla selezione di PRIMA del tocco e si aggiunge o toglie solo quell'elemento.
+   */
+  const toggleNode = (id: string) => {
+    const before = new Set(selectedIds);
+    if (before.has(id)) before.delete(id);
+    else before.add(id);
+    setNodes((ns) => ns.map((n) => ({ ...n, selected: before.has(n.id) })));
+  };
+
+  // Formato della selezione: un pulsante è "acceso" se lo è per tutti gli elementi selezionati
+  const all = (pick: (l: Look) => boolean) => selectedEls.length > 0 && selectedEls.every((e) => pick(e.look ?? {}));
+  const toggleLook = (key: 'bold' | 'italic' | 'underline') => {
+    const on = all((l) => !!l[key]);
+    edit(setLookMany(selectedIds, { [key]: on ? undefined : true }));
+  };
+  /** Elenco puntato o numerato: ogni riga del testo di ogni elemento selezionato diventa una voce. */
+  const toggleLists = (kind: ListKind) =>
+    edit((d) => {
+      for (const id of selectedIds) {
+        const el = d.elements.find((e) => e.id === id);
+        if (el && el.kind !== 'image') updateElement(id, { text: toggleList(el.text || ' ', kind).trimEnd() || (kind === 'bullet' ? '• ' : '1. ') })(d);
+      }
+    });
+  const allLists = (kind: ListKind) =>
+    selectedEls.length > 0 &&
+    selectedEls.every(
+      (e) =>
+        e.text
+          .split('\n')
+          .filter((l) => l.trim())
+          .every((l) => listKindOf(l) === kind) && e.text.trim() !== '',
+    );
+
+  /** Testo più grande o più piccolo di 2 px, per ogni elemento selezionato (da 10 a 72 px). */
+  const stepSize = (delta: 1 | -1) =>
+    edit((d) => {
+      for (const id of selectedIds) {
+        const el = d.elements.find((e) => e.id === id);
+        setLookMany([id], { fontSize: Math.max(10, Math.min(72, fontPx(el?.look ?? {}) + 2 * delta)) })(d);
+      }
+    });
+  const sizeShown = selectedEls.length ? fontPx(selectedEls[0].look ?? {}) : 16;
+  const hasSelection = selectedIds.length > 0;
+
+  return (
+    <CanvasContext.Provider value={actions}>
+      <div className="flex flex-col gap-2">
+        {/* Barra dei comandi sopra la tela (non copre lo schema) */}
+        <div
+          role="toolbar"
+          aria-label="Comandi della tela"
+          className="sticky top-0 z-20 flex flex-col gap-2 rounded-xl border border-line bg-surface p-2 print:hidden"
+        >
+          <div className="flex flex-wrap items-center gap-1">
+            <Tool onClick={() => addNew(null)} label="Nuovo elemento con riquadro">
+              ＋ Riquadro
+            </Tool>
+            <Tool onClick={() => addNew(null, true)} label="Scrivi un testo libero, senza riquadro">
+              ＋ Testo libero
+            </Tool>
+            <Tool onClick={() => imageInput.current?.click()} label="Aggiungi un'immagine dal dispositivo">
+              🖼 Immagine
+            </Tool>
+            <Tool
+              active={multiSelect}
+              onClick={() => setMultiSelect((v) => !v)}
+              label="Seleziona più elementi: ogni tocco aggiunge o toglie un elemento; trascinando sul vuoto disegni un rettangolo"
+            >
+              ☑ {multiSelect ? 'Selezione multipla attiva' : 'Seleziona più elementi'}
+            </Tool>
+            <Tool
+              active={linkStep !== null}
+              onClick={() => setLinkStep((v) => (v === null ? 'primo' : null))}
+              label="Collega due elementi con una freccia: tocca il primo, poi il secondo"
+            >
+              ↗ {linkStep === null ? 'Collega' : linkStep === 'primo' ? 'Tocca il primo elemento…' : 'Ora tocca il secondo…'}
+            </Tool>
+            <Tool onClick={() => selectAll(true)} label="Seleziona tutti gli elementi">
+              Tutti
+            </Tool>
+            {hasSelection && (
+              <Tool onClick={() => selectAll(false)} label="Deseleziona">
+                Nessuno
+              </Tool>
+            )}
+            <Tool onClick={tidy} label="Ridisponi tutta la mappa in modo ordinato e centrato (con le misure vere dei riquadri)">
+              ✦ Sistema la mappa
+            </Tool>
+            <Tool onClick={() => edit(colorByBranch())} label="Un colore per ogni ramo principale, più chiaro per le sue voci">
+              🎨 Colori per ramo
+            </Tool>
+          </div>
+
+          {edgeId && (selectedEdge(edgeId, schema) || treeEdgeChild(edgeId)) && (
+            <EdgeTools
+              key={edgeId}
+              look={selectedEdge(edgeId, schema)?.look ?? schema.elements.find((e) => e.id === treeEdgeChild(edgeId))?.branchLook}
+              isBranch={!selectedEdge(edgeId, schema)}
+              label={selectedEdge(edgeId, schema)?.label}
+              onLook={(patch) => {
+                const link = selectedEdge(edgeId, schema);
+                edit(link ? setLinkLook(link.id, patch) : setBranchLook(treeEdgeChild(edgeId)!, patch));
+              }}
+              onLabel={(text) => edit(setLinkLabel(edgeId, text))}
+              onRemove={() => {
+                const link = selectedEdge(edgeId, schema);
+                edit(link ? removeLink(link.id) : setParent(treeEdgeChild(edgeId)!, null));
+                setEdgeId(null);
+              }}
+              onClose={() => setEdgeId(null)}
+            />
+          )}
+
+          {hasSelection && (
+            <div className="flex flex-wrap items-center gap-1 border-t border-line pt-2">
+              <span className="mr-1 text-sm font-semibold">{selectedIds.length === 1 ? '1 elemento' : `${selectedIds.length} elementi`}:</span>
+              {onlyOne && (
+                <>
+                  <Tool onClick={() => setEditingId(onlyOne.id)} label="Scrivi il testo">
+                    ✎ Scrivi
+                  </Tool>
+                  <Tool onClick={() => addNew(onlyOne.id)} label="Nuovo ramo da questo elemento">
+                    ＋ Ramo
+                  </Tool>
+                  <Tool onClick={() => addNew(onlyOne.parentId ?? null)} label="Nuovo elemento accanto">
+                    ＋ Accanto
+                  </Tool>
+                  <Tool active={reparenting} onClick={() => setReparenting((v) => !v)} label="Attacca a un altro elemento: poi tocca il nuovo genitore">
+                    {reparenting ? 'Tocca il nuovo genitore…' : '↪ Attacca a…'}
+                  </Tool>
+                  {onlyOne.parentId && (
+                    <Tool onClick={() => edit(setParent(onlyOne.id, null))} label="Stacca dal ramo">
+                      ✂ Stacca
+                    </Tool>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+
+          {hasSelection && (
+            <div className="flex flex-wrap items-center gap-1">
+              <span className="mr-1 w-20 text-sm font-semibold text-ink-soft">Testo</span>
+              <Tool active={all((l) => !!l.bold)} onClick={() => toggleLook('bold')} label="Grassetto">
+                <b>G</b>
+              </Tool>
+              <Tool active={all((l) => !!l.italic)} onClick={() => toggleLook('italic')} label="Corsivo">
+                <i>C</i>
+              </Tool>
+              <Tool active={all((l) => !!l.underline)} onClick={() => toggleLook('underline')} label="Sottolineato">
+                <u>S</u>
+              </Tool>
+              <Tool active={allLists('bullet')} onClick={() => toggleLists('bullet')} label="Elenco puntato: ogni riga del testo diventa una voce">
+                • Elenco
+              </Tool>
+              <Tool active={allLists('number')} onClick={() => toggleLists('number')} label="Elenco numerato: ogni riga del testo diventa una voce">
+                1. Numerato
+              </Tool>
+              <Tool onClick={() => stepSize(-1)} label="Testo più piccolo">
+                A−
+              </Tool>
+              <span className="w-12 text-center text-sm" aria-live="polite">
+                {sizeShown} px
+              </span>
+              <Tool onClick={() => stepSize(1)} label="Testo più grande">
+                A+
+              </Tool>
+              {(['left', 'center', 'right'] as const).map((align) => (
                 <Tool
-                  active={selected.kind === 'question'}
-                  onClick={() => apply(updateElement(selected.id, { kind: selected.kind === 'question' ? 'text' : 'question' }))}
+                  key={align}
+                  active={all((l) => (l.align ?? 'left') === align)}
+                  onClick={() => edit(setLookMany(selectedIds, { align: align === 'left' ? undefined : align }))}
+                  label={align === 'left' ? 'Allinea a sinistra' : align === 'center' ? 'Centra' : 'Allinea a destra'}
+                >
+                  <AlignIcon align={align} />
+                </Tool>
+              ))}
+              <Swatches
+                colors={INK_COLORS}
+                value={selectedEls.length === 1 ? selectedEls[0].look?.textColor : undefined}
+                onPick={(c) => edit(setLookMany(selectedIds, { textColor: c }))}
+                label="Colore del testo"
+              />
+              <ColorPicker label="Scegli un altro colore per il testo" onPick={(c) => edit(setLookMany(selectedIds, { textColor: c }))} />
+              <Tool onClick={() => edit(setLookMany(selectedIds, { textColor: undefined }))} label="Colore del testo normale">
+                ✕
+              </Tool>
+            </div>
+          )}
+
+          {hasSelection && (
+            <div className="flex flex-wrap items-center gap-1">
+              <span className="mr-1 w-20 text-sm font-semibold text-ink-soft">Riquadro</span>
+              {(['rect', 'pill', 'circle', 'none'] as const).map((shape) => (
+                <Tool
+                  key={shape}
+                  active={all((l) => (l.shape ?? 'rect') === shape)}
+                  onClick={() => edit(setLookMany(selectedIds, { shape }))}
+                  label={shape === 'rect' ? 'Rettangolo' : shape === 'pill' ? 'Ovale' : shape === 'circle' ? 'Cerchio' : 'Solo testo, senza riquadro'}
+                >
+                  {shape === 'rect' ? '▭' : shape === 'pill' ? '⬭' : shape === 'circle' ? '◯' : 'Solo testo'}
+                </Tool>
+              ))}
+              <Swatches
+                colors={NODE_COLORS}
+                value={selectedEls.length === 1 ? selectedEls[0].look?.color : undefined}
+                onPick={(c) => edit(setLookMany(selectedIds, { color: c }))}
+                label="Colore del riquadro"
+              />
+              <ColorPicker label="Scegli un altro colore per il riquadro" onPick={(c) => edit(setLookMany(selectedIds, { color: c }))} />
+              <Tool onClick={() => edit(setLookMany(selectedIds, { color: undefined }))} label="Togli il colore del riquadro">
+                ✕
+              </Tool>
+              <Tool onClick={() => edit(setLookMany(selectedIds, { width: undefined, height: undefined }))} label="Riquadro della misura del testo">
+                ↔ Misura automatica
+              </Tool>
+              {onlyOne && (
+                <Tool
+                  active={onlyOne.kind === 'question'}
+                  onClick={() => edit(updateElement(onlyOne.id, { kind: onlyOne.kind === 'question' ? 'text' : 'question' }))}
                   label="Segna come domanda"
                 >
                   ( ? )
                 </Tool>
-                <div role="group" aria-label="Colore" className="flex items-center gap-1">
-                  {COLORS.map((c) => (
-                    <button
-                      key={c}
-                      type="button"
-                      aria-label={`Colore ${c}`}
-                      onClick={() => apply(setLook(selected.id, { color: c }))}
-                      style={{ background: c }}
-                      className={`h-8 w-8 rounded-full border-2 ${selected.look?.color === c ? 'border-ink' : 'border-line'}`}
-                    />
-                  ))}
-                </div>
-                {(['s', 'm', 'l'] as const).map((s) => (
-                  <Tool key={s} active={(selected.look?.size ?? 'm') === s} onClick={() => apply(setLook(selected.id, { size: s }))} label={`Dimensione ${s}`}>
-                    {s === 's' ? 'A−' : s === 'm' ? 'A' : 'A+'}
-                  </Tool>
-                ))}
-                {(['rect', 'pill', 'circle', 'none'] as const).map((shape) => (
-                  <Tool key={shape} active={(selected.look?.shape ?? 'rect') === shape} onClick={() => apply(setLook(selected.id, { shape }))} label={`Forma ${shape}`}>
-                    {shape === 'rect' ? '▭' : shape === 'pill' ? '⬭' : shape === 'circle' ? '◯' : '⌗'}
-                  </Tool>
-                ))}
-                <Tool danger onClick={() => (apply(removeElement(selected.id)), onFocusChange?.(null))} label="Elimina l'elemento">🗑</Tool>
-              </>
-            )}
-          </Panel>
-
-          {(selectedEdge || selectedTreeEdge) && (
-            <Panel position="bottom-center" className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-surface p-3 shadow print:hidden">
-              {selectedEdge ? (
-                <>
-                  <label className="flex items-center gap-2 font-semibold">
-                    Etichetta
-                    <input
-                      key={selectedEdge.id}
-                      defaultValue={selectedEdge.label ?? ''}
-                      onBlur={(e) => apply(setLinkLabel(selectedEdge.id, e.target.value))}
-                      onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-                      className="rounded border border-line bg-paper px-2 py-1"
-                      placeholder="es. causa"
-                    />
-                  </label>
-                  <Tool danger onClick={() => (apply(removeLink(selectedEdge.id)), setEdgeId(null))} label="Elimina la freccia">Elimina freccia</Tool>
-                </>
-              ) : (
-                <Tool danger onClick={() => (apply(setParent(selectedTreeEdge!, null)), setEdgeId(null))} label="Stacca questo ramo">Stacca il ramo</Tool>
               )}
-            </Panel>
+              <Tool danger onClick={() => edit(removeElements(selectedIds))} label="Elimina gli elementi selezionati">
+                🗑 Elimina
+              </Tool>
+            </div>
           )}
-        </ReactFlow>
-        <input
-          ref={imageInput}
-          type="file"
-          accept="image/*"
-          className="hidden"
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (f) void addImage(f);
-            e.target.value = '';
-          }}
-        />
+        </div>
+
+        <div ref={wrapper} style={canvasStyle} className="overflow-hidden rounded-xl border border-line bg-surface print:border-0">
+          <ReactFlow
+            nodes={nodes}
+            edges={edges}
+            nodeTypes={nodeTypes}
+            onNodesChange={onNodesChange}
+            connectionMode={ConnectionMode.Loose}
+            fitView
+            minZoom={0.15}
+            deleteKeyCode={['Delete', 'Backspace']}
+            // Selezione multipla: su PC Ctrl/Cmd+clic; in modalità "Seleziona più elementi" anche un tocco
+            // basta, e trascinare sul vuoto disegna un rettangolo invece di spostare la tela.
+            multiSelectionKeyCode={['Control', 'Meta', 'Shift']}
+            selectionOnDrag={multiSelect}
+            panOnDrag={!multiSelect}
+            onNodeClick={(_, node) => {
+              if (linkStep) {
+                // "Collega": primo tocco = partenza, secondo tocco = arrivo
+                if (linkStep === 'primo' || linkStep === node.id) setLinkStep(node.id);
+                else {
+                  edit(addLink(linkStep, node.id));
+                  setLinkStep('primo');
+                }
+                return;
+              }
+              if (reparenting && onlyOne && node.id !== onlyOne.id) {
+                edit(setParent(onlyOne.id, node.id));
+                setReparenting(false);
+                return;
+              }
+              setEdgeId(null);
+              if (multiSelect) toggleNode(node.id);
+            }}
+            onNodeDoubleClick={(_, node) => setEditingId(node.id)}
+            onPaneClick={() => {
+              setEdgeId(null);
+              if (linkStep && linkStep !== 'primo') setLinkStep('primo');
+              setReparenting(false);
+              if (!multiSelect) selectAll(false);
+            }}
+            onEdgeClick={(_, edge) => {
+              setEdgeId(edge.id);
+              selectAll(false);
+            }}
+            // Col dito non serve centrare il pallino: basta lasciare vicino all'altro elemento
+            connectionRadius={60}
+            onNodeDragStop={(_, __, dragged) => {
+              // Una sola voce nell'annulla anche se si spostano più elementi insieme
+              edit((d) => dragged.forEach((n) => setPosition(n.id, n.position)(d)));
+            }}
+            onConnect={(c: Connection) => c.source && c.target && c.source !== c.target && edit(addLink(c.source, c.target))}
+            onNodesDelete={(deleted) => edit(removeElements(deleted.map((n) => n.id)))}
+            onEdgesDelete={(deleted) =>
+              edit((d) => deleted.forEach((e) => (e.id.startsWith(TREE) ? setParent(e.id.slice(TREE.length), null)(d) : removeLink(e.id)(d))))
+            }
+            proOptions={{ hideAttribution: true }}
+          >
+            <Controls showInteractive={false} />
+          </ReactFlow>
+          <input
+            ref={imageInput}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) void addImage(f);
+              e.target.value = '';
+            }}
+          />
+        </div>
       </div>
-    </EditingContext.Provider>
+    </CanvasContext.Provider>
+  );
+}
+
+const selectedEdge = (id: string | null, schema: StudySchema) => (id ? schema.links.find((l) => l.id === id) : undefined);
+const treeEdgeChild = (id: string | null) => (id?.startsWith(TREE) ? id.slice(TREE.length) : null);
+
+/** Comandi della freccia o del ramo selezionato. */
+function EdgeTools({
+  look,
+  isBranch,
+  label,
+  onLook,
+  onLabel,
+  onRemove,
+  onClose,
+}: {
+  look?: LinkLook;
+  isBranch: boolean;
+  label?: string;
+  onLook: (patch: Partial<LinkLook>) => void;
+  onLabel: (text: string) => void;
+  onRemove: () => void;
+  onClose: () => void;
+}) {
+  const width = look?.width ?? 2;
+  const line = look?.line ?? (isBranch ? 'solid' : 'dashed');
+  return (
+    <div className="flex flex-wrap items-center gap-1 border-t border-line pt-2">
+      <span className="mr-1 text-sm font-semibold">{isBranch ? 'Ramo' : 'Freccia'}:</span>
+      {!isBranch && (
+        <input
+          defaultValue={label ?? ''}
+          onBlur={(e) => onLabel(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+          className="min-h-9 w-40 rounded-lg border border-line bg-paper px-2"
+          placeholder="Etichetta, es. causa"
+          aria-label="Etichetta della freccia"
+        />
+      )}
+      {(['solid', 'dashed', 'dotted'] as const).map((l) => (
+        <Tool
+          key={l}
+          active={line === l}
+          onClick={() => onLook({ line: l })}
+          label={l === 'solid' ? 'Linea piena' : l === 'dashed' ? 'Linea tratteggiata' : 'Linea a puntini'}
+        >
+          {l === 'solid' ? '━━' : l === 'dashed' ? '╍╍' : '┈┈'}
+        </Tool>
+      ))}
+      <Tool onClick={() => onLook({ width: Math.max(1, width - 1) })} label="Linea più sottile">
+        −
+      </Tool>
+      <span className="w-14 text-center text-sm" aria-live="polite">
+        spessore {width}
+      </span>
+      <Tool onClick={() => onLook({ width: Math.min(10, width + 1) })} label="Linea più spessa">
+        +
+      </Tool>
+      <Tool active={(look?.arrow ?? (isBranch ? undefined : 'end')) === 'none'} onClick={() => onLook({ arrow: 'none' })} label="Senza punta">
+        —
+      </Tool>
+      <Tool active={look?.arrow === 'end' || (!isBranch && !look?.arrow)} onClick={() => onLook({ arrow: 'end' })} label="Punta alla fine">
+        →
+      </Tool>
+      <Tool active={look?.arrow === 'both'} onClick={() => onLook({ arrow: 'both' })} label="Punta ai due capi">
+        ↔
+      </Tool>
+      <span className="ml-2 text-sm font-semibold text-ink-soft">Colore</span>
+      <Swatches colors={LINE_COLORS} value={look?.color} onPick={(c) => onLook({ color: c })} label="Colore della linea" />
+      <ColorPicker label="Scegli un altro colore per la linea" onPick={(c) => onLook({ color: c })} />
+      <Tool onClick={() => onLook({ line: undefined, width: undefined, color: undefined, arrow: undefined })} label="Aspetto normale">
+        ↺ Normale
+      </Tool>
+      <Tool danger onClick={onRemove} label={isBranch ? 'Stacca questo ramo' : 'Elimina la freccia'}>
+        {isBranch ? '✂ Stacca il ramo' : '🗑 Elimina freccia'}
+      </Tool>
+      <Tool onClick={onClose} label="Chiudi">
+        ✕
+      </Tool>
+    </div>
+  );
+}
+
+/** Selettore di colore libero (RGB) del sistema operativo. */
+function ColorPicker({ label, onPick }: { label: string; onPick: (color: string) => void }) {
+  return (
+    <label className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border-2 border-line" title={label}>
+      <span aria-hidden="true">🎨</span>
+      <input type="color" className="sr-only" aria-label={label} onChange={(e) => onPick(e.target.value)} />
+    </label>
+  );
+}
+
+/** Icona di allineamento: tre righe allineate a sinistra, al centro o a destra. */
+function AlignIcon({ align }: { align: 'left' | 'center' | 'right' }) {
+  const x = (w: number) => (align === 'left' ? 2 : align === 'center' ? (18 - w) / 2 + 1 : 18 - w);
+  return (
+    <svg width="18" height="14" viewBox="0 0 20 14" aria-hidden="true" fill="currentColor">
+      <rect x={x(16)} y="1" width="16" height="2" rx="1" />
+      <rect x={x(10)} y="6" width="10" height="2" rx="1" />
+      <rect x={x(14)} y="11" width="14" height="2" rx="1" />
+    </svg>
+  );
+}
+
+export function Swatches({ colors, value, onPick, label }: { colors: string[]; value?: string; onPick: (c: string) => void; label: string }) {
+  return (
+    <div role="group" aria-label={label} className="flex flex-wrap items-center gap-1">
+      {colors.map((c) => (
+        <button
+          key={c}
+          type="button"
+          aria-label={`${label} ${c}`}
+          onClick={() => onPick(c)}
+          style={{ background: c }}
+          className={`h-8 w-8 rounded-full border-2 ${value === c ? 'border-ink' : 'border-line'}`}
+        />
+      ))}
+    </div>
   );
 }
 
@@ -390,7 +913,7 @@ function Tool({ children, onClick, label, active, danger }: { children: ReactNod
       title={label}
       aria-label={label}
       onClick={onClick}
-      className={`min-h-9 rounded-lg border px-2.5 text-sm font-semibold ${active ? 'border-accent bg-accent text-accent-ink' : 'border-line bg-surface hover:bg-surface-2'} ${danger ? 'text-danger' : ''}`}
+      className={`min-h-9 min-w-9 rounded-lg border px-2.5 text-sm font-semibold ${active ? 'border-accent bg-accent text-accent-ink' : 'border-line bg-surface hover:bg-surface-2'} ${danger ? 'text-danger' : ''}`}
     >
       {children}
     </button>

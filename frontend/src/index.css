@@ -207,3 +207,9 @@ i {
   background: var(--accent);
   border: 2px solid var(--surface);
 }
+
+/* Esportazione delle mappe (immagine, PDF, Word): niente pallini per collegare né maniglie */
+.exporting .react-flow__handle,
+.exporting .react-flow__resize-control {
+  display: none !important;
+}

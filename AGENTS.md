@@ -71,6 +71,7 @@ Un secondo caso disponibile usa **mappe mentali radiali con frasi quasi complete
 - **Scelta dello stile** (`StylePage`): lo studente carica testo + schema già fatti → l'AI descrive lo stile e propone 3 tipi con anteprima sul suo testo (accanto al suo schema vero dello stesso brano) → può chiederne altri → se nessuno va bene descrive a parole il suo schema ideale (anche a voce o con pulsanti rapidi).
 - **Tipo scelto + indicazioni + misure + esempi entrano in OGNI generazione.**
 - **Due varianti da far provare a Maria:** *bozza completa* (`mode: "draft"`, attiva) e *assistenza alla costruzione* (`mode: "assist"`: l'AI evidenzia le parole nel testo, lo studente le clicca e dispone). La seconda è implementata nel backend ma **disattivata nell'interfaccia** finché il gruppo non la discute (nella prova del 12/11 si bloccava prima di chiamare l'AI).
+- **Disposizione imparata (tela):** dalle immagini degli schemi l'app legge le *regole* della disposizione (bilanciata/raggiera/albero/libera, un colore per ramo, titolo con o senza riquadro, forma dei riquadri), non le coordinate; le applica agli schemi generati dello stesso tipo. "✦ Sistema la mappa" ridispone con le misure vere dei riquadri. Imparare la disposizione dalle correzioni è il passo successivo.
 - **Immagini:** solo importate dal dispositivo. Generarle con l'AI è uno sviluppo futuro.
 
 ### Frontend (`/frontend`)

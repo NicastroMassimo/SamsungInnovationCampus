@@ -68,6 +68,8 @@ function textRuns(element: SchemaElement, prefix: string): TextRun[] {
     new TextRun({
       children,
       bold: element.kind === 'title' || element.look?.bold,
+      italics: element.look?.italic,
+      underline: element.look?.underline ? {} : undefined,
       color: element.kind === 'question' ? '8A5300' : undefined,
       size: element.kind === 'title' ? 30 : 24,
     }),
@@ -116,7 +118,10 @@ export async function exportDocx(schema: StudySchema, canvasPng?: string): Promi
   if (type.editor === 'text') body.push(...(await textParagraphs(schema)));
   else if (type.editor === 'table') body.push(tableBlock(schema));
   else if (canvasPng) body.push(new Paragraph({ alignment: AlignmentType.CENTER, children: [await imageRun(canvasPng, 620)] }));
-  const doc = new Document({ sections: [{ children: body }] });
+  const doc = new Document({
+    ...(schema.background ? { background: { color: schema.background.replace('#', '') } } : {}),
+    sections: [{ children: body }],
+  });
   download(await Packer.toBlob(doc), `${safeFileName(schema.title)}.docx`);
 }
 

@@ -10,7 +10,7 @@
  * - marker: per i tipi testuali, cosa mostrare davanti a ogni riga
  */
 export type EditorKind = 'text' | 'canvas' | 'table';
-export type CanvasLayout = 'radial' | 'tree' | 'right' | 'timeline' | 'cycle' | 'free';
+export type CanvasLayout = 'balanced' | 'radial' | 'tree' | 'right' | 'timeline' | 'cycle' | 'free';
 export type TextMarker = 'none' | 'bullet' | 'number' | 'brace' | 'cornell';
 
 export interface SchemaTypeInfo {
@@ -30,7 +30,7 @@ export const CATALOG: SchemaTypeInfo[] = [
   { id: 'numbered_list', name: 'Elenco numerato', family: 'Testo', editor: 'text', icon: '1.', marker: 'number', description: 'Passaggi in ordine: 1, 1.1, 2…' },
   { id: 'brace', name: 'Schema a graffe', family: 'Testo', editor: 'text', icon: '{', marker: 'brace', description: 'Un concetto e, dentro la graffa, le sue parti.' },
   { id: 'cornell', name: 'Appunti Cornell', family: 'Testo', editor: 'text', icon: '▥', marker: 'cornell', description: 'A sinistra parole chiave o domande, a destra gli appunti.' },
-  { id: 'mind_map', name: 'Mappa mentale', family: 'Mappe', editor: 'canvas', icon: '✺', layout: 'radial', description: 'Un argomento al centro e rami a raggiera.' },
+  { id: 'mind_map', name: 'Mappa mentale', family: 'Mappe', editor: 'canvas', icon: '✺', layout: 'balanced', description: 'Un argomento al centro e rami a raggiera.' },
   { id: 'concept_map', name: 'Mappa concettuale', family: 'Mappe', editor: 'canvas', icon: '⬡', layout: 'tree', description: 'Concetti collegati da frecce con etichetta.' },
   { id: 'tree', name: 'Albero gerarchico', family: 'Mappe', editor: 'canvas', icon: '⊤', layout: 'tree', description: 'Dal generale (in alto) al particolare (in basso).' },
   { id: 'flowchart', name: 'Diagramma di flusso', family: 'Mappe', editor: 'canvas', icon: '⇢', layout: 'right', description: 'Passaggi collegati da frecce, in ordine.' },

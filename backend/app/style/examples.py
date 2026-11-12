@@ -163,6 +163,11 @@ def _examples_from_text_layer(source: list[str], schema_pdf: str | bytes) -> tup
     return examples, summary
 
 
+# Fino a questa lunghezza il testo caricato si considera un'unica unità (un capitolo, una lezione):
+# chi fa una mappa per capitolo la fa su tutto il capitolo, non su un pezzo di 300 parole.
+WHOLE_TEXT_MAX_WORDS = 4000
+
+
 def _best_source_chunk(source: list[str], example: StyleExample) -> str:
     """Per uno schema trascritto da immagine: il pezzo di testo con più parole in comune."""
     words = {key(t) for el in example.elements for t in tokenize(el.text) if len(key(t)) >= 4}
@@ -203,8 +208,9 @@ def examples_from_files(
 
     if images:
         transcribed = transcribe(images)
+        whole = len(source) <= WHOLE_TEXT_MAX_WORDS
         for example in transcribed:
-            example.text = _best_source_chunk(source, example)
+            example.text = " ".join(source) if whole else _best_source_chunk(source, example)
         examples += [e for e in transcribed if e.elements]
         summary["letturaSchema"] = "immagini" if "letturaSchema" not in summary else "testo e immagini"
         summary["immaginiLette"] = len(images)

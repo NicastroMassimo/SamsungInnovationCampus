@@ -5,7 +5,7 @@
 import { getSchemaType } from '../../domain/catalog';
 import type { StudySchema } from '../../domain/study-schema';
 import type { Recipe } from '../../services/schema-ops';
-import { CanvasEditor } from './CanvasEditor';
+import { CanvasEditor, type CanvasExporter } from './CanvasEditor';
 import { TableEditor } from './TableEditor';
 import { TextEditor } from './TextEditor';
 
@@ -15,7 +15,7 @@ interface Props {
   readOnly?: boolean;
   focusedId?: string | null;
   onFocusChange?: (id: string | null) => void;
-  onExporterReady?: (exporter: (() => Promise<string>) | null) => void;
+  onExporterReady?: (exporter: CanvasExporter | null) => void;
   canvasHeight?: number | string;
 }
 

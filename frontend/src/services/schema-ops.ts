@@ -10,7 +10,7 @@
  * Le stesse operazioni valgono per tutti i tipi di schema: cambiano solo gli
  * editor che le usano (testo, tela, tabella).
  */
-import type { Cell, Look, Position, SchemaElement, StudySchema } from '../domain/study-schema';
+import type { Cell, LinkLook, Look, Position, SchemaElement, StudySchema } from '../domain/study-schema';
 import { getSchemaType } from '../domain/catalog';
 
 export type Recipe = (draft: StudySchema) => void;
@@ -151,11 +151,91 @@ export const updateElement =
 
 export const updateText = (id: string, text: string) => updateElement(id, { text });
 
-export const setLook =
-  (id: string, look: Partial<Look>): Recipe =>
+export const setLook = (id: string, look: Partial<Look>): Recipe => setLookMany([id], look);
+
+/**
+ * Cambia l'aspetto di più elementi insieme (selezione multipla).
+ * Un valore `undefined` toglie la proprietà: per esempio `{ color: undefined }` toglie il colore.
+ */
+export const setLookMany =
+  (ids: string[], look: Partial<Look>): Recipe =>
   (d) => {
-    const el = d.elements[findIndex(d, id)];
-    el.look = { ...el.look, ...look };
+    for (const id of ids) {
+      const el = d.elements[findIndex(d, id)];
+      const next: Look = { ...el.look, ...look };
+      for (const key of Object.keys(next) as (keyof Look)[]) if (next[key] === undefined) delete next[key];
+      if (Object.keys(next).length) el.look = next;
+      else delete el.look;
+    }
+  };
+
+/** Colore di sfondo del foglio o della tela; `undefined` torna allo sfondo normale. */
+export const setBackground =
+  (color: string | undefined): Recipe =>
+  (d) => {
+    if (color) d.background = color;
+    else delete d.background;
+  };
+
+/**
+ * Tela: fissa le posizioni che lo studente sta vedendo. Va applicata insieme a ogni modifica:
+ * così staccare un ramo o aggiungere un elemento non fa ricalcolare la disposizione
+ * automatica di tutti gli altri (che altrimenti si sposterebbero "da soli").
+ */
+export const freezePositions =
+  (positions: Map<string, Position>): Recipe =>
+  (d) => {
+    for (const e of d.elements) {
+      const p = positions.get(e.id);
+      if (!e.position && p) e.position = { x: Math.round(p.x), y: Math.round(p.y) };
+    }
+  };
+
+/** Mette ogni elemento nella posizione indicata (usata da "✦ Sistema la mappa"). */
+export const setPositions =
+  (positions: Map<string, Position>): Recipe =>
+  (d) => {
+    for (const e of d.elements) {
+      const p = positions.get(e.id);
+      if (p) e.position = { x: Math.round(p.x), y: Math.round(p.y) };
+    }
+  };
+
+/**
+ * Coppie (colore del ramo, colore più chiaro delle sue voci).
+ * Le stesse di backend/app/generation/schema_builder.py (BRANCH_COLORS).
+ */
+export const BRANCH_COLORS: [string, string][] = [
+  ['#f87171', '#fee2e2'],
+  ['#fb923c', '#ffedd5'],
+  ['#facc15', '#fef9c3'],
+  ['#4ade80', '#dcfce7'],
+  ['#22d3ee', '#cffafe'],
+  ['#60a5fa', '#dbeafe'],
+  ['#c084fc', '#f3e8ff'],
+  ['#f472b6', '#fce7f3'],
+];
+
+/** "Colori per ramo": ogni ramo principale un colore deciso, tutte le sue voci lo stesso colore più chiaro. */
+export const colorByBranch = (): Recipe => (d) => {
+  const ids = new Set(d.elements.map((e) => e.id));
+  const roots = d.elements.filter((e) => !e.parentId || !ids.has(e.parentId));
+  const branches = roots.length === 1 ? d.elements.filter((e) => e.parentId === roots[0].id) : roots;
+  branches.forEach((branch, n) => {
+    const [strong, light] = BRANCH_COLORS[n % BRANCH_COLORS.length];
+    branch.look = { ...branch.look, color: strong };
+    for (const id of descendants(d.elements, branch.id)) {
+      const el = d.elements.find((e) => e.id === id)!;
+      el.look = { ...el.look, color: light };
+    }
+  });
+};
+
+/** Toglie più elementi insieme (selezione multipla). */
+export const removeElements =
+  (ids: string[]): Recipe =>
+  (d) => {
+    for (const id of ids) if (d.elements.some((e) => e.id === id)) removeElement(id)(d);
   };
 
 export interface NewElement {
@@ -333,6 +413,34 @@ export const removeLink =
     d.links = d.links.filter((l) => l.id !== id);
   };
 
+/** Unisce un aspetto a quello esistente; `undefined` toglie la proprietà (torna al valore normale). */
+function mergeLinkLook(old: LinkLook | undefined, patch: Partial<LinkLook>): LinkLook | undefined {
+  const next: LinkLook = { ...old, ...patch };
+  for (const key of Object.keys(next) as (keyof LinkLook)[]) if (next[key] === undefined) delete next[key];
+  return Object.keys(next).length ? next : undefined;
+}
+
+/** Aspetto di una freccia trasversale. */
+export const setLinkLook =
+  (id: string, patch: Partial<LinkLook>): Recipe =>
+  (d) => {
+    const link = d.links.find((l) => l.id === id);
+    if (!link) return;
+    const look = mergeLinkLook(link.look, patch);
+    if (look) link.look = look;
+    else delete link.look;
+  };
+
+/** Aspetto del ramo che arriva all'elemento `childId` dal suo genitore. */
+export const setBranchLook =
+  (childId: string, patch: Partial<LinkLook>): Recipe =>
+  (d) => {
+    const el = d.elements[findIndex(d, childId)];
+    const look = mergeLinkLook(el.branchLook, patch);
+    if (look) el.branchLook = look;
+    else delete el.branchLook;
+  };
+
 export const setLinkLabel =
   (id: string, label: string): Recipe =>
   (d) => {
@@ -381,8 +489,7 @@ export const insertTableLine =
     // Una cella vuota segnaposto fa esistere la nuova riga/colonna anche se è vuota
     const size = tableSize(d);
     const placeholder: Cell = axis === 'row' ? { row: at, col: 0 } : { row: 0, col: at };
-    if (at >= (axis === 'row' ? size.rows : size.cols) || !cellElement(d, placeholder))
-      d.elements.push({ ...makeElement({ text: ' ' }), cell: placeholder });
+    if (at >= (axis === 'row' ? size.rows : size.cols) || !cellElement(d, placeholder)) d.elements.push({ ...makeElement({ text: ' ' }), cell: placeholder });
   };
 
 export const removeTableLine =

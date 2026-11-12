@@ -10,14 +10,23 @@
  *  3. gli esempi: i suoi schemi già fatti (archivio locale del backend) e le
  *     correzioni salvate nell'editor (`examples`).
  */
-import type { SchemaElement, SchemaLink } from './study-schema';
+import type { Arrangement, SchemaElement, SchemaLink } from './study-schema';
 import { DEFAULT_SCHEMA_TYPE } from './catalog';
+
+/** Com'è disposto uno schema dello studente (letto dall'immagine): regole, non coordinate. */
+export interface ExampleLayout {
+  arrangement?: Arrangement;
+  colorRule?: 'per_branch' | 'mixed' | 'none';
+  rootFramed?: boolean;
+  shape?: 'rect' | 'pill' | 'none';
+}
 
 export interface StyleExample {
   text: string;
   elements: SchemaElement[];
   links?: SchemaLink[];
   schemaType?: string;
+  layout?: ExampleLayout;
   savedAt?: string;
 }
 
@@ -32,6 +41,8 @@ export interface StyleStats {
   maxIndent?: number;
   linksPerElement?: number;
   symbols?: Record<string, number>;
+  /** La disposizione più frequente nei suoi schemi, e su quanti è stata osservata. */
+  layout?: ExampleLayout & { observed: number };
 }
 
 /** Riepilogo di un salvataggio con correzioni: serve anche a misurare le prove con lo studente. */
@@ -81,6 +92,20 @@ export function describeStats(stats: StyleStats | undefined): string[] {
   if (stats.indentedShare != null) out.push(`${pct(stats.indentedShare)} delle righe è rientrato.`);
   if (stats.multiGroupShare) out.push(`${pct(stats.multiGroupShare)} delle righe ha più gruppi di parole distanziati.`);
   if (stats.questionShare) out.push(`${pct(stats.questionShare)} delle righe è una domanda tra parentesi.`);
+  const l = stats.layout;
+  if (l?.arrangement) {
+    const name = {
+      balanced: 'a due lati, bilanciate',
+      radial: 'a raggiera',
+      tree: 'ad albero dall’alto',
+      right: 'da sinistra a destra',
+      timeline: 'a linea del tempo',
+      cycle: 'a ciclo',
+      free: 'libere, sparse sulla pagina',
+    }[l.arrangement];
+    const colors = l.colorRule === 'per_branch' ? ', con un colore per ogni ramo' : l.colorRule === 'none' ? ', senza colori' : '';
+    out.push(`Le tue mappe sono ${name}${colors} (visto in ${l.observed} schemi).`);
+  }
   if (stats.symbols && Object.keys(stats.symbols).length) out.push(`Simboli che usi: ${Object.keys(stats.symbols).join(' ')}`);
   return out;
 }

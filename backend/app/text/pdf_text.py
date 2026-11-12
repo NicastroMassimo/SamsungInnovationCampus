@@ -42,9 +42,9 @@ def has_text_layer(source: str | bytes) -> bool:
     return any(page.get_text().strip() for page in _open(source))
 
 
-def page_images(source: str | bytes, dpi: int = 110, max_pages: int = 20) -> list[bytes]:
-    """Le pagine come immagini PNG, per i PDF fatti di sole immagini."""
-    return [page.get_pixmap(dpi=dpi).tobytes("png") for page in list(_open(source))[:max_pages]]
+def page_images(source: str | bytes, dpi: int = 110) -> list[bytes]:
+    """Tutte le pagine come immagini PNG, per i PDF fatti di sole immagini (nessuna pagina viene saltata)."""
+    return [page.get_pixmap(dpi=dpi).tobytes("png") for page in _open(source)]
 
 
 # ---------------------------------------------------------------------------

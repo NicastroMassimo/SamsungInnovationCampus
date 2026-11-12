@@ -10,6 +10,12 @@ import { createManualSchema } from '../offline-draft';
 import {
   addChild,
   addLink,
+  freezePositions,
+  setBackground,
+  setLookMany,
+  colorByBranch,
+  setLinkLook,
+  setBranchLook,
   insertLine,
   mergeWithPrevious,
   moveLines,
@@ -120,6 +126,87 @@ describe('tela e cambio di tipo', () => {
   it('la posizione scelta dallo studente vince su quella automatica', () => {
     const moved = page([{ ...el('r', 'centro', 0), position: { x: 999, y: 5 } }], 'mind_map');
     expect(computeLayout(moved.elements, 'radial').get('r')).toEqual({ x: 999, y: 5 });
+  });
+});
+
+describe('aspetto e tela', () => {
+  const map = page([el('r', 'centro', 0), el('x', 'ramo', 0, 'r'), el('y', 'altro', 0, 'r')], 'mind_map');
+
+  it('più elementi insieme: colore, grassetto, misura; il colore si può togliere', () => {
+    let next = run(map, setLookMany(['x', 'y'], { color: '#fde68a', bold: true, width: 300, height: 120 }));
+    expect(next.elements.filter((e) => e.look?.color === '#fde68a')).toHaveLength(2);
+    next = run(next, setLookMany(['x'], { color: undefined }));
+    expect(next.elements[1].look).toEqual({ bold: true, width: 300, height: 120 });
+    next = run(next, setLookMany(['x'], { fontSize: 22, textColor: '#1d4ed8', align: 'center', shape: 'none' }));
+    expect(next.elements[1].look).toMatchObject({ fontSize: 22, textColor: '#1d4ed8', align: 'center', shape: 'none' });
+    expect(parseStudySchema(next).ok).toBe(true);
+  });
+
+  it('frecce e rami: linea, spessore, colore e punta; "normale" toglie tutto', () => {
+    let next = run(run(map, addLink('x', 'y')), (d) => {
+      setLinkLook(d.links[0].id, { line: 'dotted', width: 4, color: '#1d4ed8', arrow: 'both' })(d);
+      setBranchLook('x', { line: 'dashed', arrow: 'end' })(d);
+    });
+    expect(next.links[0].look).toEqual({ line: 'dotted', width: 4, color: '#1d4ed8', arrow: 'both' });
+    expect(next.elements[1].branchLook).toEqual({ line: 'dashed', arrow: 'end' });
+    expect(parseStudySchema(next).ok).toBe(true);
+    next = run(next, setBranchLook('x', { line: undefined, arrow: undefined }));
+    expect(next.elements[1].branchLook).toBeUndefined();
+  });
+
+  it('lo sfondo si sceglie e si toglie, e resta nel contratto', () => {
+    const colored = run(map, setBackground('#eef6ff'));
+    expect(parseStudySchema(colored).ok && colored.background).toBe('#eef6ff');
+    expect(run(colored, setBackground(undefined)).background).toBeUndefined();
+  });
+
+  it('staccare un ramo non sposta gli altri: le posizioni visibili vengono fissate', () => {
+    const visible = new Map([['r', { x: 0, y: 0 }], ['x', { x: 300, y: 10 }], ['y', { x: -300, y: 10 }]]);
+    const next = run(map, (d) => {
+      freezePositions(visible)(d);
+      setParent('x', null)(d);
+    });
+    expect(next.elements.map((e) => e.position)).toEqual([{ x: 0, y: 0 }, { x: 300, y: 10 }, { x: -300, y: 10 }]);
+    expect(computeLayout(next.elements, 'radial').get('y')).toEqual({ x: -300, y: 10 });
+  });
+});
+
+describe('mappa bilanciata', () => {
+  // Un centro con 4 rami da 3 voci ciascuno
+  const els: SchemaElement[] = [el('c', 'centro', 0)];
+  for (let b = 0; b < 4; b++) {
+    els.push(el(`b${b}`, `ramo ${b}`, 0, 'c'));
+    for (let v = 0; v < 3; v++) els.push(el(`b${b}v${v}`, `voce ${v} del ramo ${b}`, 0, `b${b}`));
+  }
+
+  it('divide i rami tra destra e sinistra e non sovrappone i riquadri', () => {
+    const pos = computeLayout(els, 'balanced');
+    const side = (id: string) => Math.sign(pos.get(id)!.x - pos.get('c')!.x);
+    expect(['b0', 'b1', 'b2', 'b3'].map(side)).toEqual([1, 1, -1, -1]);
+    // le voci dello stesso ramo sono incolonnate (stessa x) e non si sovrappongono in verticale
+    const ys = ['b0v0', 'b0v1', 'b0v2'].map((id) => pos.get(id)!);
+    expect(new Set(ys.map((p) => p.x)).size).toBe(1);
+    expect(ys[1].y - ys[0].y).toBeGreaterThan(40);
+  });
+
+  it('con rami staccati resta un solo centro: i pezzi staccati vanno vicino a chi li collega, o al centro', () => {
+    const pieces = [...els, el('solo', 'staccato senza frecce', 0), el('fr', 'staccato con freccia', 0)];
+    const links = [{ id: 'l1', source: 'b0v1', target: 'fr' }];
+    const pos = computeLayout(pieces, 'balanced', undefined, links);
+    const c = pos.get('c')!;
+    // nessun altro elemento sta nella colonna del centro, sotto il titolo
+    const underCenter = [...pos.entries()].filter(([id, p]) => id !== 'c' && Math.abs(p.x - c.x) < 50);
+    expect(underCenter).toEqual([]);
+    // il pezzo con la freccia sta dalla parte dell'elemento che lo collega (b0 è a destra)
+    expect(pos.get('fr')!.x).toBeGreaterThan(pos.get('b0v1')!.x);
+  });
+
+  it('colori per ramo: ramo deciso, voci più chiare dello stesso ramo', () => {
+    const colored = run(page(els, 'mind_map'), colorByBranch());
+    const color = (id: string) => colored.elements.find((e) => e.id === id)!.look?.color;
+    expect(color('b0')).not.toBe(color('b1'));
+    expect(color('b0v0')).toBe(color('b0v2'));
+    expect(color('c')).toBeUndefined();
   });
 });
 

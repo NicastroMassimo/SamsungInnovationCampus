@@ -2,12 +2,15 @@
  * DISPOSIZIONE AUTOMATICA SULLA TELA
  * ----------------------------------
  * Quando uno schema arriva dall'AI non ha coordinate: qui si calcola una prima
- * disposizione in base al tipo (raggiera, albero, da sinistra a destra, linea
- * del tempo, cerchio, griglia). Appena lo studente sposta un elemento, la sua
- * posizione viene salvata e da lì in poi vince sempre quella.
+ * disposizione (mappa bilanciata a due lati, raggiera, albero, da sinistra a destra,
+ * linea del tempo, cerchio, griglia). La disposizione è quella imparata dai suoi
+ * schemi (`schema.arrangement`) o, se manca, quella del tipo di schema.
+ * Appena lo studente sposta un elemento, la sua posizione viene salvata e da lì in
+ * poi vince sempre quella; "✦ Sistema la mappa" ricalcola tutto con le misure vere
+ * dei riquadri.
  */
 import type { CanvasLayout } from '../domain/catalog';
-import type { Position, SchemaElement } from '../domain/study-schema';
+import type { Position, SchemaElement, SchemaLink } from '../domain/study-schema';
 
 export const NODE_W = 220;
 export const NODE_H = 72;
@@ -28,6 +31,97 @@ function buildTree(elements: SchemaElement[]): Tree {
     else roots.push(e);
   }
   return { roots, children };
+}
+
+/** Larghezza e altezza di un riquadro (misurate sullo schermo, oppure stimate dal testo). */
+export interface Size {
+  width: number;
+  height: number;
+}
+
+/** Stima della misura di un riquadro prima di vederlo: circa 26 caratteri per riga a 16 px. */
+function estimateSize(e: SchemaElement): Size {
+  if (e.look?.width && e.look?.height) return { width: e.look.width, height: e.look.height };
+  const px = e.look?.fontSize ?? { s: 14, m: 16, l: 20, xl: 30 }[e.look?.size ?? 'm'];
+  const perLine = Math.max(8, Math.round((26 * 16) / px));
+  const lines = e.text.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / perLine)), 0);
+  return { width: e.look?.width ?? NODE_W, height: 20 + lines * px * 1.45 };
+}
+
+/**
+ * Mappa bilanciata (come quelle fatte con XMind): il centro in mezzo, i rami principali
+ * divisi tra destra e sinistra in modo che i due lati siano alti più o meno uguali,
+ * e le voci di ogni ramo incolonnate accanto al ramo, senza sovrapporsi.
+ */
+function balanced(tree: Tree, sizeOf: (e: SchemaElement) => Size): Map<string, Position> {
+  const out = new Map<string, Position>();
+  const H_GAP = 70;
+  const V_GAP = 18;
+  const byId = new Map<string, SchemaElement>();
+  const collect = (e: SchemaElement) => {
+    byId.set(e.id, e);
+    (tree.children.get(e.id) ?? []).forEach(collect);
+  };
+  tree.roots.forEach(collect);
+  const kids = (id: string) => tree.children.get(id) ?? [];
+  const memo = new Map<string, number>();
+  /** Altezza occupata da un elemento con tutte le sue voci. */
+  const blockH = (id: string): number => {
+    if (memo.has(id)) return memo.get(id)!;
+    const k = kids(id);
+    const own = sizeOf(byId.get(id)!).height;
+    const children = k.reduce((s, c) => s + blockH(c.id), 0) + V_GAP * Math.max(0, k.length - 1);
+    const h = Math.max(own, children);
+    memo.set(id, h);
+    return h;
+  };
+  /** Mette un elemento e le sue voci in una colonna; `edge` è il bordo interno (sinistro se dir=1, destro se dir=-1). */
+  const place = (id: string, edge: number, top: number, dir: 1 | -1) => {
+    const size = sizeOf(byId.get(id)!);
+    const block = blockH(id);
+    out.set(id, { x: dir === 1 ? edge : edge - size.width, y: top + (block - size.height) / 2 });
+    const k = kids(id);
+    const total = k.reduce((s, c) => s + blockH(c.id), 0) + V_GAP * Math.max(0, k.length - 1);
+    let y = top + (block - total) / 2;
+    const childEdge = dir === 1 ? edge + size.width + H_GAP : edge - size.width - H_GAP;
+    for (const c of k) {
+      place(c.id, childEdge, y, dir);
+      y += blockH(c.id) + V_GAP;
+    }
+  };
+  /** Una colonna di rami ai lati del centro, centrata in verticale. */
+  const side = (branches: SchemaElement[], edge: number, dir: 1 | -1, centerY: number) => {
+    const total = branches.reduce((s, b) => s + blockH(b.id), 0) + V_GAP * 2 * Math.max(0, branches.length - 1);
+    let y = centerY - total / 2;
+    for (const b of branches) {
+      place(b.id, edge, y, dir);
+      y += blockH(b.id) + V_GAP * 2;
+    }
+  };
+
+  let offsetY = 0;
+  for (const root of tree.roots) {
+    const size = sizeOf(root);
+    const branches = kids(root.id);
+    // Divide i rami: i primi a destra finché il lato destro arriva a metà dell'altezza totale
+    const total = branches.reduce((s, b) => s + blockH(b.id), 0);
+    const right: SchemaElement[] = [];
+    let acc = 0;
+    for (const b of branches) {
+      if (right.length === 0 || acc + blockH(b.id) / 2 <= total / 2) {
+        right.push(b);
+        acc += blockH(b.id);
+      } else break;
+    }
+    const left = branches.slice(right.length);
+    const groupH = Math.max(size.height, acc, total - acc) + 40;
+    const centerY = offsetY + groupH / 2;
+    out.set(root.id, { x: -size.width / 2, y: centerY - size.height / 2 });
+    side(right, size.width / 2 + H_GAP * 1.5, 1, centerY);
+    side(left, -size.width / 2 - H_GAP * 1.5, -1, centerY);
+    offsetY += groupH + 120;
+  }
+  return out;
 }
 
 /** Numero di foglie sotto un elemento: decide quanto spazio gli serve. */
@@ -138,21 +232,91 @@ function grid(elements: SchemaElement[]): Map<string, Position> {
 }
 
 /** Posizione di ogni elemento: quella salvata se c'è, altrimenti quella automatica. */
-export function computeLayout(elements: SchemaElement[], layout: CanvasLayout): Map<string, Position> {
-  const tree = buildTree(elements);
+/**
+ * Mappe con un solo centro (bilanciata e raggiera): gli elementi rimasti senza genitore
+ * (rami staccati, elementi aggiunti a parte) non devono diventare tanti "centri" impilati.
+ * Solo per la disposizione, e senza cambiare i dati:
+ *  - il centro è la radice con più elementi sotto di sé;
+ *  - ogni altra radice va vicino all'elemento da cui parte una freccia verso di lei
+ *    (o a cui punta una sua freccia), purché questo non crei un giro;
+ *  - se non ha frecce, diventa un ramo del centro.
+ */
+function singleCenter(tree: Tree, links: SchemaLink[]): Tree {
+  if (tree.roots.length <= 1) return tree;
+  const children = new Map([...tree.children].map(([k, v]) => [k, [...v]]));
+  const count = (id: string, seen = new Set<string>()): number =>
+    seen.has(id) ? 0 : (seen.add(id), 1 + (children.get(id) ?? []).reduce((s, c) => s + count(c.id, seen), 0));
+  const main = [...tree.roots].sort((a, b) => count(b.id) - count(a.id))[0];
+  const parentOf = new Map<string, string>();
+  for (const [p, kids] of children) for (const k of kids) parentOf.set(k.id, p);
+  const isAncestor = (a: string, of: string) => {
+    for (let p: string | undefined = of; p; p = parentOf.get(p)) if (p === a) return true;
+    return false;
+  };
+  const attach = (child: SchemaElement, parent: string) => {
+    children.set(parent, [...(children.get(parent) ?? []), child]);
+    parentOf.set(child.id, parent);
+  };
+  /** true se l'elemento fa già parte della mappa del centro. */
+  const inMain = (id: string) => isAncestor(main.id, id);
+  /** L'elemento della mappa del centro collegato a questa radice da una freccia (in un verso o nell'altro). */
+  const linkedTo = (r: SchemaElement): string | null => {
+    for (const l of links) {
+      const other = l.target === r.id ? l.source : l.source === r.id ? l.target : null;
+      if (other && other !== r.id && inMain(other) && !isAncestor(r.id, other)) return other;
+    }
+    return null;
+  };
+  // Le radici collegate da una freccia vanno vicino all'elemento collegato (anche a catena), le altre al centro
+  let pending = tree.roots.filter((r) => r.id !== main.id);
+  for (let changed = true; changed && pending.length;) {
+    changed = false;
+    const still: SchemaElement[] = [];
+    for (const r of pending) {
+      const target = linkedTo(r);
+      if (target) {
+        attach(r, target);
+        changed = true;
+      } else still.push(r);
+    }
+    pending = still;
+  }
+  for (const r of pending) attach(r, main.id);
+  return { roots: [main], children };
+}
+
+export function computeLayout(elements: SchemaElement[], layout: CanvasLayout, sizes?: Map<string, Size>, links: SchemaLink[] = []): Map<string, Position> {
+  const base = buildTree(elements);
+  const tree = layout === 'balanced' || layout === 'radial' ? singleCenter(base, links) : base;
+  const sizeOf = (e: SchemaElement) => sizes?.get(e.id) ?? estimateSize(e);
   const auto =
-    layout === 'radial'
-      ? radial(tree)
-      : layout === 'tree'
-        ? layered(tree, false)
-        : layout === 'right'
-          ? layered(tree, true)
-          : layout === 'timeline'
-            ? timeline(tree)
-            : layout === 'cycle'
-              ? cycle(tree)
-              : grid(elements);
+    layout === 'balanced'
+      ? balanced(tree, sizeOf)
+      : layout === 'radial'
+        ? radial(tree)
+        : layout === 'tree'
+          ? layered(tree, false)
+          : layout === 'right'
+            ? layered(tree, true)
+            : layout === 'timeline'
+              ? timeline(tree)
+              : layout === 'cycle'
+                ? cycle(tree)
+                : grid(elements);
   const out = new Map<string, Position>();
   for (const e of elements) out.set(e.id, e.position ?? auto.get(e.id) ?? { x: 0, y: 0 });
   return out;
+}
+
+/**
+ * "✦ Sistema la mappa": ignora gli spostamenti fatti a mano e ridispone tutto con le misure
+ * VERE dei riquadri (quelle viste sullo schermo), così niente si sovrappone.
+ */
+export function tidyLayout(elements: SchemaElement[], layout: CanvasLayout, sizes: Map<string, Size>, links: SchemaLink[] = []): Map<string, Position> {
+  return computeLayout(
+    elements.map((e) => ({ ...e, position: undefined })),
+    layout,
+    sizes,
+    links,
+  );
 }

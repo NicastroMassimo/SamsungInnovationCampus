@@ -15,7 +15,8 @@ from __future__ import annotations
 import re
 from datetime import datetime, timezone
 
-from ..schemas.study_schema import Cell, SchemaElement, SchemaLink, SourceParagraph, StudySchema
+from ..schemas.study_schema import Cell, Look, SchemaElement, SchemaLink, SourceParagraph, StudySchema
+from ..schemas.style_dna import LayoutStats
 from ..text.words import is_punctuation, key, kept_groups, mark_kept, tokenize
 
 PROMPT_TO_KIND = {"testo": "text", "domanda": "question", "titolo": "title", "immagine": "image"}
@@ -172,3 +173,59 @@ def build_schema(
         elements=elements,
         links=links,
     )
+
+
+# ---------------------------------------------------------------------------
+# Disposizione imparata dagli schemi dello studente
+# ---------------------------------------------------------------------------
+
+# Coppie (colore del ramo, colore più chiaro delle sue voci). Le stesse di
+# frontend/src/services/layout.ts (pulsante "Colori per ramo").
+BRANCH_COLORS = [
+    ("#f87171", "#fee2e2"), ("#fb923c", "#ffedd5"), ("#facc15", "#fef9c3"), ("#4ade80", "#dcfce7"),
+    ("#22d3ee", "#cffafe"), ("#60a5fa", "#dbeafe"), ("#c084fc", "#f3e8ff"), ("#f472b6", "#fce7f3"),
+]
+
+
+def color_by_branch(elements: list[SchemaElement]) -> None:
+    """Ogni ramo principale ha un colore deciso; tutte le sue voci lo stesso colore, più chiaro."""
+    ids = {e.id for e in elements}
+    roots = [e for e in elements if not e.parentId or e.parentId not in ids]
+    # Con un solo centro i rami sono i suoi figli; con più radici ogni radice è un ramo
+    branches = [e for e in elements if roots and len(roots) == 1 and e.parentId == roots[0].id] or roots
+    children: dict[str, list[SchemaElement]] = {}
+    for e in elements:
+        if e.parentId:
+            children.setdefault(e.parentId, []).append(e)
+    for n, branch in enumerate(branches):
+        strong, light = BRANCH_COLORS[n % len(BRANCH_COLORS)]
+        branch.look = (branch.look or Look()).model_copy(update={"color": strong})
+        stack = list(children.get(branch.id, []))
+        while stack:
+            e = stack.pop()
+            e.look = (e.look or Look()).model_copy(update={"color": light})
+            stack.extend(children.get(e.id, []))
+
+
+def apply_layout_style(schema: StudySchema, layout: LayoutStats | None, editor: str, types_seen: set[str]) -> None:
+    """
+    Applica allo schema generato le regole di disposizione osservate nei suoi schemi
+    (solo per i tipi a tela, e solo se lo studente usa davvero quel tipo: la disposizione
+    di una mappa mentale non va imposta, per esempio, a una linea del tempo).
+    """
+    if layout is None or editor != "canvas" or schema.schemaType not in types_seen:
+        return
+    if layout.arrangement:
+        schema.arrangement = layout.arrangement
+    if layout.colorRule == "per_branch":
+        color_by_branch(schema.elements)
+    ids = {e.id for e in schema.elements}
+    for e in schema.elements:
+        is_root = not e.parentId or e.parentId not in ids
+        if is_root and layout.rootFramed is not None:
+            update = {"bold": True, "size": "xl" if not layout.rootFramed else "l"}
+            if not layout.rootFramed:
+                update["shape"] = "none"
+            e.look = (e.look or Look()).model_copy(update=update)
+        elif not is_root and layout.shape and layout.shape != "rect":
+            e.look = (e.look or Look()).model_copy(update={"shape": layout.shape})

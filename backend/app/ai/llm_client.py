@@ -23,7 +23,7 @@ from .. import usage
 from ..config import Settings
 from ..generation.schema_builder import raw_to_elements
 from ..schemas.catalog import SchemaType, get_type
-from ..schemas.style_dna import StyleExample, StyleStats
+from ..schemas.style_dna import ExampleLayout, StyleExample, StyleStats
 from . import prompt_builder as pb
 
 MAX_WORDS_PER_CALL = 4000
@@ -186,5 +186,13 @@ def transcribe_images(images: list[bytes], settings: Settings) -> list[StyleExam
             except ValueError:
                 type_id, editor = None, "canvas"
             elements, links = raw_to_elements(item.get("elementi", []), item.get("collegamenti", []) or [], editor)
-            examples.append(StyleExample(elements=elements, links=links, schemaType=type_id))
+            raw = item.get("disposizione") or {}
+            layout = ExampleLayout(
+                arrangement=pb.LAYOUT_FROM_PROMPT.get(raw.get("forma")),
+                colorRule=pb.COLORS_FROM_PROMPT.get(raw.get("colori")),
+                rootFramed=raw.get("titolo_con_riquadro") if isinstance(raw.get("titolo_con_riquadro"), bool) else None,
+                shape=pb.SHAPE_FROM_PROMPT.get(raw.get("riquadri")),
+            )
+            examples.append(StyleExample(elements=elements, links=links, schemaType=type_id,
+                                         layout=layout if layout.model_dump(exclude_none=True) else None))
     return examples

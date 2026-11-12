@@ -13,7 +13,7 @@
  *  - links:       frecce tra elementi qualsiasi, con etichetta facoltativa
  *  - date / cell: linee del tempo / tabelle
  *  - position:    coordinate sulla tela, quando lo studente sposta un elemento
- *  - look:        colore, dimensione, forma, grassetto
+ *  - look:        colore, dimensione del testo e del riquadro, forma, grassetto, corsivo, sottolineato
  *  - origin:      copiato dal testo, riscritto, o scritto dallo studente
  *  - sourceIndex: da quale paragrafo del testo originale nasce l'elemento
  *
@@ -40,6 +40,11 @@ export const ElementOriginSchema = z.enum(['copied', 'rewritten', 'student']);
 export type ElementOrigin = z.infer<typeof ElementOriginSchema>;
 
 export const SchemaModeSchema = z.enum(['draft', 'assist']);
+
+/** Come disporre gli elementi sulla tela (vedi services/layout.ts). */
+export const ARRANGEMENTS = ['balanced', 'radial', 'tree', 'right', 'timeline', 'cycle', 'free'] as const;
+export const ArrangementSchema = z.enum(ARRANGEMENTS);
+export type Arrangement = z.infer<typeof ArrangementSchema>;
 export type SchemaMode = z.infer<typeof SchemaModeSchema>;
 
 export const PositionSchema = z.object({ x: z.number(), y: z.number() });
@@ -50,11 +55,32 @@ export type Cell = z.infer<typeof CellSchema>;
 
 export const LookSchema = z.object({
   color: z.string().optional(),
-  size: z.enum(['s', 'm', 'l']).optional(),
+  /** Dimensione del testo a passi (quella che può proporre l'AI). */
+  size: z.enum(['s', 'm', 'l', 'xl']).optional(),
+  /** Dimensione del testo in pixel, scelta dallo studente: vince su `size`. */
+  fontSize: z.number().optional(),
+  textColor: z.string().optional(),
+  align: z.enum(['left', 'center', 'right']).optional(),
   bold: z.boolean().optional(),
+  italic: z.boolean().optional(),
+  underline: z.boolean().optional(),
   shape: z.enum(['rect', 'pill', 'circle', 'none']).optional(),
+  /** Dimensioni del riquadro sulla tela, in pixel (quando lo studente lo ridimensiona). */
+  width: z.number().optional(),
+  height: z.number().optional(),
 });
 export type Look = z.infer<typeof LookSchema>;
+
+/** Aspetto di una freccia o di un ramo sulla tela. */
+export const LinkLookSchema = z.object({
+  line: z.enum(['solid', 'dashed', 'dotted']).optional(),
+  /** Spessore della linea in pixel. */
+  width: z.number().optional(),
+  color: z.string().optional(),
+  /** Punta: nessuna, alla fine, a entrambi i capi. */
+  arrow: z.enum(['none', 'end', 'both']).optional(),
+});
+export type LinkLook = z.infer<typeof LinkLookSchema>;
 
 export const SchemaElementSchema = z.object({
   id: z.string(),
@@ -70,6 +96,8 @@ export const SchemaElementSchema = z.object({
   cell: CellSchema.optional(),
   position: PositionSchema.optional(),
   look: LookSchema.optional(),
+  /** Aspetto del ramo che arriva a questo elemento dal suo genitore. */
+  branchLook: LinkLookSchema.optional(),
 });
 export type SchemaElement = z.infer<typeof SchemaElementSchema>;
 
@@ -78,6 +106,7 @@ export const SchemaLinkSchema = z.object({
   source: z.string(),
   target: z.string(),
   label: z.string().optional(),
+  look: LinkLookSchema.optional(),
 });
 export type SchemaLink = z.infer<typeof SchemaLinkSchema>;
 
@@ -99,6 +128,10 @@ export const StudySchemaSchema = z.object({
   /** id del catalogo (`catalog.ts`). */
   schemaType: z.string().refine((id) => KNOWN_TYPES.has(id), { message: 'tipo di schema sconosciuto' }),
   mode: SchemaModeSchema.default('draft'),
+  /** Colore di sfondo del foglio o della tela (resta anche in stampa e nei file scaricati). */
+  background: z.string().optional(),
+  /** Disposizione sulla tela imparata dai suoi schemi; se manca, quella del tipo di schema. */
+  arrangement: ArrangementSchema.optional(),
   sources: z.array(SourceParagraphSchema).default([]),
   elements: z.array(SchemaElementSchema).default([]),
   links: z.array(SchemaLinkSchema).default([]),

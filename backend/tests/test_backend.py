@@ -305,3 +305,44 @@ def test_ogni_chiamata_all_ai_viene_contata_per_operazione(monkeypatch, tmp_path
     assert (gen["richieste"], gen["chiamate"], gen["tokenIngressoMedi"], gen["tokenUscitaMedi"]) == (1, 2, 2000, 500)
     assert gen["costoMedioEuro"] == round((2000 * 0.5 + 500 * 2.0) / 1e6, 4)
     assert usage.summary(Settings(gemini_api_key="", price_input_per_million=None))["totale"]["costoEuro"] is None   # senza prezzi niente cifre inventate
+
+
+def test_una_mappa_resta_una_mappa_per_l_analisi_e_per_le_misure():
+    """I rami di una mappa non sono rientri, e il tipo riconosciuto arriva all'LLM."""
+    from app.ai import prompt_builder as pb
+    from app.schemas.study_schema import SchemaElement
+
+    mappa = StyleExample(text="testo", schemaType="mind_map", elements=[
+        SchemaElement(id="c", text="centro"), SchemaElement(id="r", parentId="c", text="ramo")])
+    assert measure([mappa]).indentedShare is None
+    prompt = pb.analyze_user([mappa], measure([mappa]))
+    assert "Mappa mentale" in prompt and "tipo: Mappa mentale" in prompt
+
+
+def test_una_mappa_fatta_su_un_capitolo_breve_si_abbina_a_tutto_il_testo():
+    capitolo = " ".join(f"parola{i}" for i in range(900)) + " fotosintesi."
+    source = _pdf([(50, capitolo[i:i + 90]) for i in range(0, len(capitolo), 90)][:40])
+    mappa = StyleExample(elements=elements_from_lines([("fotosintesi", 0, "text")]))
+    examples, _ = examples_from_files(source, [("mappa.png", b"\x89PNG")], transcribe=lambda images: [mappa])
+    assert len(examples[0].text.split()) > 300
+
+
+def test_la_disposizione_imparata_arriva_nello_schema_generato(fake_llm):
+    """Mappe lette dalle immagini: bilanciate, un colore per ramo, titolo senza riquadro."""
+    from app.schemas.style_dna import ExampleLayout
+
+    layout = ExampleLayout(arrangement="balanced", colorRule="per_branch", rootFramed=False)
+    examples_module.add_local_examples("stile_test", [
+        StyleExample(text=f"testo {n}", schemaType="mind_map", layout=layout,
+                     elements=elements_from_lines([("centro", 0, "text"), ("ramo", 1, "text")]))
+        for n in range(2)
+    ])
+    stats = measure(examples_module.load_local_examples("stile_test"))
+    assert stats.layout.arrangement == "balanced" and stats.layout.observed == 2
+
+    schema = _generate(schemaType="mind_map").json()
+    assert schema["arrangement"] == "balanced"
+    root, branch = schema["elements"]
+    assert root["look"]["shape"] == "none" and branch["look"]["color"]
+    # Un tipo che lo studente non usa non riceve la disposizione delle sue mappe
+    assert "arrangement" not in _generate(schemaType="timeline").json()

@@ -21,7 +21,7 @@ from .. import usage
 from ..ai import llm_client
 from ..ai.llm_client import LLMError
 from ..config import get_settings
-from ..generation.schema_builder import build_schema, raw_to_elements
+from ..generation.schema_builder import apply_layout_style, build_schema, raw_to_elements
 from ..schemas.catalog import BY_ID, CATALOG, get_type
 from ..schemas.study_schema import StudySchema
 from ..schemas.style_dna import (
@@ -115,7 +115,11 @@ def _generate(request: GenerateSchemaRequest, exclude_text: str | None = None, o
     except LLMError as error:
         raise _llm_error(error) from error
     elements, links = raw_to_elements(raw_elements, raw_links, schema_type.editor, paragraphs, schema_type.id)
-    return build_schema(elements=elements, links=links, **common)
+    schema = build_schema(elements=elements, links=links, **common)
+    # Disposizione, colori e forme come nei suoi schemi (se li abbiamo letti dalle immagini)
+    types_seen = {e.schemaType for e in ex.all_examples(profile) if e.schemaType}
+    apply_layout_style(schema, stats.layout, schema_type.editor, types_seen)
+    return schema
 
 
 @router.post("/generate-schema", response_model=StudySchema, response_model_exclude_none=True)

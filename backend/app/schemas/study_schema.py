@@ -17,7 +17,7 @@ perdere nulla.
 - `date`:     per linee del tempo.
 - `cell`:     riga e colonna, per le tabelle.
 - `position`: coordinate sulla tela, quando lo studente sposta un elemento.
-- `look`:     colore, dimensione, forma, grassetto.
+- `look`:     colore, dimensione del testo e del riquadro, forma, grassetto, corsivo, sottolineato.
 - `origin`:   il testo è copiato dal testo originale, riscritto, o scritto dallo studente.
 - `sourceIndex`: da quale paragrafo del testo originale nasce l'elemento.
 
@@ -34,6 +34,9 @@ from pydantic import BaseModel, Field
 ElementKind = Literal["text", "question", "title", "image"]
 ElementOrigin = Literal["copied", "rewritten", "student"]
 SchemaMode = Literal["draft", "assist"]
+# Come disporre gli elementi sulla tela (vedi frontend/src/services/layout.ts):
+# bilanciata a due lati, raggiera, albero dall'alto, verso destra, linea del tempo, ciclo, libera
+Arrangement = Literal["balanced", "radial", "tree", "right", "timeline", "cycle", "free"]
 
 
 class Position(BaseModel):
@@ -48,9 +51,25 @@ class Cell(BaseModel):
 
 class Look(BaseModel):
     color: Optional[str] = None                                   # es. "#fde68a"
-    size: Optional[Literal["s", "m", "l"]] = None
+    size: Optional[Literal["s", "m", "l", "xl"]] = None           # dimensione del testo (a passi)
+    fontSize: Optional[float] = None                              # dimensione del testo in px (vince su `size`)
+    textColor: Optional[str] = None
+    align: Optional[Literal["left", "center", "right"]] = None
     bold: Optional[bool] = None
+    italic: Optional[bool] = None
+    underline: Optional[bool] = None
     shape: Optional[Literal["rect", "pill", "circle", "none"]] = None
+    width: Optional[float] = None                                 # dimensioni del riquadro sulla tela (px)
+    height: Optional[float] = None
+
+
+class LinkLook(BaseModel):
+    """Aspetto di una freccia o di un ramo sulla tela."""
+
+    line: Optional[Literal["solid", "dashed", "dotted"]] = None
+    width: Optional[float] = None                                 # spessore della linea (px)
+    color: Optional[str] = None
+    arrow: Optional[Literal["none", "end", "both"]] = None        # punta: nessuna, alla fine, a entrambi i capi
 
 
 class SchemaElement(BaseModel):
@@ -66,6 +85,7 @@ class SchemaElement(BaseModel):
     cell: Optional[Cell] = None
     position: Optional[Position] = None
     look: Optional[Look] = None
+    branchLook: Optional[LinkLook] = None    # aspetto del ramo che arriva a questo elemento dal genitore
 
 
 class SchemaLink(BaseModel):
@@ -73,6 +93,7 @@ class SchemaLink(BaseModel):
     source: str
     target: str
     label: Optional[str] = None
+    look: Optional[LinkLook] = None
 
 
 class SourceParagraph(BaseModel):
@@ -92,6 +113,8 @@ class StudySchema(BaseModel):
     styleProfileId: Optional[str] = None
     schemaType: str                          # id del catalogo (vedi catalog.py)
     mode: SchemaMode = "draft"
+    background: Optional[str] = None         # colore di sfondo del foglio o della tela (anche in stampa)
+    arrangement: Optional[Arrangement] = None   # disposizione sulla tela; se manca, quella del tipo
     sources: list[SourceParagraph] = Field(default_factory=list)
     elements: list[SchemaElement] = Field(default_factory=list)
     links: list[SchemaLink] = Field(default_factory=list)

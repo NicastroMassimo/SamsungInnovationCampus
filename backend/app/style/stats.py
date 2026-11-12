@@ -18,7 +18,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 
-from ..schemas.style_dna import StyleExample, StyleStats
+from ..schemas.style_dna import LayoutStats, StyleExample, StyleStats
 from ..text.words import key, tokenize
 
 # Un "simbolo" è un segno che non è né lettera né cifra né punteggiatura comune (+, =, →, //, ≠, ...)
@@ -42,16 +42,32 @@ def _round(value: float | None, digits: int = 3) -> float | None:
     return None if value is None else round(value, digits)
 
 
+def _layout(examples: list[StyleExample]) -> LayoutStats | None:
+    """Per ogni regola della disposizione, il valore più frequente nei suoi schemi (letti dalle immagini)."""
+    layouts = [e.layout for e in examples if e.layout]
+    if not layouts:
+        return None
+
+    def most_common(field: str):
+        values = [getattr(l, field) for l in layouts if getattr(l, field) is not None]
+        return Counter(values).most_common(1)[0][0] if values else None
+
+    return LayoutStats(
+        arrangement=most_common("arrangement"), colorRule=most_common("colorRule"),
+        rootFramed=most_common("rootFramed"), shape=most_common("shape"), observed=len(layouts),
+    )
+
+
 def measure(examples: list[StyleExample]) -> StyleStats:
     elements = [el for ex in examples for el in ex.elements if el.kind != "image"]
     if not elements:
-        return StyleStats(examples=len(examples))
+        return StyleStats(examples=len(examples), layout=_layout(examples))
 
     word_counts = [len(_words(el.text)) for el in elements]
     indents: list[int] = []
     for ex in examples:
-        parents = {el.id: el.parentId for el in ex.elements}
-        indents.extend(el.indent if el.indent is not None else depth_of(el.id, parents) for el in ex.elements)
+        # Solo il rientro vero delle pagine e degli elenchi: in una mappa un ramo non è un rientro
+        indents.extend(el.indent for el in ex.elements if el.indent is not None)
 
     # Misure che hanno bisogno del testo originale
     with_text = [ex for ex in examples if ex.text.strip()]
@@ -83,6 +99,7 @@ def measure(examples: list[StyleExample]) -> StyleStats:
         maxIndent=max(indents) if indents else None,
         linksPerElement=_round(links / n),
         symbols=dict(symbols.most_common(10)),
+        layout=_layout(examples),
     )
 
 
@@ -105,6 +122,9 @@ def describe_for_prompt(stats: StyleStats | None) -> str:
         parts.append(f"- il {round(stats.multiGroupShare * 100)}% delle righe contiene più gruppi di parole separati da TAB;")
     if stats.linksPerElement:
         parts.append(f"- in media {stats.linksPerElement:g} frecce trasversali per nodo;")
+    if stats.layout and stats.layout.arrangement:
+        parts.append(f"- disposizione dei suoi schemi: {stats.layout.arrangement}"
+                     + (f", colori: {stats.layout.colorRule}" if stats.layout.colorRule else "") + ";")
     if stats.symbols:
         parts.append("- simboli che usa: " + ", ".join(f"{s} ({n} volte)" for s, n in stats.symbols.items()) + ".")
     return "\n".join(parts)

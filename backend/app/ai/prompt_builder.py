@@ -17,12 +17,22 @@ from __future__ import annotations
 
 import json
 
-from ..schemas.catalog import SchemaType, catalog_for_prompt
+from collections import Counter
+
+from ..schemas.catalog import BY_ID, SchemaType, catalog_for_prompt
 from ..schemas.style_dna import StyleExample, StyleStats
 from ..style.stats import describe_for_prompt
 
 KIND_TO_PROMPT = {"text": "testo", "question": "domanda", "title": "titolo", "image": "immagine"}
 PROMPT_TO_KIND = {v: k for k, v in KIND_TO_PROMPT.items()}
+
+# Disposizione sulla pagina, letta dalle immagini (nomi italiani nel prompt -> valori del contratto)
+LAYOUT_FROM_PROMPT = {
+    "bilanciata": "balanced", "raggiera": "radial", "albero": "tree", "verso_destra": "right",
+    "linea_del_tempo": "timeline", "ciclo": "cycle", "libera": "free",
+}
+COLORS_FROM_PROMPT = {"un_colore_per_ramo": "per_branch", "colori_vari": "mixed", "nessun_colore": "none"}
+SHAPE_FROM_PROMPT = {"rettangoli": "rect", "ovali": "pill", "senza_riquadro": "none"}
 
 # ---------------------------------------------------------------------------
 # Forma delle risposte (output strutturato di Gemini)
@@ -104,6 +114,15 @@ TRANSCRIBE_RESPONSE = {
                     "tipo": {"type": "STRING"},
                     "elementi": {"type": "ARRAY", "items": _ELEMENT},
                     "collegamenti": {"type": "ARRAY", "items": _LINK},
+                    "disposizione": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "forma": {"type": "STRING", "enum": list(LAYOUT_FROM_PROMPT)},
+                            "colori": {"type": "STRING", "enum": list(COLORS_FROM_PROMPT)},
+                            "titolo_con_riquadro": {"type": "BOOLEAN"},
+                            "riquadri": {"type": "STRING", "enum": list(SHAPE_FROM_PROMPT)},
+                        },
+                    },
                 },
                 "required": ["immagine", "elementi"],
             },
@@ -139,7 +158,10 @@ def _examples_block(examples: list[StyleExample]) -> str:
     parts = []
     for n, example in enumerate(examples, start=1):
         text = f"TESTO ORIGINALE:\n{example.text}\n" if example.text else "(schema senza testo originale collegato)\n"
-        parts.append(f"ESEMPIO {n}\n{text}SCHEMA DELLO STUDENTE:\n{json.dumps(example_to_prompt(example), ensure_ascii=False)}\n")
+        # Il tipo è quello riconosciuto leggendo lo schema vero (es. una mappa mentale): senza, una mappa
+        # scritta come elenco di elementi con il loro genitore sembrerebbe un elenco puntato.
+        kind = f" (tipo: {BY_ID[example.schemaType].name})" if example.schemaType in BY_ID else ""
+        parts.append(f"ESEMPIO {n}\n{text}SCHEMA DELLO STUDENTE{kind}:\n{json.dumps(example_to_prompt(example), ensure_ascii=False)}\n")
     return "\n".join(parts)
 
 
@@ -246,12 +268,25 @@ ANALYZE_SYSTEM = (
     "- 'indicazioni': 3-8 indicazioni operative e concrete per chi dovesse imitarlo (quanto scrive, come dispone, "
     "se copia o riscrive, domande, simboli, colori...). Basati solo su ciò che vedi negli esempi;\n"
     "- 'classifica': TUTTI i tipi del catalogo, dal più vicino al meno vicino ai suoi schemi, con un motivo breve.\n"
+    "Se ti viene detto quale tipo è stato riconosciuto nei suoi schemi originali (per esempio una mappa mentale), "
+    "è un'osservazione diretta della forma: mettilo in cima e descrivi lo stile tenendone conto. Gli schemi sono "
+    "scritti come elenco di elementi con il loro genitore solo per comodità: il genitore indica un ramo della mappa, "
+    "non un rientro, a meno che il tipo sia testuale.\n"
     "Catalogo dei tipi (usa esattamente questi id):\n"
 )
 
 
+def recognized_types(examples: list[StyleExample]) -> str:
+    """Quali tipi di schema sono stati riconosciuti negli schemi veri dello studente, e quante volte."""
+    counts = Counter(e.schemaType for e in examples if e.schemaType in BY_ID)
+    if not counts:
+        return ""
+    found = ", ".join(f"{BY_ID[t].name} [{t}] in {n} schemi su {len(examples)}" for t, n in counts.most_common())
+    return f"Tipi riconosciuti guardando i suoi schemi originali: {found}."
+
+
 def analyze_user(examples: list[StyleExample], stats: StyleStats) -> str:
-    return f"{describe_for_prompt(stats)}\n\n{_examples_block(examples)}"
+    return "\n\n".join(p for p in (recognized_types(examples), describe_for_prompt(stats), _examples_block(examples)) if p)
 
 
 # ---------------------------------------------------------------------------
@@ -285,7 +320,14 @@ TRANSCRIBE_SYSTEM = (
     "- frecce che non sono rami vanno in 'collegamenti', con l'etichetta se scritta;\n"
     "- per gli elenchi e le pagine a rientri usa 'rientro';\n"
     "- disegni senza testo: un elemento con testo tra parentesi quadre che descrive il disegno, es. [disegno di un cuore];\n"
-    "- 'tipo' è l'id del catalogo che descrive meglio lo schema.\n"
+    "- 'tipo' è l'id del catalogo che descrive meglio lo schema;\n"
+    "- 'disposizione' descrive come sono disposti gli elementi sulla pagina (regole, non coordinate):\n"
+    "  'forma': bilanciata = centro con rami divisi tra destra e sinistra e voci incolonnate; "
+    "raggiera = rami tutto intorno al centro; albero = dall'alto in basso; verso_destra = da sinistra a destra; "
+    "linea_del_tempo; ciclo; libera = sparsi sulla pagina senza un ordine geometrico;\n"
+    "  'colori': un_colore_per_ramo (ogni ramo e le sue voci hanno lo stesso colore), colori_vari, nessun_colore;\n"
+    "  'titolo_con_riquadro': se l'elemento centrale o principale è dentro un riquadro;\n"
+    "  'riquadri': la forma più usata per gli altri elementi.\n"
     "Catalogo dei tipi:\n"
 )
 

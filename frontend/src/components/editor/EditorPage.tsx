@@ -15,7 +15,8 @@ import { useSchemaEditor, type SaveStatus } from '../../hooks/useSchemaEditor';
 import { styleProfileRepository } from '../../repositories/style-repository';
 import { countCorrections, totalCorrections } from '../../services/correction-stats';
 import { exportDocx, exportJson } from '../../services/export';
-import { addChild, insertLine, setCellText, setSchemaType, setTitle, tableSize } from '../../services/schema-ops';
+import { addChild, insertLine, setBackground, setCellText, setSchemaType, setTitle, tableSize } from '../../services/schema-ops';
+import { BACKGROUNDS, Swatches, type CanvasExporter } from '../editors/CanvasEditor';
 import { EditableText } from '../common/EditableText';
 import { Button, Toast } from '../common/ui';
 import { SchemaView } from '../editors/SchemaView';
@@ -35,8 +36,8 @@ export function EditorPage({ schemaId }: { schemaId: string }) {
   const [showSource, setShowSource] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const exporter = useRef<(() => Promise<string>) | null>(null);
-  const onExporterReady = useCallback((fn: (() => Promise<string>) | null) => {
+  const exporter = useRef<CanvasExporter | null>(null);
+  const onExporterReady = useCallback((fn: CanvasExporter | null) => {
     exporter.current = fn;
   }, []);
 
@@ -120,6 +121,57 @@ export function EditorPage({ schemaId }: { schemaId: string }) {
     }
   };
 
+  /**
+   * Stampa / PDF. Per le mappe non si stampa la tela così come è sullo schermo (si vedrebbe solo
+   * la parte inquadrata): si crea un'immagine di tutta la mappa con le proporzioni di un A4
+   * orizzontale, si chiede al browser un foglio A4 orizzontale e si stampa quell'immagine, centrata.
+   */
+  const printSchema = async () => {
+    if (type.editor !== 'canvas' || !exporter.current) {
+      window.print();
+      return;
+    }
+    try {
+      const png = await exporter.current({ aspect: 297 / 200 });
+      // Un foglio a parte, solo per la stampa: titolo + immagine, alto esattamente una pagina.
+      // Tutto il resto della pagina viene nascosto, così non può "spingere" contenuto su una seconda pagina.
+      const sheet = document.createElement('div');
+      sheet.id = 'print-map';
+      const title = document.createElement('h1');
+      title.textContent = schema.title;
+      const img = document.createElement('img');
+      img.src = png;
+      img.alt = '';
+      sheet.append(title, img);
+      const pageStyle = document.createElement('style');
+      pageStyle.textContent = `
+        @page { size: A4 landscape; margin: 8mm; }
+        @media print {
+          html, body { height: auto !important; min-height: 0 !important; margin: 0 !important; }
+          body.printing-map > *:not(#print-map) { display: none !important; }
+          #print-map { display: flex !important; flex-direction: column; height: 190mm; overflow: hidden; break-after: avoid; }
+          #print-map h1 { margin: 0 0 3mm; font-size: 14pt; font-weight: 600; }
+          #print-map img { flex: 1; min-height: 0; width: 100%; object-fit: contain; }
+        }
+        #print-map { display: none; }`;
+      document.head.appendChild(pageStyle);
+      document.body.appendChild(sheet);
+      document.body.classList.add('printing-map');
+      const cleanup = () => {
+        pageStyle.remove();
+        sheet.remove();
+        document.body.classList.remove('printing-map');
+        window.removeEventListener('afterprint', cleanup);
+      };
+      window.addEventListener('afterprint', cleanup);
+      // Aspetta che l'immagine sia pronta prima di aprire la finestra di stampa
+      await img.decode();
+      requestAnimationFrame(() => window.print());
+    } catch (err) {
+      showToast(`Stampa non riuscita: ${(err as Error).message}`);
+    }
+  };
+
   const downloadPng = async () => {
     if (!exporter.current) return;
     const a = document.createElement('a');
@@ -139,7 +191,6 @@ export function EditorPage({ schemaId }: { schemaId: string }) {
         </span>
       </div>
       <h1 className="hidden text-2xl font-semibold print:block">{schema.title}</h1>
-
       {/* Barra strumenti */}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-line bg-surface px-4 py-3 print:hidden">
         <label className="flex items-center gap-2 font-semibold" htmlFor="schema-type">
@@ -149,6 +200,19 @@ export function EditorPage({ schemaId }: { schemaId: string }) {
         <span className="rounded-full bg-surface-2 px-3 py-1 text-sm">
           {schema.mode === 'assist' ? '🖍 Costruisci tu: suggerimenti nel testo' : '✨ Bozza completa dell’AI'}
         </span>
+        <div className="flex items-center gap-1">
+          <span className="text-sm font-semibold">Sfondo</span>
+          <Swatches colors={BACKGROUNDS} value={schema.background} onPick={(c) => apply(setBackground(c))} label="Sfondo" />
+          <button
+            type="button"
+            className="rounded-md px-2 py-1 text-sm hover:bg-surface-2"
+            onClick={() => apply(setBackground(undefined))}
+            aria-label="Sfondo normale"
+            title="Sfondo normale"
+          >
+            ✕
+          </button>
+        </div>
         <Button variant="ghost" onClick={() => setShowSource((v) => !v)} disabled={schema.sources.length === 0}>
           {showSource ? '◧ Nascondi testo' : '◧ Mostra testo'}
         </Button>
@@ -162,7 +226,7 @@ export function EditorPage({ schemaId }: { schemaId: string }) {
           <ExportMenu
             onDocx={downloadDocx}
             onPng={type.editor === 'canvas' ? downloadPng : undefined}
-            onPrint={() => window.print()}
+            onPrint={printSchema}
             onJson={() => exportJson(schema)}
           />
           <Button variant="primary" onClick={learn} disabled={busy} title="Lo schema corretto diventa un esempio del tuo stile">

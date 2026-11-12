@@ -26,6 +26,7 @@ import { getSchemaType } from '../../domain/catalog';
 import type { SchemaElement, StudySchema } from '../../domain/study-schema';
 import { insertLine, mergeWithPrevious, moveLines, newId, removeElement, shiftIndent, splitLine, updateElement, type Recipe } from '../../services/schema-ops';
 import { lineMarkers } from '../../services/text-markers';
+import { continueList, isEmptyItem, listKindOf, toggleList, type ListKind } from '../../services/text-lists';
 import { readImageFile } from './image-input';
 
 type Apply = (recipe: Recipe, options?: { history?: boolean }) => void;
@@ -120,9 +121,23 @@ export function TextEditor({ schema, apply, readOnly = false, focusedId = null, 
     const i = index(el.id);
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
+      const before = el.text.slice(0, caret);
+      if (isEmptyItem(before) && !el.text.slice(caret).trim()) {
+        // Invio su una voce vuota: l'elenco finisce, la riga torna normale
+        apply(updateElement(el.id, { text: '' }));
+        return;
+      }
+      // Dentro un elenco la nuova riga parte già con "• " o con il numero successivo
+      const marker = continueList(before)?.slice(1) ?? '';
       const id = newId('el');
-      apply(splitLine(el.id, caret, id));
-      setPendingFocus({ id, caret: 0 });
+      apply((d) => {
+        splitLine(el.id, caret, id)(d);
+        if (marker) {
+          const created = d.elements.find((x) => x.id === id)!;
+          created.text = marker + created.text;
+        }
+      });
+      setPendingFocus({ id, caret: marker.length });
     } else if (e.key === 'Tab') {
       e.preventDefault();
       if (e.shiftKey) apply(shiftIndent(el.id, -1));
@@ -206,6 +221,15 @@ export function TextEditor({ schema, apply, readOnly = false, focusedId = null, 
     apply(moveLines(toMove, delta < 0 ? Math.max(0, first - 1) : Math.min(elements.length, last + 2)));
   };
 
+  // Elenchi: si applicano alle righe selezionate (con la maniglia) o, se non ce ne sono, alla riga dove si scrive.
+  // Le righe sono trattate come un unico elenco, così la numerazione continua da una riga all'altra.
+  const listTargets = elements.filter((e) => e.kind !== 'image' && (selected.length ? selected.includes(e.id) : e.id === focused?.id));
+  const allLines = (kind: ListKind) => listTargets.length > 0 && listTargets.every((e) => listKindOf(e.text) === kind);
+  const toggleLines = (kind: ListKind) => {
+    const joined = toggleList(listTargets.map((e) => e.text || ' ').join('\n'), kind).split('\n');
+    apply((d) => listTargets.forEach((e, i) => updateElement(e.id, { text: joined[i].trimEnd() })(d)));
+  };
+
   const addLine = () => {
     const id = newId('el');
     apply(insertLine(focused?.id ?? elements[elements.length - 1]?.id ?? null, { id }));
@@ -255,6 +279,12 @@ export function TextEditor({ schema, apply, readOnly = false, focusedId = null, 
         <Tool disabled={!focused} active={focused?.kind === 'title'} onClick={() => toggleKind('title')} label="Segna come titolo">
           Titolo
         </Tool>
+        <Tool disabled={!listTargets.length} active={allLines('bullet')} onClick={() => toggleLines('bullet')} label="Elenco puntato sulle righe selezionate">
+          • Elenco
+        </Tool>
+        <Tool disabled={!listTargets.length} active={allLines('number')} onClick={() => toggleLines('number')} label="Elenco numerato sulle righe selezionate">
+          1. Numerato
+        </Tool>
         <Tool disabled={!toMove.length} onClick={() => moveBy(-1)} label="Sposta su le righe selezionate">
           ↑
         </Tool>
@@ -298,7 +328,7 @@ export function TextEditor({ schema, apply, readOnly = false, focusedId = null, 
 
       <div
         ref={container}
-        style={PAGE_STYLE}
+        style={{ ...PAGE_STYLE, background: schema.background, printColorAdjust: 'exact', WebkitPrintColorAdjust: 'exact' }}
         className="schema-page mx-auto w-full max-w-[64rem] rounded-xl border border-line bg-surface py-8 pl-2 pr-6 shadow-sm print:max-w-none print:border-0 print:shadow-none"
       >
         <div style={fontStyle(zoom)}>
@@ -446,7 +476,7 @@ function LineInput({
       onKeyDown={(e) => onKeyDown(e, el)}
       spellCheck={false}
       style={TAB_STYLE}
-      className={`block w-full resize-none overflow-hidden rounded-md border border-transparent bg-transparent px-1.5 py-0.5 leading-[var(--app-line-height)] outline-none hover:border-line focus:border-accent focus:bg-paper ${selected ? 'border-line' : ''} ${el.look?.bold ? 'font-semibold' : ''} ${tone}`}
+      className={`block w-full resize-none overflow-hidden rounded-md border border-transparent bg-transparent px-1.5 py-0.5 leading-[var(--app-line-height)] outline-none hover:border-line focus:border-accent focus:bg-paper ${selected ? 'border-line' : ''} ${el.look?.bold ? 'font-semibold' : ''} ${el.look?.italic ? 'italic' : ''} ${el.look?.underline ? 'underline' : ''} ${tone}`}
     />
   );
 }
@@ -456,7 +486,7 @@ function ReadOnlyPage({ schema }: { schema: StudySchema }) {
   const marker = getSchemaType(schema.schemaType).marker ?? 'none';
   const markers = lineMarkers(schema);
   return (
-    <div style={PAGE_STYLE} className="overflow-hidden rounded-xl border border-line bg-surface px-3 py-3">
+    <div style={{ ...PAGE_STYLE, background: schema.background }} className="overflow-hidden rounded-xl border border-line bg-surface px-3 py-3">
       <div style={fontStyle(1)}>
         {schema.elements.length === 0 && <p className="text-ink-soft">(vuoto)</p>}
         {schema.elements.map((el) => (

@@ -18,10 +18,18 @@ export function TableEditor({ schema, apply, readOnly = false }: { schema: Study
     <div className="flex flex-col gap-3">
       {editable && (
         <div className="flex flex-wrap gap-2 print:hidden">
-          <button type="button" className="min-h-10 rounded-lg border border-line bg-surface px-3 font-semibold hover:bg-surface-2" onClick={() => apply(insertTableLine('row', rows))}>
+          <button
+            type="button"
+            className="min-h-10 rounded-lg border border-line bg-surface px-3 font-semibold hover:bg-surface-2"
+            onClick={() => apply(insertTableLine('row', rows))}
+          >
             ＋ Riga
           </button>
-          <button type="button" className="min-h-10 rounded-lg border border-line bg-surface px-3 font-semibold hover:bg-surface-2" onClick={() => apply(insertTableLine('col', cols))}>
+          <button
+            type="button"
+            className="min-h-10 rounded-lg border border-line bg-surface px-3 font-semibold hover:bg-surface-2"
+            onClick={() => apply(insertTableLine('col', cols))}
+          >
             ＋ Colonna
           </button>
         </div>
@@ -36,7 +44,11 @@ export function TableEditor({ schema, apply, readOnly = false }: { schema: Study
                   return (
                     <td key={col} className="min-w-40 border border-line align-top">
                       {editable ? (
-                        <Cell value={el?.text.trim() ?? ''} onCommit={(text) => apply(setCellText({ row, col }, text))} label={`Riga ${row + 1}, colonna ${col + 1}`} />
+                        <Cell
+                          value={el?.text.trim() ?? ''}
+                          onCommit={(text) => apply(setCellText({ row, col }, text))}
+                          label={`Riga ${row + 1}, colonna ${col + 1}`}
+                        />
                       ) : (
                         <p className="whitespace-pre-wrap p-2">{el?.text.trim()}</p>
                       )}
@@ -45,7 +57,12 @@ export function TableEditor({ schema, apply, readOnly = false }: { schema: Study
                 })}
                 {editable && (
                   <td className="w-10 border border-line text-center print:hidden">
-                    <button type="button" aria-label={`Elimina la riga ${row + 1}`} className="p-2 text-danger" onClick={() => apply(removeTableLine('row', row))}>
+                    <button
+                      type="button"
+                      aria-label={`Elimina la riga ${row + 1}`}
+                      className="p-2 text-danger"
+                      onClick={() => apply(removeTableLine('row', row))}
+                    >
                       🗑
                     </button>
                   </td>
@@ -56,7 +73,12 @@ export function TableEditor({ schema, apply, readOnly = false }: { schema: Study
               <tr className="print:hidden">
                 {Array.from({ length: cols }, (_, col) => (
                   <td key={col} className="border border-line text-center">
-                    <button type="button" aria-label={`Elimina la colonna ${col + 1}`} className="p-2 text-sm text-danger" onClick={() => apply(removeTableLine('col', col))}>
+                    <button
+                      type="button"
+                      aria-label={`Elimina la colonna ${col + 1}`}
+                      className="p-2 text-sm text-danger"
+                      onClick={() => apply(removeTableLine('col', col))}
+                    >
                       🗑 colonna
                     </button>
                   </td>

@@ -95,6 +95,66 @@ Per questo ora l'app registra ogni chiamata all'intelligenza artificiale: che ti
 - **La stima dei costi** da mettere nella presentazione, dopo qualche prova con il nuovo conteggio.
 - **Per Davide e Valentina:** le schermate del README sono da rifare con la nuova interfaccia. È anche il momento di rivedere l'aspetto della pagina "Il mio stile" e la comodità dei pulsanti sul tablet, in particolare le maniglie per trascinare le righe.
 
+## 7. Aggiornamento: le mappe dell'amica di Valentina e una tela più comoda
+
+Elio ha preparato otto coppie piccole con gli schemi dell'amica di Valentina, ciascuna con un capitolo del riassunto sul Novecento e la sua mappa. Ne ha caricate sei e ha chiesto all'app di analizzare lo stile. La risposta era sbagliata: l'app sosteneva che lei usasse elenchi puntati con rientri profondi, mentre lei fa mappe mentali.
+
+Siamo andati a vedere dove nasceva l'errore. La parte che legge le immagini delle mappe aveva lavorato bene: tutte e sei erano state riconosciute come mappe mentali, con il centro e i rami. L'errore nasceva dopo, per tre motivi:
+- **non dicevamo all'intelligenza artificiale che quegli esempi erano mappe**, e scritti come elenco di elementi con il loro "genitore" sembravano una lista;
+- **le nostre misure contavano ogni ramo come una riga rientrata**;
+- **ogni mappa veniva confrontata con un pezzo di sole duecento parole**, invece che con tutto il capitolo.
+
+Abbiamo corretto tutti e tre i punti. Ora ogni esempio dice di che tipo è, i rami non vengono più contati come rientri, e una mappa fatta su un capitolo breve è confrontata con il capitolo intero. È un buon esempio di quello che queste prove ci servono a scoprire: il sistema deve funzionare anche per uno studente molto diverso da Maria, e la prima volta non era così.
+
+Provando a modificare una mappa generata sono emersi anche alcuni fastidi:
+- spostando i riquadri le linee si attorcigliavano;
+- staccando un ramo si spostavano anche elementi che non c'entravano;
+- alcune cose utili mancavano del tutto.
+
+Ora la tela funziona così:
+- **le linee non si attorcigliano più:** ogni linea parte dal lato del riquadro rivolto verso l'altro, sopra, sotto, a destra o a sinistra, e si aggiorna anche mentre si trascina;
+- **nulla si sposta da solo:** alla prima modifica le posizioni che si vedono vengono fissate, quindi staccare un ramo o aggiungere un elemento non muove gli altri;
+- **i riquadri si ingrandiscono:** si tirano dagli angoli, il testo ha quattro grandezze e si può mettere in grassetto, corsivo o sottolineato;
+- **colori:** sei colori pronti, per scegliere in fretta, più 🎨 per qualunque altro colore e ✕ per toglierlo;
+- **testo senza riquadro:** con "＋ Testo libero" si scrive direttamente sulla tela, senza rettangolo intorno; un riquadro già esistente diventa solo testo con la forma "Solo testo";
+- **elenchi puntati e numerati** dentro i riquadri e nella pagina: un pulsante trasforma ogni riga in una voce (e la ritrasforma in testo normale), Invio aggiunge la voce successiva e Invio su una voce vuota chiude l'elenco. Gli elenchi restano testo normale, quindi si vedono uguali anche in Word e in stampa;
+- **il testo dentro i riquadri** si può allineare a sinistra, al centro o a destra, ingrandire o rimpicciolire due pixel alla volta (la misura si vede accanto ai pulsanti) e colorare, indipendentemente dal colore del riquadro;
+- **sfondo a scelta:** il colore di sfondo del foglio o della tela si sceglie dalla barra in alto e resta anche quando si stampa o si scarica in Word o come immagine;
+- **selezione multipla anche sul tablet:** con il pulsante "Seleziona più elementi" ogni tocco aggiunge o toglie un elemento, e trascinando sul vuoto si disegna un rettangolo che li prende tutti. Su PC funziona anche Ctrl+clic. Colori, stili, dimensioni ed eliminazione valgono per tutti gli elementi selezionati;
+- **la barra dei comandi è sopra la tela**, così non copre più lo schema;
+- **frecce nei file scaricati:** nelle immagini e nei PDF le linee e le frecce sparivano, perché la libreria che crea l'immagine non leggeva i colori che React Flow dà alle linee tramite il foglio di stile. Ora ogni linea ha il suo colore scritto addosso, e nei file compaiono anche le etichette delle frecce e le punte. L'abbiamo verificato esportando davvero una mappa di prova con Chrome;
+- **stampa e PDF delle mappe:** prima si stampava solo la parte di tela inquadrata sullo schermo, spostata di lato. Ora "Stampa o salva come PDF" crea un'immagine di tutta la mappa con le proporzioni di un foglio A4 orizzontale, la centra, e chiede al browser un foglio orizzontale. Il foglio esce sempre in una sola pagina, senza dover scegliere "1 pagina" nelle impostazioni di stampa. Le pagine di testo si stampano come prima, in verticale;
+- **collegare due elementi col dito:** si tocca un elemento, compaiono i pallini sui suoi lati, si parte da un pallino e si trascina il dito fino all'altro elemento (non serve centrare il pallino di arrivo, basta lasciare vicino). C'è anche il pulsante "↗ Collega": si tocca il primo elemento e poi il secondo;
+- **frecce e rami personalizzabili:** toccando una freccia o un ramo compaiono i comandi per la linea (piena, tratteggiata, a puntini), lo spessore, il colore, la punta (nessuna, alla fine, ai due capi) e, per le frecce, l'etichetta. "Normale" riporta tutto com'era.
+
+## 8. Aggiornamento: mappe ordinate come quelle dello studente
+
+Confrontando la mappa generata con quella vera dell'amica di Valentina si vedeva una differenza netta. La sua è ordinata con precisione:
+- il titolo al centro;
+- i rami divisi in parti quasi uguali tra destra e sinistra;
+- le voci di ogni ramo incolonnate accanto al ramo;
+- un colore per ramo, con le voci dello stesso colore più chiaro.
+
+Quella dell'app aveva i rami sparsi a raggiera e colori a caso.
+
+Abbiamo lavorato su due livelli.
+
+Il primo è un **nuovo modo di disporre le mappe**, la "mappa bilanciata", che fa proprio quello che fa lei, e due pulsanti sulla tela:
+- **"✦ Sistema la mappa"** ridispone tutto in modo ordinato e centrato, misurando la grandezza vera di ogni riquadro, così niente si sovrappone. Si può usare in qualunque momento, anche dopo aver spostato le cose a mano;
+- **"🎨 Colori per ramo"** dà a ogni ramo un colore deciso e alle sue voci lo stesso colore più chiaro.
+
+Il secondo è che **l'app impara la disposizione dai suoi schemi**. Quando legge le immagini delle mappe caricate, oltre ai testi si fa descrivere anche come sono disposti gli elementi:
+- la forma della disposizione (due lati bilanciati, raggiera, albero, linea del tempo, libera);
+- se c'è un colore per ramo;
+- se il titolo ha un riquadro;
+- la forma dei riquadri.
+
+Non si tratta di coordinate esatte, che non si possono copiare da una mappa all'altra perché i contenuti cambiano: sono le regole con cui lo studente organizza lo spazio. L'app conta quante volte compare ciascuna regola e usa la più frequente. Quando genera uno schema di quel tipo lo dispone, lo colora e imposta il titolo come fa lui. Uno studente che dispone gli elementi in modo libero avrà invece la disposizione "libera".
+
+Alla prima prova "✦ Sistema la mappa" ha messo in colonna, sotto il titolo, tutti gli elementi che erano stati staccati dai loro rami: li trattava come tanti centri diversi. Ora la mappa ha sempre un solo centro, cioè l'elemento con più voci sotto di sé. Un pezzo staccato va vicino all'elemento a cui è collegato da una freccia; se non ha frecce, diventa un ramo del centro. I dati non cambiano: è solo il modo di disporli.
+
+Per ora l'app impara la disposizione solo dagli schemi caricati come immagini. Impararla anche dalle correzioni (lo studente sposta i riquadri e preme "Salva e insegna") è il passo successivo, insieme a misure più fini per chi dispone in modo libero: per provarle serve uno studente che lavori così.
+
 ---
 
 # Parte B — Dettaglio tecnico (Elio e Massimo)
@@ -167,3 +227,39 @@ Su "Schemi Ariosto", "Vuoto 2" e "Vuoto 1" l'inizio di ogni gruppo cade sulla gr
 3. Prova con gli schemi fatti di immagini (amica di Valentina) e verifica dei costi di `lettura_immagini`.
 4. Eventuale scelta "più breve / più lungo" al momento della generazione.
 5. Misura automatica della forma dello schema (parole per riga, quota rientrata, domande ogni 100 righe, passi tra i gruppi) da affiancare all'F1 in `experiments/`.
+
+## B.7 Mappe e tela (aggiornamento)
+
+- **Analisi delle mappe.**
+  - `prompt_builder._examples_block` scrive "(tipo: Mappa mentale)" per ogni esempio; `recognized_types()` passa all'analisi il riepilogo "Mappa mentale [mind_map] in 6 schemi su 6", e il system prompt chiede di metterlo in cima e di leggere `padre` come ramo.
+  - `stats.measure`: `indentedShare` e `maxIndent` contano solo il rientro esplicito (tipi testuali), non la profondità dei rami.
+  - `examples.WHOLE_TEXT_MAX_WORDS = 4000`: con un testo caricato fino a questa lunghezza, ogni schema trascritto da immagine è abbinato al testo intero.
+  - **Gli archivi caricati prima di questa modifica vanno ricaricati.**
+- **Contratto.** `Look` acquista `size: "xl"`, `fontSize` (px, vince su `size`), `textColor`, `align`, `italic`, `underline`, `width`, `height`; `StudySchema` acquista `background`. Modificati `study_schema.py` e `study-schema.ts`.
+- **Tela** (`CanvasEditor.tsx`, riscritto):
+  - quattro `Handle` per nodo, `ConnectionMode.Loose`; `toEdges(schema, nodes)` sceglie `sourceHandle`/`targetHandle` con `facingSides`, calcolato sulle posizioni correnti;
+  - tutte le modifiche passano da `edit()`, che applica prima `freezePositions(posizioni visibili)`;
+  - `NodeResizer` salva `look.width/height`;
+  - nuove ricette `setLookMany` (con `undefined` toglie la proprietà), `setBackground` e `removeElements`;
+  - selezione multipla: `multiSelectionKeyCode` (Ctrl/Cmd/Maiusc); in modalità "Seleziona più elementi" `selectionOnDrag` e `panOnDrag=false`, e il tocco commuta la selezione partendo da quella precedente.
+- **Frecce e rami.** `LinkLook` (`line`, `width`, `color`, `arrow`) in entrambi i contratti: su `SchemaLink.look` per le frecce, su `SchemaElement.branchLook` per il ramo che arriva all'elemento. Ricette `setLinkLook`/`setBranchLook` (`undefined` = valore normale); `edgeLook()` traduce in `strokeDasharray`, `strokeWidth`, `stroke`, `markerEnd`/`markerStart` (punta proporzionata allo spessore). I comandi stanno nella barra (`EdgeTools`). Collegamento col dito: pallini da 20 px visibili sull'elemento selezionato o in modalità "Collega", `connectionRadius={60}`.
+- **Frecce nell'esportazione.** `html-to-image` non riporta i colori che React Flow assegna a linee ed etichette con le variabili CSS (`--xy-edge-stroke`): le linee risultavano invisibili e lo sfondo delle etichette nero. Ora `edgeLook()` scrive sempre `stroke` (grigio `#6b7280` se non scelto), `fill: none` e il colore della punta, e le etichette hanno `labelStyle`/`labelBgStyle` espliciti. Durante l'esportazione la classe `.exporting` nasconde pallini e maniglie. Verificato con Chrome senza finestra su una pagina di prova temporanea, poi rimossa.
+- **Stampa delle mappe.** `CanvasExporter({ aspect })`: l'area dell'immagine si allarga o si alza fino a 297:200, la mappa viene centrata con `getViewportForBounds`, risoluzione fino a 3000 px. `EditorPage.printSchema` inserisce `@page { size: A4 landscape; margin: 8mm }`, mostra solo in stampa `<img>` con `object-contain` e nasconde la tela; tutto viene tolto su `afterprint`. Per evitare la seconda pagina bianca, durante la stampa viene aggiunto al `body` un foglio a parte (`#print-map`: titolo + immagine, alto 190 mm in flex con `object-fit: contain`) e la classe `printing-map` nasconde tutto il resto; il foglio viene tolto su `afterprint`. Verificato con `--print-to-pdf` di Chrome: 1 pagina A4 orizzontale anche con una pagina lunga sotto. Intestazioni e piè di pagina del browser (data, indirizzo) si tolgono dalle opzioni della finestra di stampa.
+- **Sfondo.** Si sceglie nella barra di `EditorPage` (`Swatches`, `BACKGROUNDS`); vale per la pagina, la tela, il PNG (`backgroundColor`), il Word (`Document.background`) e la stampa (`print-color-adjust: exact`).
+- **Test.** `pytest` 29 test (mappa nell'analisi e nelle misure; abbinamento al capitolo intero), `npm test` 26 test (aspetto multiplo, sfondo, posizioni fissate, aspetto di frecce e rami).
+
+## B.8 Disposizione imparata
+
+- **Contratto.**
+  - `StudySchema.arrangement` (`balanced | radial | tree | right | timeline | cycle | free`), in Pydantic e Zod;
+  - `StyleExample.layout` (`ExampleLayout`: `arrangement`, `colorRule` `per_branch | mixed | none`, `rootFramed`, `shape`);
+  - `StyleStats.layout` (`LayoutStats` = valore più frequente di ogni regola + `observed`).
+- **Lettura.** `TRANSCRIBE_RESPONSE` chiede per ogni immagine `disposizione` (`forma`, `colori`, `titolo_con_riquadro`, `riquadri`), con nomi italiani convertiti da `LAYOUT_FROM_PROMPT`, `COLORS_FROM_PROMPT` e `SHAPE_FROM_PROMPT`. È la stessa chiamata di prima, quindi nessun costo in più.
+- **Generazione.** `schema_builder.apply_layout_style` agisce solo sui tipi a tela e solo se lo studente usa davvero quel tipo nei suoi esempi. Imposta `arrangement`, `color_by_branch` (`BRANCH_COLORS`, uguali nel frontend) e il titolo (senza riquadro: `shape none`, `xl`, grassetto); se la forma imparata non è il rettangolo, la applica anche agli altri elementi.
+- **Frontend.**
+  - `layout.ts`: `balanced()` divide i rami principali a destra finché quel lato arriva a metà dell'altezza totale, poi a sinistra; ogni ramo occupa una colonna alta quanto il suo sottoalbero. Le misure dei riquadri sono stimate dal testo, oppure misurate (`tidyLayout(…, sizes)`).
+  - `mind_map` ora usa `balanced`; `canvasLayout(schema)` = `schema.arrangement ?? type.layout`.
+  - "✦ Sistema la mappa" (`setPositions` + `fitView`) sostituisce "⟲ Riordina"; c'è anche "🎨 Colori per ramo" (`colorByBranch`).
+- **Più radici.** `singleCenter()` (solo per `balanced` e `radial`, solo per disporre): il centro è la radice con il sottoalbero più grande; le altre radici vengono agganciate all'elemento della mappa principale collegato da una freccia (in entrambi i versi, anche a catena, senza creare cicli), altrimenti al centro. `computeLayout` e `tidyLayout` ricevono `schema.links`. Test dedicato in `schema.test.ts`.
+- **Da sapere.** Gli esempi caricati prima di questa modifica non hanno `layout`: per imparare la disposizione vanno ricaricati.
+- **Test.** `pytest` 30 (disposizione imparata → schema generato; nessun effetto su un tipo non usato); `npm test` 31 (rami divisi tra i due lati, voci incolonnate, colori per ramo).

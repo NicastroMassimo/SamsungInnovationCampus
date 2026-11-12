@@ -13,15 +13,26 @@ Lo stile di uno studente è fatto di tre cose, e tutte e tre entrano in OGNI gen
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
-from .study_schema import SchemaElement, SchemaLink, SchemaMode, StudySchema
+from .study_schema import Arrangement, SchemaElement, SchemaLink, SchemaMode, StudySchema
+
+ColorRule = Literal["per_branch", "mixed", "none"]
 
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+class ExampleLayout(BaseModel):
+    """Com'è disposto uno schema dello studente (letto dall'immagine): regole, non coordinate."""
+
+    arrangement: Optional[Arrangement] = None
+    colorRule: Optional[ColorRule] = None         # un colore per ramo, colori vari, nessun colore
+    rootFramed: Optional[bool] = None             # il titolo centrale ha un riquadro?
+    shape: Optional[Literal["rect", "pill", "none"]] = None   # forma più usata per gli altri elementi
 
 
 class StyleExample(BaseModel):
@@ -31,6 +42,7 @@ class StyleExample(BaseModel):
     elements: list[SchemaElement]
     links: list[SchemaLink] = Field(default_factory=list)
     schemaType: Optional[str] = None
+    layout: Optional[ExampleLayout] = None
     savedAt: str = Field(default_factory=_now)
 
 
@@ -47,6 +59,16 @@ class StyleStats(BaseModel):
     maxIndent: Optional[int] = None
     linksPerElement: Optional[float] = None
     symbols: dict[str, int] = Field(default_factory=dict)
+    layout: Optional["LayoutStats"] = None
+
+
+class LayoutStats(ExampleLayout):
+    """La disposizione più frequente nei suoi schemi, e su quanti schemi è stata osservata."""
+
+    observed: int = 0
+
+
+StyleStats.model_rebuild()
 
 
 class CorrectionEntry(BaseModel):
