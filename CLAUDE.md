@@ -68,6 +68,14 @@ Non stiamo costruendo un semplice generatore di mappe concettuali standard (come
 
 ## 4. Documenti di Riferimento nel Repository
 Leggere sempre questi file prima di proporre modifiche strutturali:
-1. `IdeeProjectSamsung.pdf` — Visione originale, analisi del caso studio reale "Maria", *Style DNA*, *Diff Learning* e *Paradosso Pedagogico*.
-2. `Specifiche.md` — Obiettivi funzionali, feature e blocchi di lavoro aggiornati.
-3. `Architettura_App_Mappe_Concettuali_Local_First.md` — Architettura tecnica dettagliata, modello JSON polimorfico, struttura cartelle e API.
+1. `Specifiche.md` — Obiettivi funzionali, feature e blocchi di lavoro aggiornati.
+2. `Architettura_App_Mappe_Concettuali_Local_First.md` — Architettura tecnica dettagliata, modello JSON polimorfico, struttura cartelle e API.
+
+---
+
+## 5. Knowledge Graph del Progetto (graphify)
+Nella cartella `graphify-out/` c'è un grafo della conoscenza dell'intero repository: codice, documenti e screenshot.
+- **Quando usarlo:** per domande che attraversano più file o documenti (es. "come si collega X a Y", "cosa dipende da `StudySchema`", "quale documento motiva questa scelta") e per domande strutturali (moduli, ponti tra comunità, dipendenze). Interrogalo **prima** di leggere i file uno a uno, con `graphify query "<domanda>"` (oppure `/graphify query`, `/graphify path`, `/graphify explain`), e cita il `source_location` dei fatti riportati.
+- **Quando NON usarlo:** per ricerche puntuali ("dov'è definita la funzione X") basta una ricerca nel codice, più veloce e precisa.
+- **Il grafo può essere vecchio:** è una fotografia del repository al momento in cui è stato generato (vedi la data in `graphify-out/cost.json`). Prima di fidarti di una risposta, controlla se i file coinvolti sono cambiati dopo quella data (es. `git log --since=<data> --stat`). Se sono cambiati, verifica direttamente sul codice e proponi all'utente di aggiornare il grafo con `/graphify . --update` (rielabora solo i file nuovi o modificati).
+- Se `graphify-out/` non esiste, rispondi come al solito e, se la domanda lo giustifica, proponi di generarlo con `/graphify .`.
