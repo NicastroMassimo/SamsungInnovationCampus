@@ -18,7 +18,7 @@ export function AppLayout({ route, children }: { route: Route; children: ReactNo
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:rounded focus:bg-surface focus:p-2">
         Vai al contenuto
       </a>
-      <header className="border-b border-line bg-surface">
+      <header className="border-b border-line bg-surface print:hidden">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
           <button type="button" onClick={() => navigate({ page: 'library' })} className="flex items-center gap-2 text-xl font-semibold">
             <img src="/icon.svg" alt="" className="h-8 w-8" />
@@ -42,7 +42,7 @@ export function AppLayout({ route, children }: { route: Route; children: ReactNo
           </nav>
         </div>
       </header>
-      <main id="main" className="mx-auto max-w-7xl px-4 py-6">
+      <main id="main" className="mx-auto max-w-7xl px-4 py-6 print:max-w-none print:p-0">
         {children}
       </main>
     </div>

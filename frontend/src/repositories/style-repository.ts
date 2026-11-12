@@ -1,42 +1,21 @@
-/** Repository dei profili di stile (Style DNA) e delle preferenze di accessibilità. */
+/** Repository dei profili di stile e delle preferenze di accessibilità. */
 import { db, type AppDatabase } from './db';
-import { createMariaStyleProfile, type StyleProfile } from '../domain/style-dna';
+import { createStyleProfile, type StyleProfile } from '../domain/style-dna';
 import { DEFAULT_SETTINGS, type AppSettings } from '../domain/settings';
 
 export interface StyleProfileRepository {
   list(): Promise<StyleProfile[]>;
   get(id: string): Promise<StyleProfile | undefined>;
   save(profile: StyleProfile): Promise<void>;
-  /** Crea il profilo "Stile Maria" al primo avvio, se non esiste. */
-  ensureDefaults(): Promise<void>;
+  delete(id: string): Promise<void>;
+  /** Restituisce il profilo attivo; al primo avvio crea un profilo vuoto "Il mio stile". */
+  getActive(): Promise<StyleProfile>;
+  setActive(id: string): Promise<void>;
 }
 
 export interface SettingsRepository {
   get(): Promise<AppSettings>;
   save(settings: AppSettings): Promise<void>;
-}
-
-export class DexieStyleProfileRepository implements StyleProfileRepository {
-  constructor(private readonly database: AppDatabase = db) {}
-
-  async list() {
-    return this.database.styleProfiles.toArray();
-  }
-
-  async get(id: string) {
-    return this.database.styleProfiles.get(id);
-  }
-
-  async save(profile: StyleProfile) {
-    await this.database.styleProfiles.put({ ...profile, updatedAt: new Date().toISOString() });
-  }
-
-  async ensureDefaults() {
-    const maria = createMariaStyleProfile();
-    if (!(await this.database.styleProfiles.get(maria.id))) {
-      await this.database.styleProfiles.put(maria);
-    }
-  }
 }
 
 export class DexieSettingsRepository implements SettingsRepository {
@@ -53,5 +32,43 @@ export class DexieSettingsRepository implements SettingsRepository {
   }
 }
 
-export const styleProfileRepository: StyleProfileRepository = new DexieStyleProfileRepository();
+export class DexieStyleProfileRepository implements StyleProfileRepository {
+  constructor(
+    private readonly database: AppDatabase = db,
+    private readonly settings: SettingsRepository = new DexieSettingsRepository(database),
+  ) {}
+
+  async list() {
+    return this.database.styleProfiles.toArray();
+  }
+
+  async get(id: string) {
+    return this.database.styleProfiles.get(id);
+  }
+
+  async save(profile: StyleProfile) {
+    await this.database.styleProfiles.put({ ...profile, updatedAt: new Date().toISOString() });
+  }
+
+  async delete(id: string) {
+    await this.database.styleProfiles.delete(id);
+  }
+
+  async getActive() {
+    const settings = await this.settings.get();
+    const active = settings.activeStyleProfileId ? await this.get(settings.activeStyleProfileId) : undefined;
+    if (active) return active;
+    const first = (await this.list())[0] ?? createStyleProfile('Il mio stile');
+    await this.database.styleProfiles.put(first);
+    await this.settings.save({ ...settings, activeStyleProfileId: first.id });
+    return first;
+  }
+
+  async setActive(id: string) {
+    const settings = await this.settings.get();
+    await this.settings.save({ ...settings, activeStyleProfileId: id });
+  }
+}
+
 export const settingsRepository: SettingsRepository = new DexieSettingsRepository();
+export const styleProfileRepository: StyleProfileRepository = new DexieStyleProfileRepository();

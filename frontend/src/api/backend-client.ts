@@ -1,64 +1,132 @@
 /**
- * CLIENT HTTP VERSO IL BACKEND FASTAPI (parte di Elio)
- * ----------------------------------------------------
- * PREDISPOSTO MA NON ANCORA ATTIVO: finché `VITE_API_BASE_URL` (file .env)
- * è vuoto, `isBackendConfigured()` restituisce false e l'app usa la bozza
- * offline o il dataset demo. Nessuna chiave API passa mai da qui.
+ * CLIENT HTTP VERSO IL BACKEND FASTAPI
+ * ------------------------------------
+ * Indirizzo del backend: `VITE_API_BASE_URL` (file .env). Se non è impostato,
+ * in sviluppo (`npm run dev`) si usa http://localhost:8000.
+ * Nessuna chiave API passa mai da qui: le chiavi stanno solo in backend/.env.
  *
- * Endpoint previsti (vedi Architettura, sezione 7):
- *   POST /api/generate-schema   -> StudySchema
- *   POST /api/learn-from-diff   -> StyleProfile aggiornato
+ * Gli errori del backend arrivano come { detail: "messaggio" } e vengono
+ * mostrati allo studente così come sono (niente ripieghi silenziosi).
  */
 import { parseStudySchema, type StudySchema } from '../domain/study-schema';
-import type { SchemaDiff, StyleProfile } from '../domain/style-dna';
+import type { CorrectionEntry, StyleExample, StyleProfile, StyleStats } from '../domain/style-dna';
 
-const BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ?? '';
+const CONFIGURED = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ?? '';
+const BASE_URL = CONFIGURED || (import.meta.env.DEV ? 'http://localhost:8000' : '');
 
 export function isBackendConfigured(): boolean {
   return BASE_URL.length > 0;
 }
 
-async function postJson<T>(path: string, body: unknown, timeoutMs = 60_000): Promise<T> {
-  if (!isBackendConfigured()) throw new Error('Backend non configurato (VITE_API_BASE_URL vuoto).');
+export class BackendError extends Error {}
+
+async function request<T>(path: string, init: RequestInit, timeoutMs: number): Promise<T> {
+  if (!isBackendConfigured()) throw new BackendError('Backend non configurato (VITE_API_BASE_URL vuoto).');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(`${BASE_URL}${path}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      signal: controller.signal,
-    });
-    if (!res.ok) throw new Error(`Errore dal server (${res.status})`);
-    return (await res.json()) as T;
+    const res = await fetch(`${BASE_URL}${path}`, { ...init, signal: controller.signal });
+    const body = await res.json().catch(() => null);
+    if (!res.ok) {
+      const detail = body && typeof body.detail === 'string' ? body.detail : `errore ${res.status}`;
+      throw new BackendError(detail);
+    }
+    return body as T;
+  } catch (err) {
+    if (err instanceof BackendError) throw err;
+    if ((err as Error).name === 'AbortError') throw new BackendError('Il backend non ha risposto in tempo.');
+    throw new BackendError('Backend non raggiungibile: è avviato? (uvicorn app.main:app --port 8000)');
   } finally {
     clearTimeout(timer);
   }
 }
 
-export interface GenerateSchemaRequest {
-  title: string;
-  paragraphs: string[];
-  /** Parole chiave evidenziate dallo studente sul PDF, una lista per paragrafo (stesso ordine). */
-  userKeywords?: string[][];
-  sourceDocumentId?: string;
-  styleProfile: StyleProfile;
-}
+const postJson = <T>(path: string, body: unknown, timeoutMs = 120_000) =>
+  request<T>(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, timeoutMs);
 
-/** Chiede al backend di generare lo schema; la risposta è sempre validata con Zod. */
-export async function generateSchema(req: GenerateSchemaRequest): Promise<StudySchema> {
-  const raw = await postJson<unknown>('/api/generate-schema', req);
+function validSchema(raw: unknown): StudySchema {
   const parsed = parseStudySchema(raw);
-  if (!parsed.ok) throw new Error(parsed.error);
+  if (!parsed.ok) throw new BackendError(parsed.error);
   return parsed.schema;
 }
 
-/** Invia il diff al backend per un aggiornamento "intelligente" dello Style DNA. */
-export async function learnFromDiff(body: {
-  initialAiSchema: StudySchema;
-  currentSchema: StudySchema;
-  diff: SchemaDiff;
+// ---------------------------------------------------------------------------
+
+export interface GenerateSchemaRequest {
+  title: string;
+  paragraphs: string[];
+  /** Parole evidenziate dallo studente sul PDF, una lista per paragrafo. */
+  userKeywords?: string[][];
+  sourceDocumentId?: string;
   styleProfile: StyleProfile;
-}): Promise<StyleProfile> {
-  return postJson<StyleProfile>('/api/learn-from-diff', body);
+  schemaType?: string;
+  /** 'draft' = bozza completa; 'assist' = l'AI evidenzia le parole, lo studente costruisce. */
+  mode: 'draft' | 'assist';
 }
+
+/** Genera lo schema; la risposta è sempre validata con Zod. Un capitolo lungo può richiedere minuti. */
+export async function generateSchema(req: GenerateSchemaRequest): Promise<StudySchema> {
+  return validSchema(await postJson<unknown>('/api/generate-schema', req, 600_000));
+}
+
+export interface UploadSummary {
+  paroleTesto: number;
+  esempi: number;
+  esempiTotaliDelloStile: number;
+  letturaSchema?: string;
+  righeSchema?: number;
+  paroleSchema?: number;
+  paroleSchemaRitrovate?: number;
+  domandeTraParentesi?: number;
+  immaginiLette?: number;
+  misure: StyleStats;
+}
+
+/** Carica un testo originale e il suo schema (PDF con testo, PDF di immagini o foto). */
+export async function learnFromFiles(styleProfileId: string, originalPdf: File, schemaFiles: File[]): Promise<UploadSummary> {
+  const form = new FormData();
+  form.append('styleProfileId', styleProfileId);
+  form.append('originalPdf', originalPdf);
+  for (const f of schemaFiles) form.append('schemaFiles', f);
+  return request<UploadSummary>('/api/learn-from-files', { method: 'POST', body: form }, 600_000);
+}
+
+export async function styleSummary(styleProfileId: string): Promise<{ localExamples: number; stats: StyleStats }> {
+  return request(`/api/styles/${encodeURIComponent(styleProfileId)}`, { method: 'GET' }, 20_000);
+}
+
+export async function clearStyleExamples(styleProfileId: string): Promise<void> {
+  await request(`/api/styles/${encodeURIComponent(styleProfileId)}/examples`, { method: 'DELETE' }, 20_000);
+}
+
+export interface AnalyzeStyleResponse {
+  stats: StyleStats;
+  description: string;
+  styleNotes: string[];
+  ranking: { schemaType: string; reason: string }[];
+}
+
+export const analyzeStyle = (styleProfile: StyleProfile) => postJson<AnalyzeStyleResponse>('/api/style/analyze', { styleProfile }, 180_000);
+
+export interface PreviewResult {
+  schema: StudySchema;
+  /** Lo schema vero dello studente sullo stesso brano, se l'anteprima usa un suo esempio. */
+  studentExample?: StyleExample;
+}
+
+export async function previewStyle(body: {
+  styleProfile: StyleProfile;
+  schemaType: string;
+  styleNotes?: string[];
+  sampleText?: string;
+}): Promise<PreviewResult> {
+  const raw = await postJson<{ schema: unknown; studentExample?: StyleExample }>('/api/style/preview', body, 180_000);
+  return { schema: validSchema(raw.schema), studentExample: raw.studentExample };
+}
+
+export const styleFromDescription = (description: string, styleProfile: StyleProfile) =>
+  postJson<{ schemaType: string; styleNotes: string[]; alternatives: string[] }>('/api/style/from-description', { description, styleProfile });
+
+/** Lo schema corretto diventa un esempio del profilo: chiude il ciclo di apprendimento. */
+export const learnFromCorrection = (styleProfile: StyleProfile, schema: StudySchema, correction: CorrectionEntry) =>
+  postJson<StyleProfile>('/api/learn-from-correction', { styleProfile, schema, correction });

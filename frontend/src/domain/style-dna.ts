@@ -1,105 +1,86 @@
 /**
- * PROFILO DI STILE (Style DNA) e risultato del DIFF
- * -------------------------------------------------
- * Il profilo descrive "come piace lo schema" allo studente. Per ora viene
- * aggiornato localmente dal DiffCalculator; quando il backend sarà pronto
- * verrà anche inviato a `POST /api/learn-from-diff` e `/api/generate-schema`.
+ * PROFILO DI STILE
+ * ----------------
+ * Specchio di `backend/app/schemas/style_dna.py`. Ogni modifica va fatta in entrambi.
+ *
+ * Lo stile di uno studente è fatto di tre cose, e tutte e tre entrano in OGNI generazione:
+ *  1. `schemaType`: il tipo di schema scelto (catalogo);
+ *  2. `description` / `styleNotes` / `stats`: com'è il suo stile, a parole e in numeri
+ *     misurati sui suoi schemi (nessun valore inventato o fissato a mano);
+ *  3. gli esempi: i suoi schemi già fatti (archivio locale del backend) e le
+ *     correzioni salvate nell'editor (`examples`).
  */
-import type { MariaRow } from './study-schema';
+import type { SchemaElement, SchemaLink } from './study-schema';
+import { DEFAULT_SCHEMA_TYPE } from './catalog';
 
-/** Preferenza di densità testuale dedotta dalle modifiche. */
-export type GranularityPreference = 'telegraphic' | 'conceptual_phrases' | 'full_discourse';
-
-export const GRANULARITY_PREFERENCE_LABELS: Record<GranularityPreference, string> = {
-  telegraphic: 'Telegrafico (parole chiave)',
-  conceptual_phrases: 'Sintagmi concettuali',
-  full_discourse: 'Frasi complete',
-};
-
-/** Coppia (testo originale -> schema corretto dallo studente) usata come esempio Few-Shot. */
-export interface FewShotExample {
-  sourceParagraph: string;
-  userRow: MariaRow;
-  savedAt: string;
+export interface StyleExample {
+  text: string;
+  elements: SchemaElement[];
+  links?: SchemaLink[];
+  schemaType?: string;
+  savedAt?: string;
 }
 
-/** Riassunto compatto di un salvataggio con diff (cronologia). */
-export interface DiffHistoryEntry {
+export interface StyleStats {
+  examples: number;
+  elementsPer100Words?: number;
+  wordsPerElement?: number;
+  copiedShare?: number;
+  questionShare?: number;
+  indentedShare?: number;
+  multiGroupShare?: number;
+  maxIndent?: number;
+  linksPerElement?: number;
+  symbols?: Record<string, number>;
+}
+
+/** Riepilogo di un salvataggio con correzioni: serve anche a misurare le prove con lo studente. */
+export interface CorrectionEntry {
   schemaId: string;
   savedAt: string;
-  totalChanges: number;
-  granularityPreference: GranularityPreference;
+  added: number;
+  removed: number;
+  changed: number;
+  moved: number;
 }
 
 export interface StyleProfile {
   id: string;
   name: string;
+  schemaType: string;
   description: string;
-  /** Regole testuali leggibili (verranno iniettate nel prompt dall'LLM). */
-  rules: string[];
-  preferredGranularity: GranularityPreference;
-  /** Quante volte lo studente ha usato ciascun simbolo (=, ≠, +, //, →). */
-  symbolUsage: Record<string, number>;
-  /** Percentuale di parole tenute nel caviardage (0..1): più bassa = più sintesi. */
-  keptTokenRatio: number;
-  /** Percentuale di righe con domanda-trigger (0..1). */
-  triggerQuestionRatio: number;
-  fewShotExamples: FewShotExample[];
-  diffHistory: DiffHistoryEntry[];
+  styleNotes: string[];
+  stats?: StyleStats;
+  examples: StyleExample[];
+  corrections: CorrectionEntry[];
   updatedAt: string;
 }
 
-/** Profilo iniziale "Stile Maria" (caso studio principale). */
-export function createMariaStyleProfile(): StyleProfile {
+/** Un profilo nuovo e vuoto: lo stile si costruisce caricando schemi o descrivendolo. */
+export function createStyleProfile(name: string, id = `style_${Date.now().toString(36)}`): StyleProfile {
   return {
-    id: 'style_maria_v1',
-    name: 'Stile Maria',
-    description: 'Griglia a 3 colonne + caviardage + domande-trigger tra parentesi.',
-    rules: [
-      'Elimina articoli, preposizioni e verbi ausiliari (svuotamento sintattico).',
-      'Usa simboli al posto delle parole: =, ≠, +, //, →.',
-      'Ancora a sinistra, concetto al centro, conseguenza a destra.',
-      'Sostituisci i complementi chiave con domande-trigger, es. (contro cosa?).',
-    ],
-    preferredGranularity: 'telegraphic',
-    symbolUsage: { '→': 0, '=': 0, '≠': 0, '+': 0, '//': 0 },
-    keptTokenRatio: 0.4,
-    triggerQuestionRatio: 0.8,
-    fewShotExamples: [],
-    diffHistory: [],
+    id,
+    name,
+    schemaType: DEFAULT_SCHEMA_TYPE,
+    description: '',
+    styleNotes: [],
+    examples: [],
+    corrections: [],
     updatedAt: new Date().toISOString(),
   };
 }
 
-// ---------------------------------------------------------------------------
-// Risultato del confronto tra schema proposto dall'AI e schema modificato
-// ---------------------------------------------------------------------------
-
-export interface TextEdit {
-  blockId: string;
-  /** Dove è avvenuta la modifica, es. "Griglia › concetto centrale (keyword)". */
-  where: string;
-  before: string;
-  after: string;
-}
-
-export interface SchemaDiff {
-  /** Parole riattivate nel caviardage (erano barrate, ora tenute). */
-  tokensReactivated: string[];
-  /** Parole barrate dallo studente (erano tenute). */
-  tokensRemoved: string[];
-  textEdits: TextEdit[];
-  triggerQuestionsAdded: number;
-  triggerQuestionsRemoved: number;
-  operatorChanges: { blockId: string; before: string; after: string }[];
-  /** Quanti testi sono mostrati per ciascun livello nello schema finale. */
-  granularityCounts: Record<'keyword' | 'phrase' | 'full', number>;
-  granularityPreference: GranularityPreference;
-  rowsAdded: number;
-  rowsRemoved: number;
-  graphNodesAdded: number;
-  graphNodesRemoved: number;
-  graphEdgesAdded: number;
-  graphEdgesRemoved: number;
-  totalChanges: number;
+/** Le misure in frasi semplici, per lo studente. */
+export function describeStats(stats: StyleStats | undefined): string[] {
+  if (!stats || !stats.examples) return [];
+  const out: string[] = [];
+  const pct = (v: number) => `${Math.round(v * 100)}%`;
+  if (stats.elementsPer100Words != null) out.push(`Scrivi circa ${stats.elementsPer100Words.toLocaleString('it-IT')} righe ogni 100 parole di testo.`);
+  if (stats.wordsPerElement != null) out.push(`In media ${stats.wordsPerElement.toLocaleString('it-IT')} parole per riga.`);
+  if (stats.copiedShare != null) out.push(`${pct(stats.copiedShare)} delle tue parole è copiato identico dal testo.`);
+  if (stats.indentedShare != null) out.push(`${pct(stats.indentedShare)} delle righe è rientrato.`);
+  if (stats.multiGroupShare) out.push(`${pct(stats.multiGroupShare)} delle righe ha più gruppi di parole distanziati.`);
+  if (stats.questionShare) out.push(`${pct(stats.questionShare)} delle righe è una domanda tra parentesi.`);
+  if (stats.symbols && Object.keys(stats.symbols).length) out.push(`Simboli che usi: ${Object.keys(stats.symbols).join(' ')}`);
+  return out;
 }

@@ -9,12 +9,13 @@ import { navigate } from '../../hooks/useHashRoute';
 import { documentRepository } from '../../repositories/document-repository';
 import { schemaRepository } from '../../repositories/schema-repository';
 import { installDemoSchema } from '../../services/demo-loader';
-import { newId } from '../../services/schema-service';
+import { newId } from '../../services/schema-ops';
+import { getSchemaType } from '../../domain/catalog';
 import type { SchemaRecord } from '../../repositories/db';
 import { Button, Card, Toast } from '../common/ui';
 
 const ORIGIN_LABEL: Record<SchemaRecord['origin'], string> = {
-  demo: 'Demo Maria',
+  demo: 'Esempio generico',
   offline_draft: 'Bozza offline',
   ai: 'Generato con AI',
   import: 'Importato (JSON)',
@@ -72,7 +73,7 @@ export function LibraryPage() {
           <Button variant="primary" onClick={() => navigate({ page: 'import' })}>
             📄 Nuovo schema da PDF o testo
           </Button>
-          <Button onClick={openDemo}>⭐ Apri lo schema demo (Maria)</Button>
+          <Button onClick={openDemo}>⭐ Apri lo schema di esempio</Button>
           <Button onClick={() => fileInput.current?.click()}>⬆ Importa JSON</Button>
           <input
             ref={fileInput}
@@ -97,7 +98,7 @@ export function LibraryPage() {
         ) : schemas.length === 0 ? (
           <Card className="text-center">
             <p className="mb-2 text-xl">Non hai ancora nessuno schema.</p>
-            <p className="text-ink-soft">Inizia dallo schema demo di Maria oppure carica un PDF del tuo libro.</p>
+            <p className="text-ink-soft">Carica un PDF del tuo libro, oppure apri lo schema di esempio per provare l’app.</p>
           </Card>
         ) : (
           <ul className="grid gap-4 sm:grid-cols-2">
@@ -108,7 +109,7 @@ export function LibraryPage() {
                     <h3 className="text-xl font-semibold hover:underline">{s.title}</h3>
                   </button>
                   <p className="text-sm text-ink-soft">
-                    {ORIGIN_LABEL[s.origin]} · {s.current.blocks.length} paragrafi · modificato il {formatDate(s.updatedAt)}
+                    {getSchemaType(s.current.schemaType).name} · {ORIGIN_LABEL[s.origin]} · {s.current.elements.length} elementi · modificato il {formatDate(s.updatedAt)}
                   </p>
                   <div className="mt-auto flex flex-wrap gap-2">
                     <Button variant="primary" className="min-h-9 px-3 py-1" onClick={() => navigate({ page: 'editor', schemaId: s.id })}>

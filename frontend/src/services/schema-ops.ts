@@ -1,0 +1,393 @@
+/**
+ * OPERAZIONI DI MODIFICA DELLO SCHEMA (senza riscrivere prompt)
+ * --------------------------------------------------------------
+ * Ogni funzione restituisce una "ricetta" (recipe) che modifica una bozza dello
+ * schema. L'editor la applica con Immer: nasce un nuovo oggetto immutabile,
+ * React aggiorna la vista e l'annulla (undo) funziona gratis.
+ *
+ *   editor.apply(updateText('e3', 'nuovo testo'))
+ *
+ * Le stesse operazioni valgono per tutti i tipi di schema: cambiano solo gli
+ * editor che le usano (testo, tela, tabella).
+ */
+import type { Cell, Look, Position, SchemaElement, StudySchema } from '../domain/study-schema';
+import { getSchemaType } from '../domain/catalog';
+
+export type Recipe = (draft: StudySchema) => void;
+
+let idCounter = 0;
+/** Id univoco leggibile (es. "el_lq3x9_4"). */
+export function newId(prefix: string): string {
+  idCounter += 1;
+  return `${prefix}_${Date.now().toString(36)}_${idCounter}`;
+}
+
+// ---------------------------------------------------------------------------
+// Funzioni di lettura
+// ---------------------------------------------------------------------------
+
+export function findIndex(schema: StudySchema, id: string): number {
+  const i = schema.elements.findIndex((e) => e.id === id);
+  if (i < 0) throw new Error(`Elemento non trovato: ${id}`);
+  return i;
+}
+
+/** Profondità di ogni elemento nella gerarchia (0 = radice). */
+export function depths(elements: SchemaElement[]): Map<string, number> {
+  const parent = new Map(elements.map((e) => [e.id, e.parentId ?? null]));
+  const out = new Map<string, number>();
+  for (const e of elements) {
+    let d = 0;
+    let p = parent.get(e.id) ?? null;
+    const seen = new Set([e.id]);
+    while (p && !seen.has(p) && parent.has(p)) {
+      seen.add(p);
+      d += 1;
+      p = parent.get(p) ?? null;
+    }
+    out.set(e.id, d);
+  }
+  return out;
+}
+
+export function childrenOf(elements: SchemaElement[], id: string | null): SchemaElement[] {
+  return elements.filter((e) => (e.parentId ?? null) === id);
+}
+
+/** Tutti i discendenti di un elemento (per non creare cicli). */
+export function descendants(elements: SchemaElement[], id: string): Set<string> {
+  const out = new Set<string>();
+  const stack = [id];
+  while (stack.length) {
+    const current = stack.pop()!;
+    for (const child of childrenOf(elements, current)) {
+      if (!out.has(child.id)) {
+        out.add(child.id);
+        stack.push(child.id);
+      }
+    }
+  }
+  return out;
+}
+
+/** Ordine "albero" (ogni elemento seguito dai suoi figli): serve passando da una mappa a una pagina. */
+export function treeOrder(elements: SchemaElement[]): SchemaElement[] {
+  const ids = new Set(elements.map((e) => e.id));
+  const out: SchemaElement[] = [];
+  const visit = (e: SchemaElement) => {
+    out.push(e);
+    for (const child of elements.filter((c) => c.parentId === e.id)) visit(child);
+  };
+  for (const root of elements.filter((e) => !e.parentId || !ids.has(e.parentId))) visit(root);
+  return out;
+}
+
+/** Nei tipi testuali il genitore è la riga precedente più vicina con rientro minore. */
+export function parentsFromIndent(elements: SchemaElement[]): void {
+  const stack: { indent: number; id: string }[] = [];
+  for (const e of elements) {
+    const indent = e.indent ?? 0;
+    while (stack.length && stack[stack.length - 1].indent >= indent) stack.pop();
+    e.parentId = stack.length ? stack[stack.length - 1].id : null;
+    stack.push({ indent, id: e.id });
+  }
+}
+
+const isTextType = (schema: StudySchema) => getSchemaType(schema.schemaType).editor === 'text';
+
+// ---------------------------------------------------------------------------
+// Schema
+// ---------------------------------------------------------------------------
+
+export const setTitle =
+  (title: string): Recipe =>
+  (d) => {
+    d.title = title;
+  };
+
+/**
+ * Cambia tipo di schema senza perdere nulla. Prepara solo ciò che il nuovo tipo usa:
+ * rientri per i tipi testuali, celle per le tabelle.
+ */
+export const setSchemaType =
+  (typeId: string): Recipe =>
+  (d) => {
+    const from = getSchemaType(d.schemaType).editor;
+    const to = getSchemaType(typeId).editor;
+    d.schemaType = typeId;
+    if (to === 'text' && from !== 'text') {
+      d.elements = treeOrder(d.elements);
+      const depth = depths(d.elements);
+      for (const e of d.elements) e.indent = depth.get(e.id) ?? 0;
+    }
+    // Elenchi puntati e numerati disegnano da soli il segno: un pallino scritto nel testo sarebbe doppio
+    const marker = getSchemaType(typeId).marker;
+    if (marker === 'bullet' || marker === 'number') for (const e of d.elements) e.text = e.text.replace(/^\s*[•●▪◦‣∙]\s*/, '');
+    if (to === 'table' && d.elements.every((e) => !e.cell)) {
+      // Senza celle: le radici diventano le intestazioni, i figli scendono sotto la loro colonna
+      const roots = d.elements.filter((e) => !e.parentId);
+      roots.forEach((root, col) => {
+        root.cell = { row: 0, col };
+        [...descendants(d.elements, root.id)].forEach((id, i) => {
+          const el = d.elements.find((e) => e.id === id)!;
+          el.cell = { row: i + 1, col };
+        });
+      });
+    }
+  };
+
+// ---------------------------------------------------------------------------
+// Elementi
+// ---------------------------------------------------------------------------
+
+export const updateElement =
+  (id: string, patch: Partial<Pick<SchemaElement, 'text' | 'kind' | 'date' | 'imageData'>>): Recipe =>
+  (d) => {
+    const el = d.elements[findIndex(d, id)];
+    Object.assign(el, patch);
+    // Se lo studente riscrive un testo proposto dall'AI, ora è suo
+    if (patch.text !== undefined && el.origin && el.origin !== 'student') el.origin = 'student';
+  };
+
+export const updateText = (id: string, text: string) => updateElement(id, { text });
+
+export const setLook =
+  (id: string, look: Partial<Look>): Recipe =>
+  (d) => {
+    const el = d.elements[findIndex(d, id)];
+    el.look = { ...el.look, ...look };
+  };
+
+export interface NewElement {
+  id?: string;
+  text?: string;
+  kind?: SchemaElement['kind'];
+  imageData?: string;
+  sourceIndex?: number;
+  origin?: SchemaElement['origin'];
+}
+
+function makeElement(input: NewElement): SchemaElement {
+  return {
+    id: input.id ?? newId('el'),
+    parentId: null,
+    text: input.text ?? '',
+    kind: input.kind ?? 'text',
+    origin: input.origin ?? 'student',
+    ...(input.imageData ? { imageData: input.imageData } : {}),
+    ...(input.sourceIndex !== undefined ? { sourceIndex: input.sourceIndex } : {}),
+  };
+}
+
+/**
+ * Tipi testuali: nuova riga subito dopo `afterId` (o in fondo), con il rientro indicato
+ * (di default lo stesso della riga sopra).
+ */
+export const insertLine =
+  (afterId: string | null, input: NewElement = {}, indent?: number): Recipe =>
+  (d) => {
+    const el = makeElement(input);
+    const at = afterId ? findIndex(d, afterId) + 1 : d.elements.length;
+    const above = d.elements[at - 1];
+    el.indent = indent ?? above?.indent ?? 0;
+    if (el.sourceIndex === undefined && above?.sourceIndex !== undefined) el.sourceIndex = above.sourceIndex;
+    d.elements.splice(at, 0, el);
+    parentsFromIndent(d.elements);
+  };
+
+/** Tela: nuovo elemento figlio di `parentId` (null = nuova radice), messo dopo i suoi discendenti. */
+export const addChild =
+  (parentId: string | null, input: NewElement = {}, position?: Position): Recipe =>
+  (d) => {
+    const el = makeElement(input);
+    el.parentId = parentId;
+    if (position) el.position = position;
+    let at = d.elements.length;
+    if (parentId) {
+      const parent = d.elements[findIndex(d, parentId)];
+      const after = [parentId, ...descendants(d.elements, parentId)];
+      at = Math.max(...after.map((id) => findIndex(d, id))) + 1;
+      el.indent = (parent.indent ?? 0) + 1;
+      if (el.sourceIndex === undefined && parent.sourceIndex !== undefined) el.sourceIndex = parent.sourceIndex;
+    }
+    d.elements.splice(at, 0, el);
+  };
+
+/** Toglie un elemento: i figli salgono di un livello, le frecce collegate spariscono. */
+export const removeElement =
+  (id: string): Recipe =>
+  (d) => {
+    const i = findIndex(d, id);
+    const removed = d.elements[i];
+    d.elements.splice(i, 1);
+    for (const e of d.elements) if (e.parentId === id) e.parentId = removed.parentId ?? null;
+    d.links = d.links.filter((l) => l.source !== id && l.target !== id);
+    if (isTextType(d)) parentsFromIndent(d.elements);
+  };
+
+/** Tipi testuali: sposta la riga a destra (+1) o a sinistra (-1). */
+export const shiftIndent =
+  (id: string, delta: 1 | -1): Recipe =>
+  (d) => {
+    const el = d.elements[findIndex(d, id)];
+    el.indent = Math.max(0, (el.indent ?? 0) + delta);
+    parentsFromIndent(d.elements);
+  };
+
+/** Sposta un elemento su o giù di una posizione nell'ordine di lettura. */
+export const moveElement =
+  (id: string, delta: 1 | -1): Recipe =>
+  (d) => {
+    const i = findIndex(d, id);
+    const j = i + delta;
+    if (j < 0 || j >= d.elements.length) return;
+    [d.elements[i], d.elements[j]] = [d.elements[j], d.elements[i]];
+    if (isTextType(d)) parentsFromIndent(d.elements);
+  };
+
+/**
+ * Sposta un gruppo di righe (anche non vicine) in un altro punto, mantenendone l'ordine.
+ * `before` è l'indice, nell'elenco attuale, della riga davanti alla quale vanno messe
+ * (elements.length = in fondo).
+ */
+export const moveLines =
+  (ids: string[], before: number): Recipe =>
+  (d) => {
+    const moving = new Set(ids);
+    const moved = d.elements.filter((e) => moving.has(e.id));
+    if (!moved.length) return;
+    const rest = d.elements.filter((e) => !moving.has(e.id));
+    const at = d.elements.slice(0, before).filter((e) => !moving.has(e.id)).length;
+    d.elements = [...rest.slice(0, at), ...moved, ...rest.slice(at)];
+    if (isTextType(d)) parentsFromIndent(d.elements);
+  };
+
+/** Tipi testuali: divide una riga in due nel punto del cursore (tasto Invio). */
+export const splitLine =
+  (id: string, caret: number, newId_: string): Recipe =>
+  (d) => {
+    const i = findIndex(d, id);
+    const el = d.elements[i];
+    const before = el.text.slice(0, caret);
+    const after = el.text.slice(caret);
+    if (after && el.origin && el.origin !== 'student') el.origin = 'student';
+    el.text = before;
+    d.elements.splice(i + 1, 0, {
+      id: newId_,
+      parentId: null,
+      text: after,
+      kind: 'text',
+      origin: 'student',
+      indent: el.indent ?? 0,
+      ...(el.sourceIndex !== undefined ? { sourceIndex: el.sourceIndex } : {}),
+    });
+    parentsFromIndent(d.elements);
+  };
+
+/** Tipi testuali: unisce la riga alla precedente (Backspace all'inizio della riga). */
+export const mergeWithPrevious =
+  (id: string): Recipe =>
+  (d) => {
+    const i = findIndex(d, id);
+    if (i === 0) return;
+    const prev = d.elements[i - 1];
+    prev.text += d.elements[i].text;
+    d.elements.splice(i, 1);
+    d.links = d.links.filter((l) => l.source !== id && l.target !== id);
+    parentsFromIndent(d.elements);
+  };
+
+/** Tela: cambia il genitore (trascinando un ramo), senza creare cicli. */
+export const setParent =
+  (id: string, parentId: string | null): Recipe =>
+  (d) => {
+    if (parentId && (parentId === id || descendants(d.elements, id).has(parentId))) return;
+    d.elements[findIndex(d, id)].parentId = parentId;
+  };
+
+export const setPosition =
+  (id: string, position: Position): Recipe =>
+  (d) => {
+    d.elements[findIndex(d, id)].position = { x: Math.round(position.x), y: Math.round(position.y) };
+  };
+
+/** "Riordina": dimentica le posizioni scelte a mano e torna alla disposizione automatica. */
+export const clearPositions = (): Recipe => (d) => {
+  for (const e of d.elements) delete e.position;
+};
+
+// ---------------------------------------------------------------------------
+// Frecce
+// ---------------------------------------------------------------------------
+
+export const addLink =
+  (source: string, target: string, label?: string): Recipe =>
+  (d) => {
+    if (source === target || d.links.some((l) => l.source === source && l.target === target)) return;
+    d.links.push({ id: newId('link'), source, target, ...(label ? { label } : {}) });
+  };
+
+export const removeLink =
+  (id: string): Recipe =>
+  (d) => {
+    d.links = d.links.filter((l) => l.id !== id);
+  };
+
+export const setLinkLabel =
+  (id: string, label: string): Recipe =>
+  (d) => {
+    const link = d.links.find((l) => l.id === id);
+    if (!link) return;
+    if (label.trim()) link.label = label.trim();
+    else delete link.label;
+  };
+
+// ---------------------------------------------------------------------------
+// Tabelle
+// ---------------------------------------------------------------------------
+
+export function tableSize(schema: StudySchema): { rows: number; cols: number } {
+  const cells = schema.elements.filter((e) => e.cell).map((e) => e.cell!);
+  return {
+    rows: Math.max(1, ...cells.map((c) => c.row + 1)),
+    cols: Math.max(1, ...cells.map((c) => c.col + 1)),
+  };
+}
+
+export function cellElement(schema: StudySchema, cell: Cell): SchemaElement | undefined {
+  return schema.elements.find((e) => e.cell?.row === cell.row && e.cell?.col === cell.col);
+}
+
+/** Scrive in una cella; se la cella è vuota crea l'elemento, se il testo è vuoto lo toglie. */
+export const setCellText =
+  (cell: Cell, text: string): Recipe =>
+  (d) => {
+    const existing = d.elements.find((e) => e.cell?.row === cell.row && e.cell?.col === cell.col);
+    if (existing) {
+      if (text.trim()) {
+        existing.text = text;
+        if (existing.origin && existing.origin !== 'student') existing.origin = 'student';
+      } else d.elements = d.elements.filter((e) => e !== existing);
+      return;
+    }
+    if (text.trim()) d.elements.push({ ...makeElement({ text }), cell: { ...cell } });
+  };
+
+/** Inserisce una riga o una colonna vuota spostando le celle successive. */
+export const insertTableLine =
+  (axis: 'row' | 'col', at: number): Recipe =>
+  (d) => {
+    for (const e of d.elements) if (e.cell && e.cell[axis] >= at) e.cell[axis] += 1;
+    // Una cella vuota segnaposto fa esistere la nuova riga/colonna anche se è vuota
+    const size = tableSize(d);
+    const placeholder: Cell = axis === 'row' ? { row: at, col: 0 } : { row: 0, col: at };
+    if (at >= (axis === 'row' ? size.rows : size.cols) || !cellElement(d, placeholder))
+      d.elements.push({ ...makeElement({ text: ' ' }), cell: placeholder });
+  };
+
+export const removeTableLine =
+  (axis: 'row' | 'col', at: number): Recipe =>
+  (d) => {
+    d.elements = d.elements.filter((e) => !e.cell || e.cell[axis] !== at);
+    for (const e of d.elements) if (e.cell && e.cell[axis] > at) e.cell[axis] -= 1;
+  };

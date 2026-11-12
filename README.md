@@ -23,18 +23,18 @@ npm install
 npm run dev          # apri http://localhost:5173
 ```
 
-Il frontend **funziona anche senza backend**: dalla Libreria si apre lo *schema demo di Maria* e, per i nuovi testi, l'app crea una *bozza offline*.
+Per generare gli schemi con l'AI serve anche il backend (sezione 1.3). In sviluppo il frontend lo cerca da solo su `http://localhost:8000`. Senza backend l'app funziona lo stesso: si apre lo *schema di esempio* e i nuovi schemi si costruiscono a mano, con il testo originale accanto.
 
 | Comando (da `frontend/`) | Cosa fa |
 | :--- | :--- |
 | `npm run dev` | Server di sviluppo con aggiornamento automatico |
-| `npm test` | Test automatici (contratto dati, modifiche, diff, salvataggio locale) |
+| `npm test` | Test automatici (contratto dati, modifiche, disposizione sulla tela, editor di testo, salvataggio locale) |
 | `npm run build` | Controllo dei tipi TypeScript + build di produzione + service worker PWA |
 | `npm run preview` | Prova la build di produzione (anche offline e "Installa app") |
 | `npm run format` | Formatta il codice con Prettier |
 
-**Stack frontend:** React 18 + TypeScript + Vite · Tailwind CSS · Dexie.js (IndexedDB) · Zod · `@xyflow/react` · PDF.js · vite-plugin-pwa.
-**Stack backend (previsto):** Python 3.11+ · FastAPI · Pydantic v2 · spaCy · KeyBERT + sentence-transformers · LLM (Gemini/OpenAI).
+**Stack frontend:** React 18 + TypeScript + Vite · Tailwind CSS · Dexie.js (IndexedDB) · Zod · `@xyflow/react` · PDF.js · `docx` · `html-to-image` · vite-plugin-pwa.
+**Stack backend:** Python 3.11+ · FastAPI · Pydantic v2 · PyMuPDF · LLM (Google Gemini) con esempi reali dello studente.
 Le motivazioni delle scelte sono in [`Architettura_App_Mappe_Concettuali_Local_First.md`](Architettura_App_Mappe_Concettuali_Local_First.md); i dettagli del codice frontend in [`frontend/README.md`](frontend/README.md).
 
 ## 1.2 Schema della repository
@@ -43,126 +43,89 @@ Le motivazioni delle scelte sono in [`Architettura_App_Mappe_Concettuali_Local_F
 SamsungInnovationCampus/
 ├── README.md                                   # Questo file
 ├── CLAUDE.md / AGENTS.md                       # Regole e contesto per gli agenti AI
-├── Specifiche.md                               # Obiettivi funzionali e feature
-├── Architettura_App_Mappe_Concettuali_Local_First.md   # Architettura tecnica + JSON StudySchema
-├── Spiegazione_Modifiche_Architettura.md       # Evoluzione dell'architettura e divisione dei ruoli
-├── RicercaDSA.md                               # Ricerca su DSA, accessibilità, UI/UX
-├── docs/images/                                # Screenshot usati in questo README
+├── docs/                                       # Un documento per ogni modifica importante (parte tecnica + parte per tutti)
+├── Specifiche.md · Architettura_*.md · Spiegazione_Modifiche_Architettura.md · RicercaDSA.md
 │
-├── frontend/                                   # ✅ PWA React (Massimo)
-│   ├── .env.example                            # VITE_API_BASE_URL (URL del backend)
-│   ├── index.html · vite.config.ts · package.json
+├── frontend/                                   # PWA React (Massimo)
 │   └── src/
 │       ├── domain/
 │       │   ├── study-schema.ts                 # ⚠ CONTRATTO CONDIVISO (Zod) ↔ backend/app/schemas/study_schema.py
-│       │   ├── style-dna.ts                    # Profilo di stile (StyleProfile) e risultato del diff
+│       │   ├── catalog.ts                      # ⚠ tipi di schema ↔ backend/app/schemas/catalog.py
+│       │   ├── style-dna.ts                    # Profilo di stile
 │       │   └── settings.ts                     # Preferenze di accessibilità
-│       ├── data/demo/estetica-hegel.json       # Schema demo di Maria (modalità offline)
-│       ├── api/backend-client.ts               # ⚠ Chiamate a FastAPI (generate-schema, learn-from-diff)
+│       ├── data/demo/esempio-generico.json     # Schema di esempio (generico, non è lo stile di nessuno)
+│       ├── api/backend-client.ts               # Chiamate a FastAPI
 │       ├── repositories/                       # Dexie/IndexedDB dietro interfacce (Repository Pattern)
 │       ├── services/
-│       │   ├── schema-service.ts               # Tutte le modifiche allo schema (undo-friendly)
-│       │   ├── diff-calculator.ts              # Diff proposta AI ↔ schema corretto + Style DNA locale
-│       │   ├── pdf-extractor.ts                # PDF.js → paragrafi, titoli, posizioni delle parole
-│       │   ├── offline-draft.ts                # Bozza senza AI (fallback)
-│       │   └── demo-loader.ts
-│       ├── hooks/                              # useSchemaEditor (stato, undo, autosalvataggio), useSettings, ...
+│       │   ├── schema-ops.ts                   # Tutte le modifiche allo schema (con annulla)
+│       │   ├── layout.ts                       # Disposizione automatica sulla tela per ogni tipo
+│       │   ├── export.ts · text-markers.ts     # Word (.docx), PNG, JSON
+│       │   ├── correction-stats.ts             # Quante correzioni ha fatto lo studente
+│       │   ├── pdf-extractor.ts · offline-draft.ts · demo-loader.ts
+│       ├── hooks/                              # useSchemaEditor (stato, annulla, autosalvataggio), useSettings, ...
 │       └── components/
-│           ├── views/                          # MariaGridView · CaviardageView · ConceptGraphView
-│           ├── pdf/                            # PdfImporter (caricamento) · PdfSelector (selezione sul PDF)
-│           ├── editor/ · library/ · settings/ · style-trainer/ · layout/ · common/
+│           ├── editors/                        # TextEditor · CanvasEditor · TableEditor · SourcePanel · SchemaView
+│           ├── style/StylePage.tsx             # "Il mio stile": caricamento schemi, 3 proposte, descrizione a parole
+│           ├── pdf/ · editor/ · library/ · settings/ · layout/ · common/
 │
-├── backend/                                    # ⏳ DA CREARE (Elio) — struttura prevista dall'architettura
-│   ├── requirements.txt · .env.example
-│   ├── scripts/align_maria_dataset.py
-│   └── app/
-│       ├── main.py                             # FastAPI + CORS
-│       ├── api/routes/                         # generate_schema.py, analyze_diff.py, ...
-│       ├── schemas/study_schema.py             # Pydantic, specchio di frontend/src/domain/study-schema.ts
-│       ├── nlp/                                # spaCy, KeyBERT, Gulpease
-│       └── ai/                                 # llm_client.py, prompt_builder.py
-└── data/                                       # ⏳ Dataset di Maria (raw/ in .gitignore se pesante)
+├── backend/                                    # FastAPI (Elio)
+│   ├── app/
+│   │   ├── main.py · config.py · api/routes.py
+│   │   ├── schemas/                            # study_schema.py · catalog.py · style_dna.py
+│   │   ├── text/                               # parole, testo e rientri dai PDF, allineamento testo ↔ schema, Gulpease
+│   │   ├── style/                              # examples.py (esempi dello stile) · stats.py (misure dello stile)
+│   │   ├── ai/                                 # prompt e chiamate a Gemini (anche lettura di immagini)
+│   │   └── generation/schema_builder.py        # risposta dell'LLM → StudySchema controllato
+│   ├── scripts/import_pair.py                  # importa da riga di comando testo + schema di uno studente
+│   ├── tests/                                  # pytest (nessun test chiama l'LLM né usa dati reali)
+│   ├── experiments/                            # esperimenti misurati sui dati reali
+│   └── local_data/                             # esempi reali degli studenti (NON su git)
 ```
 
-## 1.3 Integrazione del backend — cosa deve fare Elio
+## 1.3 Backend
 
-Il frontend è già pronto a parlare con FastAPI. Il client si trova in [`frontend/src/api/backend-client.ts`](frontend/src/api/backend-client.ts) e si attiva **solo** quando è impostato `VITE_API_BASE_URL`. Ecco i passi, in ordine.
+Il backend riceve il testo, il **tipo di schema** scelto e il **profilo di stile** dello studente, e chiede a un LLM (Gemini) di produrre lo schema imitando i suoi esempi reali. La risposta viene controllata e convertita nello `StudySchema` (id unici, niente genitori o frecce inesistenti, provenienza "copiato/riscritto" calcolata e non dichiarata dall'LLM).
 
-### Passo 1 — Copiare il contratto `StudySchema` in Pydantic
-La fonte di verità attuale è [`frontend/src/domain/study-schema.ts`](frontend/src/domain/study-schema.ts), che segue il JSON dell'architettura. Il modello Pydantic in `backend/app/schemas/study_schema.py` deve avere **gli stessi nomi di campo in camelCase**. In Pydantic v2 si possono usare `alias_generator=to_camel` e `populate_by_name=True`, poi serializzare con `by_alias=True`.
-
-Dettagli da rispettare:
-
-| Campo | Regola |
-| :--- | :--- |
-| `id`, `title`, `createdAt`, `updatedAt` | Obbligatori. `id` univoco, date in ISO 8601 |
-| `activeView` | `"maria_grid"` \| `"caviardage"` \| `"concept_graph"` (default `maria_grid`) |
-| `defaultGranularity`, ogni `activeLevel` | `"keyword"` \| `"phrase"` \| `"full"` |
-| `variants` / `answerVariants` | Sempre **tutte e 3** le chiavi `keyword`, `phrase`, `full` (vale anche per i nodi della mappa) |
-| `caviardageTokens[]` | `id`, `text`, `kept` obbligatori. Facoltativi: `pos`, `role`, `symbolReplacement`, `isHiddenAnswer`. La punteggiatura va come token a sé con `pos: "PUNCT"` |
-| `mariaRow.subRows[]` | `leftAnchor` facoltativo; `logicalOperator` di default `"→"` |
-| `rightTarget` | `isTriggerQuestion`, `answerVariants`, `activeLevel` obbligatori; `questionText` e `isRevealed` facoltativi |
-| `graphRepresentation.nodes[]` | `kind`: `anchor` \| `concept` \| `question`; `position {x, y}` obbligatoria. Lasciare circa **380 px in orizzontale** tra le colonne di nodi (i nodi sono larghi 240 px) |
-| `graphRepresentation.edges[]` | `source`/`target` = id di nodi **dello stesso blocco** |
-| Grassetto | Nei testi si può usare `**parola**`: il frontend lo mostra in grassetto |
-
-Un esempio completo e valido è [`frontend/src/data/demo/estetica-hegel.json`](frontend/src/data/demo/estetica-hegel.json).
-
-### Passo 2 — Abilitare il CORS
-Il frontend gira su `http://localhost:5173` in sviluppo e su `http://localhost:4173` con `npm run preview`.
-```python
-app.add_middleware(CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://localhost:4173"],
-    allow_methods=["*"], allow_headers=["*"])
-```
-
-### Passo 3 — `POST /api/generate-schema`
-È **già chiamato** dal frontend quando lo studente preme "Salva e continua" nella pagina *Nuovo schema*.
-
-**Richiesta** (JSON):
-```jsonc
-{
-  "title": "Estetica di Hegel",
-  "paragraphs": ["Hegel muove gli attacchi più duri ...", "Per Hegel l'arte è ..."],
-  "userKeywords": [["attacchi", "duri", "romanticismo"], []],   // parole evidenziate sul PDF, una lista per paragrafo
-  "sourceDocumentId": "doc_...",                                // facoltativo
-  "styleProfile": { /* StyleProfile, vedi frontend/src/domain/style-dna.ts */ }
-}
-```
-- `userKeywords[i]` si riferisce a `paragraphs[i]`. Le parole sono così come compaiono nel PDF, a volte con la punteggiatura attaccata (`"assoluto,"`). Una lista vuota significa che lo studente non ha scelto parole.
-- `styleProfile` contiene `rules`, `preferredGranularity` (`telegraphic` \| `conceptual_phrases` \| `full_discourse`), `symbolUsage`, `keptTokenRatio`, `triggerQuestionRatio` e `fewShotExamples` (coppie `sourceParagraph → userRow`). Sono i dati da usare per il prompt (Style DNA + few-shot).
-
-**Risposta:** uno `StudySchema` completo. Il frontend lo **valida con Zod**: se non è valido o il server non risponde entro **60 s**, crea una bozza offline e lo segnala allo studente.
-
-### Passo 4 — `POST /api/learn-from-diff` (opzionale per l'MVP)
-Oggi il diff è calcolato e applicato **in locale** ([`diff-calculator.ts`](frontend/src/services/diff-calculator.ts)). La funzione `learnFromDiff()` del client è pronta ma non viene ancora chiamata: il punto in cui collegarla è segnato con un `TODO` in [`frontend/src/components/editor/EditorPage.tsx`](frontend/src/components/editor/EditorPage.tsx) (riga ~91).
-- **Richiesta:** `{ initialAiSchema, currentSchema, diff, styleProfile }`. Il formato di `diff` è il tipo `SchemaDiff` in `style-dna.ts`.
-- **Risposta:** lo `StyleProfile` aggiornato, con la stessa forma di quello ricevuto.
-
-### Passo 5 — Collegare frontend e backend
 ```bash
-cd frontend
-cp .env.example .env
-# in .env:  VITE_API_BASE_URL=http://localhost:8000
-npm run dev       # dopo ogni modifica a .env va riavviato
+cd backend
+python -m venv .venv && source .venv/bin/activate     # su Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+cp .env.example .env                                   # poi inserire GEMINI_API_KEY
+pytest                                                 # nessun test chiama l'LLM
+uvicorn app.main:app --reload --port 8000              # documentazione su http://localhost:8000/docs
 ```
-Le chiavi API dell'LLM vanno **solo** in `backend/.env`. Il frontend non deve mai contenerle.
 
-### Passo 6 — Provare un JSON del backend senza collegarlo
-Salvare l'output in un file `.json`, poi nell'app aprire **Libreria → ⬆ Importa JSON**. Se il file non rispetta il contratto, l'app indica il campo sbagliato, ad esempio `blocks.0.mariaRow.rightTarget.answerVariants: Invalid input: expected object, received undefined`. È il modo più veloce per allineare Pydantic e Zod.
+| Endpoint | Cosa fa |
+| :--- | :--- |
+| `POST /api/generate-schema` | `{title, paragraphs, userKeywords, styleProfile, schemaType, mode}` → `StudySchema`. `mode: "draft"` = bozza completa; `"assist"` = solo parole suggerite nel testo. Se l'LLM non risponde: **503** con il motivo. |
+| `POST /api/learn-from-files` | `styleProfileId` + `originalPdf` + `schemaFiles` (PDF con testo, PDF di immagini o foto) → esempi salvati in `backend/local_data/`. |
+| `GET /api/styles/{id}` · `DELETE /api/styles/{id}/examples` | Quanti esempi locali ha uno stile (con le misure) · cancellarli. |
+| `POST /api/style/analyze` | Esempi → descrizione dello stile, indicazioni e **tutti** i tipi del catalogo ordinati dal più vicino. |
+| `POST /api/style/preview` | Anteprima di un tipo su un brano; se il brano è un suo esempio, quell'esempio non viene mostrato all'LLM e torna indietro per il confronto. |
+| `POST /api/style/from-description` | Descrizione a parole → tipo + indicazioni + 2 alternative. |
+| `POST /api/learn-from-correction` | Schema corretto → profilo con nuovi esempi, messi per primi nella generazione successiva. |
+| `GET /api/catalog` · `GET /api/health` | Tipi di schema · stato del servizio. |
+| `GET /api/usage` | Token e costo medio di ogni tipo di operazione (generazione, anteprima, analisi dello stile, descrizione, lettura di immagini). |
 
-> Ogni modifica al contratto va fatta **in entrambi i file**: `study_schema.py` e `study-schema.ts`. Dopo la modifica, eseguire `npm test` in `frontend/`.
+**Da sapere**
+- **Modello.** Si sceglie in `backend/.env` (`GEMINI_MODEL`). Gli esperimenti del 12/11 hanno usato `gemini-3.7-flash`.
+- **Costi.** Ogni chiamata all'AI viene registrata in `backend/local_data/usage.csv` (tipo di operazione, token in ingresso e in uscita). Con i prezzi del modello in `backend/.env` (`PRICE_INPUT_PER_MILLION`, `PRICE_OUTPUT_PER_MILLION`), `python scripts/usage_report.py` stampa il costo medio di ogni operazione.
+- **Tempi.** Un capitolo lungo viene diviso in gruppi da 4.000 parole, una chiamata per gruppo: può richiedere qualche minuto.
+- **Contratto.** `study_schema.py` ↔ `study-schema.ts` e `catalog.py` ↔ `catalog.ts` vanno modificati insieme (un test controlla il catalogo).
+- **Esperimenti.** Le misure sui dati reali sono in [`backend/experiments/`](backend/experiments/README.md).
 
 ---
 
 # Parte 2 — Come funziona l'app (per tutti)
 
 ## Il problema
-Ogni studente con DSA studia a modo suo. Maria, il nostro caso studio, non usa le classiche mappe a rettangoli e frecce. Usa un metodo tutto suo:
-- **cancella le parole inutili** dal testo (caviardage), tenendo solo i concetti;
-- dispone le idee in **3 colonne**: chi/cosa, che cosa fa e con quale conseguenza;
-- usa **simboli** come `=`, `≠`, `+`, `//`, `→`;
-- al posto della risposta scrive una **domanda-trigger** come *(contro cosa?)*, per costringersi a ricordarla durante la ripetizione.
+Ogni studente con DSA studia a modo suo. Maria, il nostro caso studio, non usa le classiche mappe a rettangoli. Dai suoi schemi reali (7 fascicoli, misure in [`AGENTS.md`](AGENTS.md), sezione 2) risulta che:
+- **tiene circa l'11% delle parole** del testo: non toglie solo articoli e preposizioni, sceglie quali fatti tenere;
+- dispone le parole sulla pagina con **rientri liberi**, 2–3 parole per riga, a volte collegate da frecce disegnate a mano;
+- usa ogni tanto **simboli** (`+`, `=`, `→`) e **domande tra parentesi** come *(come?)*: la domanda è il gancio che le fa ripartire la frase;
+- **costruire lo schema è il suo modo di studiare**, e all'esame porta il foglio per uno sguardo rapido.
+
+Un'altra studentessa, invece, fa **mappe mentali** con frasi quasi complete: lo stile opposto. Altri usano elenchi puntati, tabelle, linee del tempo, disegni. Per questo l'app non impone nessuno stile, nemmeno quello di Maria.
 
 Prepararsi gli schemi a mano richiede tantissimo tempo. I programmi esistenti generano invece mappe rigide, tutte uguali e già "pronte", che lo studente non sente sue.
 
@@ -178,7 +141,7 @@ Tutti i dati restano **sul dispositivo**: non servono account né password, e li
 ## Passo per passo
 
 ### 1. La libreria
-La schermata iniziale raccoglie gli schemi e i PDF dello studente. Da qui si crea un nuovo schema o si apre lo schema di esempio di Maria.
+La schermata iniziale raccoglie gli schemi e i PDF dello studente. Da qui si crea un nuovo schema o si apre lo schema di esempio (generico).
 
 ![Libreria](docs/images/00-libreria.png)
 
@@ -196,32 +159,18 @@ In modalità **"Parole chiave"** può evidenziare le parole importanti, come con
 
 ![Parole chiave evidenziate](docs/images/03-parole-chiave.png)
 
-### 4. Lo schema, in 3 modi diversi
-Lo stesso schema si può guardare in tre modi, e si cambia vista con un clic.
+> Le schermate dei passi 4–6 vanno rifatte: l'interfaccia è cambiata il 12 novembre 2026.
 
-**Griglia "Stile Maria"**: tre colonne (chi/cosa | concetto | conseguenza) con i simboli in mezzo. Le risposte sono nascoste dietro domande come *(contro cosa?)*: lo studente prova a rispondere a voce, poi preme 👁️ per controllare. Ogni casella si corregge con un clic.
+### 4. Lo studente insegna all'app il suo stile
+Nella pagina **"Il mio stile"** carica alcuni suoi schemi già fatti, ciascuno con il testo da cui l'ha ricavato (PDF, oppure foto o immagini se lo schema è fatto a mano o con un programma di mappe). L'app gli dice con parole semplici cosa ha capito del suo modo di fare schemi e gli propone **tre tipi di schema**, ciascuno già provato su un pezzo del suo testo, con accanto il suo schema vero dello stesso pezzo per confrontarli. Se nessuno va bene può chiederne altri, oppure **descrivere a parole** come lo vorrebbe, anche dettando a voce o con pulsanti come «più corto» o «con domande tra parentesi».
 
-![Griglia Stile Maria](docs/images/04-griglia-maria.png)
+### 5. Lo schema arriva nel suo stile, e si corregge come un foglio Word
+I tipi disponibili sono molti: pagina a rientri, elenchi puntati e numerati, schemi a graffe, appunti Cornell, mappe mentali e concettuali, alberi, diagrammi di flusso, lisca di pesce, cicli, processi a passi, linee del tempo, tabelle, tela libera e insiemi. Chi usa la pagina a rientri scrive direttamente sul foglio (Invio per andare a capo, Tab per rientrare); chi usa una mappa sposta, collega, colora e ingrandisce i riquadri con le dita o il mouse; si possono aggiungere immagini dal dispositivo. Le righe si spostano trascinandole (anche più righe insieme) e il foglio si ingrandisce o rimpicciolisce con A−/A+. Il testo originale resta accanto, e una parte selezionata si aggiunge allo schema con un clic. Lo schema si scarica in **Word**, come **immagine** o in **PDF**.
 
-**Caviardage**: il testo originale del libro con le parole inutili barrate. Cliccando su una parola la si barra o la si fa ricomparire. Sotto ogni paragrafo compare la versione ridotta.
+È prevista anche una seconda modalità, pensata per chi impara costruendo lo schema: l'AI non scrive lo schema ma **evidenzia nel testo le parole che le sembrano importanti**, e lo studente sceglie quali tenere e dove metterle. Per ora è visibile ma disattivata: ne vogliamo discutere prima di farla provare a Maria.
 
-![Vista Caviardage](docs/images/05-caviardage.png)
-
-**Mappa concettuale**: la classica mappa a blocchi e frecce. I blocchi si spostano trascinandoli, si possono aggiungere concetti, domande ed etichette sulle frecce, ed eliminare elementi con la ✕.
-
-![Mappa concettuale](docs/images/06-mappa.png)
-
-### 5. Più testo o meno testo, a scelta
-Non tutti gli studenti con DSA hanno bisogno della stessa quantità di testo. C'è chi si confonde se le righe sono troppe e vuole solo **parole chiave**, e chi all'orale ha bisogno di **frasi complete** per non bloccarsi. Con lo slider **"Testo"** si sceglie la quantità per tutto lo schema; con i tasti **− / +** si cambia una sola casella. Il cambio è istantaneo e funziona anche senza internet.
-
-### 6. L'app impara dallo studente
-Quando lo studente ha corretto lo schema preme **"Salva e aggiorna il mio stile"**. L'app confronta la sua proposta con la versione corretta e spiega, in modo trasparente, che cosa ha imparato.
-
-![Cosa ha imparato l'app](docs/images/07-apprendimento.png)
-
-Nella pagina **"Il mio stile"** si vede il profilo dello studente: densità di testo preferita, simboli usati più spesso, quanto testo tiene, quante domande-trigger usa ed esempi personali.
-
-![Il mio stile](docs/images/08-il-mio-stile.png)
+### 6. L'app impara dalle correzioni
+Quando ha finito di correggere, lo studente preme **"Salva e insegna al mio stile"**: lo schema corretto diventa un nuovo esempio del suo stile, e dalla generazione successiva l'AI lo guarda per primo. L'app conta anche quante cose sono state aggiunte, tolte, cambiate o spostate: è il dato che useremo per misurare le prove con gli studenti.
 
 ### 7. Lettura su misura
 La ricerca dice che non esiste un font "migliore per tutti" per la dislessia. Per questo lo studente sceglie da sé **carattere** (Lexend, Atkinson Hyperlegible, OpenDyslexic...), **dimensione**, **spaziatura** e **colore dello sfondo**. Non ci sono sfondi bianchi abbaglianti né corsivi, e il testo è sempre allineato a sinistra.
@@ -233,13 +182,16 @@ L'app si adatta allo schermo e si può installare sul tablet come una normale ap
 
 <img src="docs/images/10-tablet.png" alt="L'app su tablet in verticale" width="420">
 
-## Stato del progetto (8 novembre 2026)
+## Stato del progetto (12 novembre 2026, sera)
 
 | Parte | Stato |
 | :--- | :--- |
-| App web: 3 viste, modifica con un clic, zoom del testo, studio attivo, annulla | ✅ Pronta |
-| Salvataggio sul dispositivo, PDF, selezione sul PDF, apprendimento locale dello stile | ✅ Pronta |
-| Generazione dello schema con l'AI (spaCy + KeyBERT + LLM) | ⏳ In sviluppo (backend) |
-| Apprendimento "intelligente" dello stile lato server, lettura di PDF scansionati (OCR) | ⏳ In sviluppo (backend) |
+| Modello dati unico per 17 tipi di schema, editor di testo / tela / tabella, immagini, download Word/PNG/PDF | ✅ Fatto e usato da Elio con i dati veri |
+| Scelta dello stile: caricamento schemi, 3 proposte con anteprima, descrizione a parole | ✅ Fatto e provato con gli schemi di Maria (lettura di schemi fatti di immagini non ancora provata su dati veri) |
+| Generazione nel tipo scelto ("bozza completa") e apprendimento dalle correzioni | ✅ Provato su fascicoli mai visti (6; poi 3 e 4) |
+| Modalità "Suggerimenti, costruisco io" | ⏸ Visibile ma disattivata: da discutere prima di provarla |
+| Conteggio dei costi per operazione | ✅ Attivo; una giornata di prove intensa è costata 1,09 € |
+| Giudizio di Maria e prova con lei | ⏳ Schema inviato, in attesa di risposta; sessione da organizzare |
+| Immagini generate dall'AI | Sviluppo futuro |
 
-Finché il backend non è collegato, l'app usa lo schema demo di Maria e crea **bozze** a partire dalle parole chiave scelte dallo studente.
+Cosa abbiamo fatto e scoperto, giorno per giorno, è in [`docs/`](docs/): ogni documento ha una parte per tutti e una tecnica.

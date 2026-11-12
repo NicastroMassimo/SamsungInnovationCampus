@@ -1,1 +1,0 @@
-"""Configurazione core del backend."""

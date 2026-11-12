@@ -1,105 +1,294 @@
 """
-COSTRUTTORE DI PROMPT FEW-SHOT PER CAVIARDAGE (`backend/app/ai/prompt_builder.py`)
-----------------------------------------------------------------------------------
-Costruisce il prompt strutturato per Google Gemini (In-Context Few-Shot Learning)
-iniettando:
-1. Le regole empiriche dello `StyleProfile` estratte dagli schemi reali dello studente;
-2. I 3 esempi `AlignedCaviardagePair` / `FewShotExample` più simili al nuovo paragrafo;
-3. I token indicizzati del nuovo paragrafo con i tag Universal Dependencies (UD POS),
-   così che Gemini non alteri mai il testo originale del Caviardage ma decida con
-   precisione chirurgica quali token tenere (`kept`), quali simboli usare (`symbolReplacement`)
-   e quali complementi trasformare in Domande-Trigger (`isHiddenAnswer` + `questionText`).
+PROMPT PER L'LLM
+----------------
+Cinque compiti, tutti con risposta JSON strutturata:
+1. GENERARE uno schema nel tipo scelto, imitando gli esempi dello studente;
+2. SCEGLIERE LE PAROLE da suggerire (modalità "assistenza alla costruzione");
+3. ANALIZZARE lo stile dai suoi esempi e ordinare i tipi del catalogo;
+4. TRADURRE una descrizione a parole in tipo + indicazioni;
+5. TRASCRIVERE schemi fatti di immagini (mappe, foto, disegni).
+
+Lo stile non è descritto da regole fisse: lo danno gli esempi, le misure
+ricavate dagli esempi (stats.py) e le indicazioni scelte dallo studente.
+Nel prompt gli elementi usano nomi italiani brevi (id, padre, testo...) perché
+l'LLM li legge e li scrive meglio; `llm_client` li converte nel contratto.
 """
 from __future__ import annotations
 
 import json
-from typing import Sequence
 
-from ..schemas.study_schema import StudyBlock
-from ..schemas.style_dna import AlignedCaviardagePair, StyleProfile
+from ..schemas.catalog import SchemaType, catalog_for_prompt
+from ..schemas.style_dna import StyleExample, StyleStats
+from ..style.stats import describe_for_prompt
+
+KIND_TO_PROMPT = {"text": "testo", "question": "domanda", "title": "titolo", "image": "immagine"}
+PROMPT_TO_KIND = {v: k for k, v in KIND_TO_PROMPT.items()}
+
+# ---------------------------------------------------------------------------
+# Forma delle risposte (output strutturato di Gemini)
+# ---------------------------------------------------------------------------
+
+_ELEMENT = {
+    "type": "OBJECT",
+    "properties": {
+        "id": {"type": "STRING"},
+        "padre": {"type": "STRING", "description": "id dell'elemento da cui dipende; vuoto se è una radice"},
+        "testo": {"type": "STRING"},
+        "tipo": {"type": "STRING", "enum": ["testo", "domanda", "titolo"]},
+        "brano": {"type": "INTEGER", "description": "numero del brano da cui nasce"},
+        "rientro": {"type": "INTEGER"},
+        "data": {"type": "STRING"},
+        "riga": {"type": "INTEGER"},
+        "colonna": {"type": "INTEGER"},
+    },
+    "required": ["id", "padre", "testo", "tipo"],
+}
+_LINK = {
+    "type": "OBJECT",
+    "properties": {"da": {"type": "STRING"}, "a": {"type": "STRING"}, "etichetta": {"type": "STRING"}},
+    "required": ["da", "a"],
+}
+SCHEMA_RESPONSE = {
+    "type": "OBJECT",
+    "properties": {"elementi": {"type": "ARRAY", "items": _ELEMENT}, "collegamenti": {"type": "ARRAY", "items": _LINK}},
+    "required": ["elementi"],
+}
+WORDS_RESPONSE = {
+    "type": "OBJECT",
+    "properties": {
+        "brani": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {"numero": {"type": "INTEGER"}, "tenute": {"type": "ARRAY", "items": {"type": "STRING"}}},
+                "required": ["numero", "tenute"],
+            },
+        }
+    },
+    "required": ["brani"],
+}
+ANALYZE_RESPONSE = {
+    "type": "OBJECT",
+    "properties": {
+        "descrizione": {"type": "STRING"},
+        "indicazioni": {"type": "ARRAY", "items": {"type": "STRING"}},
+        "classifica": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {"tipo": {"type": "STRING"}, "motivo": {"type": "STRING"}},
+                "required": ["tipo", "motivo"],
+            },
+        },
+    },
+    "required": ["descrizione", "indicazioni", "classifica"],
+}
+DESCRIBE_RESPONSE = {
+    "type": "OBJECT",
+    "properties": {
+        "tipo": {"type": "STRING"},
+        "indicazioni": {"type": "ARRAY", "items": {"type": "STRING"}},
+        "alternative": {"type": "ARRAY", "items": {"type": "STRING"}},
+    },
+    "required": ["tipo", "indicazioni", "alternative"],
+}
+TRANSCRIBE_RESPONSE = {
+    "type": "OBJECT",
+    "properties": {
+        "schemi": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "immagine": {"type": "INTEGER"},
+                    "tipo": {"type": "STRING"},
+                    "elementi": {"type": "ARRAY", "items": _ELEMENT},
+                    "collegamenti": {"type": "ARRAY", "items": _LINK},
+                },
+                "required": ["immagine", "elementi"],
+            },
+        }
+    },
+    "required": ["schemi"],
+}
+
+# ---------------------------------------------------------------------------
+# Esempi nel formato del prompt
+# ---------------------------------------------------------------------------
 
 
-def build_caviardage_system_prompt(
-    style_profile: StyleProfile,
-    pos_retention_rates: dict[str, float] | None = None,
-    learned_symbols: dict[str, str] | None = None,
-) -> str:
-    """Genera il System Prompt che istruisce Gemini a replicare lo stile Caviardage di Maria."""
-    rules_text = "\n".join(f"- {r}" for r in style_profile.rules) if style_profile.rules else (
-        "- Elimina articoli (DET), preposizioni deboli (ADP), ausiliari (AUX) e verbi finiti discorsivi.\n"
-        "- Mantieni solo i concetti portanti (PROPN, NUM, NOUN, ADJ) e i participi/gerundi/infiniti.\n"
-        "- Sostituisci 'più' con '+', 'non' con 'no', i secoli con '400/'500.\n"
-        "- Sostituisci i complementi chiave dopo participi/gerundi con Domande-Trigger tra parentesi: (da cosa?), (cosa?), (a cosa?), (da chi?)."
+def example_to_prompt(example: StyleExample) -> dict:
+    """Uno schema dello studente nello stesso formato JSON che l'LLM deve produrre."""
+    elements = []
+    for el in example.elements:
+        if el.kind == "image":
+            continue
+        item = {"id": el.id, "padre": el.parentId or "", "testo": el.text, "tipo": KIND_TO_PROMPT[el.kind]}
+        if el.indent is not None:
+            item["rientro"] = el.indent
+        if el.date:
+            item["data"] = el.date
+        if el.cell:
+            item["riga"], item["colonna"] = el.cell.row, el.cell.col
+        elements.append(item)
+    links = [{"da": l.source, "a": l.target, **({"etichetta": l.label} if l.label else {})} for l in example.links]
+    return {"elementi": elements, **({"collegamenti": links} if links else {})}
+
+
+def _examples_block(examples: list[StyleExample]) -> str:
+    parts = []
+    for n, example in enumerate(examples, start=1):
+        text = f"TESTO ORIGINALE:\n{example.text}\n" if example.text else "(schema senza testo originale collegato)\n"
+        parts.append(f"ESEMPIO {n}\n{text}SCHEMA DELLO STUDENTE:\n{json.dumps(example_to_prompt(example), ensure_ascii=False)}\n")
+    return "\n".join(parts)
+
+
+def _style_block(notes: list[str], stats: StyleStats | None) -> str:
+    parts = []
+    if notes:
+        parts.append("Indicazioni sullo stile dello studente:\n" + "\n".join(f"- {n}" for n in notes))
+    measured = describe_for_prompt(stats)
+    if measured:
+        parts.append(measured)
+    return "\n\n".join(parts)
+
+
+# ---------------------------------------------------------------------------
+# 1. Generazione di uno schema
+# ---------------------------------------------------------------------------
+
+_TYPE_RULES = {
+    "text": "Usa 'rientro' (0 = margine sinistro) per disporre le righe; 'padre' è la riga sopra con rientro minore. "
+    "Nel 'testo' puoi separare più gruppi di parole sulla stessa riga con dei TAB (\\t): ogni TAB è un passo "
+    "della stessa griglia del rientro, quindi più TAB consecutivi = gruppi più distanti, come negli esempi.",
+    "canvas": "Usa 'padre' per i rami; aggiungi 'collegamenti' solo per relazioni che non sono già un ramo.",
+    "table": "Usa 'riga' e 'colonna' (da 0). La riga 0 contiene le intestazioni.",
+}
+
+
+def generation_system(schema_type: SchemaType) -> str:
+    extra = ""
+    if "date" in schema_type.uses:
+        extra = " Metti la data di ogni evento nel campo 'data'."
+    if "links" in schema_type.uses:
+        extra += " Le frecce hanno un'etichetta breve che dice la relazione."
+    return (
+        "Aiuti uno studente con DSA a preparare i suoi schemi di studio, nel SUO stile personale.\n"
+        f"Tipo di schema da produrre: {schema_type.name}. {schema_type.description}\n"
+        f"{_TYPE_RULES[schema_type.editor]}{extra}\n"
+        "Regole:\n"
+        "- usa solo contenuti presenti nei brani; non aggiungere informazioni esterne;\n"
+        "- imita lo studente: quanto scrive, come dispone, se copia le parole dal testo o le riscrive, "
+        "se usa domande tra parentesi o simboli;\n"
+        "- segui l'ordine dei brani e indica in 'brano' il numero del brano da cui nasce ogni elemento;\n"
+        "- 'tipo' è 'domanda' solo per le domande tra parentesi, 'titolo' per i titoli, altrimenti 'testo';\n"
+        "- gli id sono brevi e unici (e1, e2, ...)."
     )
 
-    pos_info = ""
-    if pos_retention_rates:
-        sorted_pos = ", ".join(f"{k}: {int(v * 100)}%" for k, v in sorted(pos_retention_rates.items(), key=lambda x: -x[1]))
-        pos_info = f"\nTassi empirici di mantenimento per categoria grammaticale UD dello studente:\n  {sorted_pos}\n"
 
-    sym_info = ""
-    if learned_symbols:
-        sym_str = ", ".join(f"'{k}' -> '{v}'" for k, v in list(learned_symbols.items())[:12])
-        sym_info = f"\nDizionario simboli dello studente:\n  {sym_str}\n"
-
-    return f"""Sei un assistente pedagogico specializzato nell'apprendimento inclusivo per studenti universitari con DSA (caso studio: "Stile Maria" - Caviardage e Griglia Spaziale).
-
-Il tuo compito è trasformare un nuovo paragrafo di studio in uno schema **Caviardage + Griglia a 3 Colonne** che replichi fedelmente lo stile personale dello studente.
-
-PROFILO DI STILE DELLO STUDENTE ({style_profile.name}):
-- Percentuale target di parole mantenute nel Caviardage (`keptTokenRatio`): {int(style_profile.keptTokenRatio * 100)}% (svuota il restante {int((1 - style_profile.keptTokenRatio) * 100)}%)
-- Frequenza Domande-Trigger (`triggerQuestionRatio`): {int(style_profile.triggerQuestionRatio * 100)}%
-- Granularità preferita: {style_profile.preferredGranularity}
-{pos_info}{sym_info}
-REGOLE STILISTICHE APPRESE DAGLI APPUNTI DELLO STUDENTE:
-{rules_text}
-
-VINCOLI FONDAMENTALI (ZERO ALLUCINAZIONI):
-1. Nel Caviardage NON devi mai cambiare l'ordine o il testo delle parole del paragrafo originale: riceverai i token già numerati e dovrai indicare quali tenere (`kept: true/false`), eventuali simboli (`symbolReplacement`) e quali token costituiscono la risposta nascosta di una domanda-trigger (`isHiddenAnswer: true`).
-2. Nella Griglia di Maria (`mariaRow`), usa:
-   - `leftAnchor`: il soggetto, autore, data o concetto-ancora iniziale;
-   - `centerConcept`: l'azione o concetto centrale svuotato (con le 3 varianti `keyword`, `phrase`, `full`);
-   - `logicalOperator`: uno tra `"→"`, `"="`, `"≠"`, `"+"`, `"//"`;
-   - `rightTarget`: la conseguenza/complemento oppure una Domanda-Trigger attiva tra parentesi (es. `"regolato (da cosa?)"`, `"rispettando (cosa?)"`, `"attacchi + duri (a cosa?)"`) con la risposta esatta in `answerVariants`.
-3. Rispondi ESCLUSIVAMENTE con un oggetto JSON valido conforme allo schema richiesto."""
+def generation_user(paragraphs: list[str], examples: list[StyleExample], notes: list[str], stats: StyleStats | None,
+                    user_keywords: list[list[str]]) -> str:
+    parts = []
+    style = _style_block(notes, stats)
+    if style:
+        parts.append(style)
+    if examples:
+        parts.append("Esempi reali di come lo studente ha schematizzato altri testi:\n\n" + _examples_block(examples))
+    parts.append("BRANI DA SCHEMATIZZARE:")
+    for n, paragraph in enumerate(paragraphs, start=1):
+        parts.append(f"\nBRANO {n}:\n{paragraph}")
+        if user_keywords[n - 1]:
+            parts.append(f"(Lo studente ha evidenziato queste parole, che devono comparire: {json.dumps(user_keywords[n - 1], ensure_ascii=False)})")
+    return "\n".join(parts)
 
 
-def build_caviardage_user_prompt(
-    baseline_block: StudyBlock,
-    aligned_examples: Sequence[AlignedCaviardagePair] = (),
-) -> str:
-    """
-    Costruisce il prompt utente per un paragrafo specifico, includendo gli esempi
-    Few-Shot reali allineati (`Testo Originale -> Schema Caviardage di Maria`) e
-    la pre-analisi morfosintattica UD.
-    """
-    examples_section = ""
-    if aligned_examples:
-        ex_blocks: list[str] = []
-        for idx, ex in enumerate(aligned_examples[:3], start=1):
-            triggers_str = ", ".join(
-                f"{t.get('hookWord', '')} {t.get('question', '')} [risposta nascosta: '{t.get('hiddenAnswer', '')}']"
-                for t in ex.triggerQuestionsDetected
-            ) or "nessuna"
-            ex_blocks.append(
-                f"--- ESEMPIO REALE {idx} (Compressione: {int((1 - ex.keptTokenRatio) * 100)}% parole barrate) ---\n"
-                f"TESTO ORIGINALE:\n{ex.sourceParagraph}\n\n"
-                f"SCHEMA CAVIARDAGE FATTO DALLO STUDENTE:\n{ex.userSchemaRaw}\n"
-                f"PAROLE TENUTE: {', '.join(ex.keptWords[:25])}\n"
-                f"DOMANDE-TRIGGER INSERITE: {triggers_str}\n"
-            )
-        examples_section = "ESEMPI REALI DI COME LO STUDENTE TRASFORMA IL TESTO IN CAVIARDAGE:\n\n" + "\n".join(ex_blocks) + "\n"
+# ---------------------------------------------------------------------------
+# 2. Parole da suggerire (assistenza alla costruzione)
+# ---------------------------------------------------------------------------
 
-    # Passiamo la bozza pre-analizzata da SpacyItalianProcessor così Gemini ha già gli ID esatti dei token
-    draft_json = baseline_block.model_dump_json(indent=2)
+WORDS_SYSTEM = (
+    "Aiuti uno studente con DSA a preparare i suoi schemi di studio. "
+    "Ricevi alcuni brani numerati. Per OGNI brano scegli le parole che lo studente terrebbe nello schema.\n"
+    "Regole:\n"
+    "- copia le parole ESATTAMENTE come sono scritte nel brano, senza cambiarle né aggiungerne;\n"
+    "- mantieni l'ordine in cui compaiono nel brano;\n"
+    "- ogni elemento della lista è una parola o un gruppo di poche parole vicine;\n"
+    "- se un brano non contiene nulla da tenere, restituisci una lista vuota;\n"
+    "- restituisci un risultato per ogni brano, con lo stesso numero."
+)
 
-    return f"""{examples_section}
-ORA APPLICA LO STESSO IDENTICO STILE CAVIARDAGE AL SEGUENTE NUOVO PARAGRAFO:
 
-TESTO ORIGINALE DEL NUOVO PARAGRAFO:
-\"\"\"{baseline_block.sourceParagraph}\"\"\"
+def words_user(paragraphs: list[str], examples: list[StyleExample], stats: StyleStats | None,
+               user_keywords: list[list[str]]) -> str:
+    parts = []
+    measured = describe_for_prompt(stats)
+    if measured:
+        parts.append(measured)
+    for n, example in enumerate([e for e in examples if e.text], start=1):
+        kept = [g for el in example.elements for g in el.text.split("\t") if g.strip()]
+        parts.append(f"ESEMPIO {n}\nTESTO:\n{example.text}\nPAROLE TENUTE DALLO STUDENTE:\n{json.dumps(kept, ensure_ascii=False)}\n")
+    parts.append("BRANI SU CUI LAVORARE:")
+    for n, paragraph in enumerate(paragraphs, start=1):
+        parts.append(f"\nBRANO {n}:\n{paragraph}")
+        if user_keywords[n - 1]:
+            parts.append(f"(Lo studente ha già evidenziato queste parole, che vanno tenute: {json.dumps(user_keywords[n - 1], ensure_ascii=False)})")
+    return "\n".join(parts)
 
-BOZZA PRE-ANALIZZATA DAL MOTORE MORFOSINTATTICO UD (mantieni gli stessi `id` e `text` dei `caviardageTokens`, ma perfeziona `kept`, `symbolReplacement`, `isHiddenAnswer`, `role` e perfeziona `mariaRow` e `graphRepresentation` imitando gli esempi reali dello studente):
-{draft_json}
 
-Restituisci l'oggetto JSON `StudyBlock` perfezionato (senza markdown di contorno)."""
+# ---------------------------------------------------------------------------
+# 3. Analisi dello stile
+# ---------------------------------------------------------------------------
+
+ANALYZE_SYSTEM = (
+    "Analizzi gli schemi di studio di uno studente con DSA per capire il suo stile.\n"
+    "Restituisci:\n"
+    "- 'descrizione': 2-4 frasi semplici, rivolte allo studente (dagli del tu), che descrivono come fa i suoi schemi;\n"
+    "- 'indicazioni': 3-8 indicazioni operative e concrete per chi dovesse imitarlo (quanto scrive, come dispone, "
+    "se copia o riscrive, domande, simboli, colori...). Basati solo su ciò che vedi negli esempi;\n"
+    "- 'classifica': TUTTI i tipi del catalogo, dal più vicino al meno vicino ai suoi schemi, con un motivo breve.\n"
+    "Catalogo dei tipi (usa esattamente questi id):\n"
+)
+
+
+def analyze_user(examples: list[StyleExample], stats: StyleStats) -> str:
+    return f"{describe_for_prompt(stats)}\n\n{_examples_block(examples)}"
+
+
+# ---------------------------------------------------------------------------
+# 4. Descrizione a parole
+# ---------------------------------------------------------------------------
+
+DESCRIBE_SYSTEM = (
+    "Uno studente con DSA descrive a parole come vorrebbe i suoi schemi. Traduci la descrizione in:\n"
+    "- 'tipo': l'id del tipo del catalogo più adatto;\n"
+    "- 'indicazioni': 3-8 indicazioni operative che rispettano ESATTAMENTE quello che ha chiesto "
+    "(se chiede di cambiare solo una cosa rispetto alle indicazioni attuali, tieni le altre);\n"
+    "- 'alternative': due altri id del catalogo che potrebbero andargli bene.\n"
+    "Catalogo dei tipi (usa esattamente questi id):\n"
+)
+
+
+def describe_user(description: str, current_notes: list[str], current_type: str) -> str:
+    current = "\n".join(f"- {n}" for n in current_notes) or "(nessuna)"
+    return f"Tipo attuale: {current_type}\nIndicazioni attuali:\n{current}\n\nCOSA CHIEDE LO STUDENTE:\n{description}"
+
+
+# ---------------------------------------------------------------------------
+# 5. Trascrizione di schemi fatti di immagini
+# ---------------------------------------------------------------------------
+
+TRANSCRIBE_SYSTEM = (
+    "Ricevi immagini di schemi di studio fatti a mano o con un programma (mappe, elenchi, disegni). "
+    "Per OGNI immagine trascrivi lo schema così com'è, senza correggerlo né completarlo:\n"
+    "- ogni nodo, riquadro o riga è un elemento con il suo 'testo' esatto;\n"
+    "- 'padre' indica da quale elemento parte il ramo o la riga (vuoto per le radici);\n"
+    "- frecce che non sono rami vanno in 'collegamenti', con l'etichetta se scritta;\n"
+    "- per gli elenchi e le pagine a rientri usa 'rientro';\n"
+    "- disegni senza testo: un elemento con testo tra parentesi quadre che descrive il disegno, es. [disegno di un cuore];\n"
+    "- 'tipo' è l'id del catalogo che descrive meglio lo schema.\n"
+    "Catalogo dei tipi:\n"
+)
+
+
+def with_catalog(system: str) -> str:
+    return system + catalog_for_prompt()

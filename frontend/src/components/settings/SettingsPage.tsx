@@ -4,7 +4,6 @@
  */
 import type { CSSProperties, ReactNode } from 'react';
 import { DEFAULT_SETTINGS, FONT_OPTIONS, FONT_SIZE_OPTIONS, SPACING_OPTIONS, THEME_OPTIONS, type AppSettings } from '../../domain/settings';
-import { GRANULARITY_LABELS, GRANULARITY_LEVELS } from '../../domain/study-schema';
 import { useSettings } from '../../hooks/useSettings';
 import { Button, Card } from '../common/ui';
 
@@ -89,27 +88,6 @@ export function SettingsPage() {
       </Card>
 
       <Card className="flex flex-col gap-6">
-        <OptionGroup
-          legend="Vista preferita per i nuovi schemi"
-          name="view"
-          value={settings.defaultView}
-          options={[
-            { value: 'maria_grid', label: 'Griglia' },
-            { value: 'caviardage', label: 'Caviardage' },
-            { value: 'concept_graph', label: 'Mappa' },
-          ]}
-          onChange={set('defaultView')}
-        />
-        <OptionGroup
-          legend="Quantità di testo preferita"
-          name="granularity"
-          value={settings.defaultGranularity}
-          options={GRANULARITY_LEVELS.map((l) => ({ value: l, label: GRANULARITY_LABELS[l] }))}
-          onChange={set('defaultGranularity')}
-        />
-        <Toggle checked={settings.activeStudyMode} onChange={set('activeStudyMode')}>
-          <strong>Studio Attivo</strong> — le risposte alle domande-trigger restano nascoste finché non le sveli (ti aiuta a ricordare).
-        </Toggle>
         <Toggle checked={settings.reduceMotion} onChange={set('reduceMotion')}>
           <strong>Riduci le animazioni</strong> — meno movimento sullo schermo.
         </Toggle>

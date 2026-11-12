@@ -57,8 +57,13 @@ interface Line {
   words: PdfWord[];
 }
 
-/** Paragrafi più corti di così (es. numeri di pagina) vengono scartati, tranne i titoli. */
-const MIN_PARAGRAPH_CHARS = 25;
+/**
+ * Un frammento senza lettere (numeri di pagina, trattini) non è testo da studiare e viene scartato.
+ * Tutto il resto resta, anche se corto: una riga finale come "Salisburgo." fa parte del paragrafo.
+ */
+const HAS_LETTERS = /\p{L}/u;
+/** Uno spazio verticale più grande di così, rispetto all'interlinea tipica della pagina, apre un nuovo paragrafo. */
+const PARAGRAPH_GAP_RATIO = 1.4;
 /** Un paragrafo è un titolo se il carattere è almeno il 20% più grande del testo normale. */
 const HEADING_RATIO = 1.2;
 
@@ -73,6 +78,19 @@ export async function loadPdf(file: Blob) {
   return { doc, destroy: () => task.destroy() };
 }
 export type LoadedPdf = Awaited<ReturnType<typeof loadPdf>>['doc'];
+
+/** Il valore più frequente (con una tolleranza di 1 punto), oppure 0 se la lista è vuota. */
+function mostFrequent(values: number[]): number {
+  const counts = new Map<number, number>();
+  for (const v of values) counts.set(v, (counts.get(v) ?? 0) + 1);
+  let best = 0;
+  let bestCount = 0;
+  for (const [v, c] of counts) {
+    const around = c + (counts.get(v - 1) ?? 0) + (counts.get(v + 1) ?? 0);
+    if (around > bestCount) [best, bestCount] = [v, around];
+  }
+  return best;
+}
 
 /** Unisce più rettangoli in quello che li contiene tutti. */
 function unionBox(boxes: PdfBox[]): PdfBox {
@@ -141,13 +159,21 @@ export async function extractPdfText(file: Blob, onProgress?: (page: number, tot
         }
       }
 
-      // 2) Unisci le righe in paragrafi: spazio verticale ampio o cambio di carattere = nuovo paragrafo
+      // 2) Unisci le righe in paragrafi. L'interlinea cambia da un documento all'altro (singola,
+      //    1,5, doppia...): la misuriamo sulla pagina (spazio più frequente tra due righe) e apriamo
+      //    un nuovo paragrafo solo quando lo spazio è chiaramente più grande, o cambia il carattere.
+      const gaps = lines
+        .slice(1)
+        .map((line, i) => Math.round(lines[i].y - line.y))
+        .filter((g) => g > 0);
+      const typicalGap = mostFrequent(gaps);
       const groups: Line[][] = [];
       lines.forEach((line, i) => {
         const prev = lines[i - 1];
         const gap = prev ? prev.y - line.y : 0;
+        const limit = typicalGap ? typicalGap * PARAGRAPH_GAP_RATIO : prev ? prev.height * 1.8 : 0;
         const sizeChanged = prev && Math.max(prev.height, line.height) / Math.min(prev.height, line.height) > HEADING_RATIO;
-        if (!prev || gap > prev.height * 1.8 || gap < 0 || sizeChanged) groups.push([line]);
+        if (!prev || gap > limit || gap < 0 || sizeChanged) groups.push([line]);
         else groups[groups.length - 1].push(line);
       });
 
@@ -187,7 +213,7 @@ export async function extractPdfText(file: Blob, onProgress?: (page: number, tot
   const indexPerPage = new Map<number, number>();
   for (const p of raw) {
     const isHeading = (p.fontSize ?? 0) >= bodySize * HEADING_RATIO && p.text.length >= 3 && p.text.length <= 120;
-    if (!isHeading && p.text.length < MIN_PARAGRAPH_CHARS) continue;
+    if (!HAS_LETTERS.test(p.text)) continue;
     const idx = indexPerPage.get(p.page) ?? 0;
     indexPerPage.set(p.page, idx + 1);
     paragraphs.push({ ...p, paragraphIndex: idx, isHeading });

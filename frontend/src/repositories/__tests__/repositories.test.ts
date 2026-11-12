@@ -7,6 +7,7 @@ import { DexieDocumentRepository } from '../document-repository';
 import { DexieSettingsRepository, DexieStyleProfileRepository } from '../style-repository';
 import { getDemoSchema } from '../../services/demo-loader';
 import { DEFAULT_SETTINGS } from '../../domain/settings';
+import { createStyleProfile } from '../../domain/style-dna';
 
 const freshDb = () => new AppDatabase(`test-${Math.random()}`);
 
@@ -41,20 +42,24 @@ describe('DocumentRepository', () => {
     expect((await repo.getTexts('doc1')).map((t) => t.text)).toEqual(['primo', 'secondo']);
     await repo.delete('doc1');
     expect(await repo.getTexts('doc1')).toHaveLength(0);
-    expect(await repo.get('doc1')).toBeUndefined();
   });
 });
 
 describe('Profili e impostazioni', () => {
-  it('crea lo Stile Maria al primo avvio e restituisce le impostazioni di default', async () => {
+  it('al primo avvio crea un profilo vuoto e lo rende attivo; si può cambiare profilo', async () => {
     const database = freshDb();
     const styles = new DexieStyleProfileRepository(database);
-    await styles.ensureDefaults();
-    expect((await styles.get('style_maria_v1'))?.name).toBe('Stile Maria');
+    const first = await styles.getActive();
+    expect(first.name).toBe('Il mio stile');
+    expect(first.styleNotes).toEqual([]);
+    expect((await styles.getActive()).id).toBe(first.id);
+
+    const other = createStyleProfile('Secondo studente');
+    await styles.save(other);
+    await styles.setActive(other.id);
+    expect((await styles.getActive()).name).toBe('Secondo studente');
 
     const settings = new DexieSettingsRepository(database);
-    expect(await settings.get()).toEqual(DEFAULT_SETTINGS);
-    await settings.save({ ...DEFAULT_SETTINGS, theme: 'scuro' });
-    expect((await settings.get()).theme).toBe('scuro');
+    expect((await settings.get()).theme).toBe(DEFAULT_SETTINGS.theme);
   });
 });

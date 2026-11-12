@@ -1,5 +1,9 @@
 # Specifiche di Progetto: Piattaforma Adattiva di Schemi e Studio Attivo per DSA
 
+> **Correzione dell'11 novembre 2026.** In questo documento lo "Stile Maria" è descritto come *griglia a 3 colonne, svuotamento sintattico, domande-trigger sistematiche con risposta nascosta, niente frecce*. Quella descrizione era stata generata da un assistente AI e **non corrisponde agli schemi reali di Maria**. Lo stile misurato sui suoi PDF è in `AGENTS.md`, sezione 2: fa fede quella. Inoltre spaCy, KeyBERT e sentence-transformers **non sono obbligatori**. Il resto del documento (obiettivi, scelte del frontend, contratto dati) resta valido.
+
+> **Aggiornamento del 12 novembre 2026.** Anche il contratto dati descritto qui (blocchi con `mariaRow`, tre viste fisse, livelli keyword/phrase/full, risposte nascoste) è **superato**. Ora lo schema è un insieme di elementi che può essere disposto in 17 tipi diversi (pagina a rientri, elenchi, mappe, linee del tempo, tabelle, tela libera...), e lo stile di ogni studente si impara dai suoi schemi. Fanno fede `CLAUDE.md` (sezione 3) e `docs/2026-11-12_Schemi_per_tutti_gli_stili.md`. Questo documento resta valido per il problema, gli obiettivi e le scelte di accessibilità.
+
 ## Problema affrontato
 Il progetto risponde alle criticità reali legate alla creazione di materiale compensativo per studenti con DSA (bambini, adolescenti e studenti universitari):
 

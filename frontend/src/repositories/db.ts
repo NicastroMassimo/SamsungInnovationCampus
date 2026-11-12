@@ -23,7 +23,7 @@ export interface SchemaRecord {
   sourceDocumentId?: string;
   /** Lo schema così come lo vede/modifica lo studente. */
   current: StudySchema;
-  /** Lo schema originale generato dall'AI: serve al DiffCalculator. */
+  /** Lo schema così come l'ha proposto l'AI: serve a contare le correzioni. */
   initialAiSchema: StudySchema;
   /** Da dove arriva: demo, bozza offline, backend AI, file JSON importato. */
   origin: 'demo' | 'offline_draft' | 'ai' | 'import';
@@ -70,6 +70,21 @@ export class AppDatabase extends Dexie {
       styleProfiles: 'id',
       settings: 'id',
     });
+    // Versione 2: nuovo contratto StudySchema (elementi + tipo di schema) e nuovo profilo di stile.
+    // Gli schemi e i profili della versione 1 non sono convertibili: vengono cancellati.
+    // I PDF caricati e le impostazioni restano.
+    this.version(2)
+      .stores({
+        schemas: 'id, updatedAt, sourceDocumentId',
+        documents: 'id, uploadedAt',
+        extractedTexts: 'id, documentId, [documentId+page]',
+        styleProfiles: 'id',
+        settings: 'id',
+      })
+      .upgrade(async (tx) => {
+        await tx.table('schemas').clear();
+        await tx.table('styleProfiles').clear();
+      });
   }
 }
 

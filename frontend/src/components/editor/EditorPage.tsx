@@ -1,28 +1,26 @@
 /**
- * PAGINA EDITOR: carica lo schema e mostra la vista scelta.
- * Tutte e 3 le viste lavorano sullo STESSO schema: cambiare vista è istantaneo.
+ * PAGINA EDITOR
+ * -------------
+ * Mostra lo schema nel suo tipo (pagina, mappa, tabella...) e il testo originale
+ * accanto. Lo schema si corregge a mano, con clic e tastiera: non si rigenera.
+ *
+ * "Salva e insegna al mio stile" manda lo schema corretto al backend, che lo
+ * trasforma in esempi del profilo: dalla generazione successiva l'AI li vede per primi.
  */
-import { useEffect, useState } from 'react';
-import { GRANULARITY_LABELS, GRANULARITY_LEVELS, type Granularity, type ViewType } from '../../domain/study-schema';
-import type { SchemaDiff } from '../../domain/style-dna';
-import { useSchemaEditor, type SaveStatus } from '../../hooks/useSchemaEditor';
-import { useSettings } from '../../hooks/useSettings';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { learnFromCorrection } from '../../api/backend-client';
+import { getSchemaType } from '../../domain/catalog';
 import { navigate } from '../../hooks/useHashRoute';
-import { calculateDiff, applyDiffToProfile } from '../../services/diff-calculator';
-import { revealAll, setActiveView, setGlobalGranularity, setTitle } from '../../services/schema-service';
+import { useSchemaEditor, type SaveStatus } from '../../hooks/useSchemaEditor';
 import { styleProfileRepository } from '../../repositories/style-repository';
+import { countCorrections, totalCorrections } from '../../services/correction-stats';
+import { exportDocx, exportJson } from '../../services/export';
+import { addChild, insertLine, setCellText, setSchemaType, setTitle, tableSize } from '../../services/schema-ops';
 import { EditableText } from '../common/EditableText';
 import { Button, Toast } from '../common/ui';
-import { DiffFeedbackModal } from '../style-trainer/DiffFeedbackModal';
-import { CaviardageView } from '../views/CaviardageView';
-import { ConceptGraphView } from '../views/ConceptGraphView';
-import { MariaGridView } from '../views/MariaGridView';
-
-const VIEWS: { value: ViewType; label: string; icon: string }[] = [
-  { value: 'maria_grid', label: 'Griglia', icon: '▦' },
-  { value: 'caviardage', label: 'Caviardage', icon: '✎' },
-  { value: 'concept_graph', label: 'Mappa', icon: '⬡' },
-];
+import { SchemaView } from '../editors/SchemaView';
+import { SourcePanel } from '../editors/SourcePanel';
+import { TypePicker } from '../editors/TypePicker';
 
 const SAVE_LABEL: Record<SaveStatus, string> = {
   saved: '✓ Salvato sul dispositivo',
@@ -33,11 +31,16 @@ const SAVE_LABEL: Record<SaveStatus, string> = {
 
 export function EditorPage({ schemaId }: { schemaId: string }) {
   const { editor, notFound } = useSchemaEditor(schemaId);
-  const { settings, updateSettings } = useSettings();
-  const [feedback, setFeedback] = useState<{ diff: SchemaDiff; learned: string[]; profileName: string } | null>(null);
+  const [focusedId, setFocusedId] = useState<string | null>(null);
+  const [showSource, setShowSource] = useState(true);
   const [toast, setToast] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const exporter = useRef<(() => Promise<string>) | null>(null);
+  const onExporterReady = useCallback((fn: (() => Promise<string>) | null) => {
+    exporter.current = fn;
+  }, []);
 
-  // Scorciatoie da tastiera: Ctrl+Z annulla, Ctrl+Y / Ctrl+Maiusc+Z ripristina
+  // Ctrl+Z annulla, Ctrl+Y / Ctrl+Maiusc+Z ripristina (fuori dalle caselle di testo)
   useEffect(() => {
     if (!editor) return;
     const onKey = (e: KeyboardEvent) => {
@@ -69,36 +72,65 @@ export function EditorPage({ schemaId }: { schemaId: string }) {
   if (!editor) return <p className="py-16 text-center text-ink-soft">Caricamento…</p>;
 
   const { schema, apply } = editor;
-  const showToast = (msg: string) => {
+  const type = getSchemaType(schema.schemaType);
+  const showToast = (msg: string, ms = 4000) => {
     setToast(msg);
-    setTimeout(() => setToast(null), 3000);
+    setTimeout(() => setToast(null), ms);
   };
 
-  /** "Salva e aggiorna il mio stile": calcola il diff e aggiorna lo Style DNA locale. */
-  const learnFromChanges = async () => {
+  /** Una parte del testo originale entra nello schema, dove serve per il tipo attuale. */
+  const addFromSource = (text: string, sourceIndex: number) => {
+    const input = { text, sourceIndex, origin: 'copied' as const };
+    if (type.editor === 'text') apply(insertLine(focusedId ?? schema.elements[schema.elements.length - 1]?.id ?? null, input));
+    else if (type.editor === 'canvas') apply(addChild(focusedId, input));
+    else apply(setCellText({ row: tableSize(schema).rows, col: 0 }, text));
+  };
+
+  const learn = async () => {
     await editor.flush();
-    const diff = calculateDiff(editor.initialAiSchema, schema);
-    if (diff.totalChanges === 0) {
-      showToast('Nessuna modifica rispetto alla proposta: niente di nuovo da imparare.');
+    const correction = countCorrections(editor.initialAiSchema, schema);
+    if (totalCorrections(correction) === 0 && schema.mode === 'draft') {
+      showToast('Nessuna modifica rispetto alla proposta: non c’è niente di nuovo da imparare.');
       return;
     }
-    await styleProfileRepository.ensureDefaults();
-    const profileId = schema.styleProfileId ?? 'style_maria_v1';
-    const profile = (await styleProfileRepository.get(profileId)) ?? (await styleProfileRepository.get('style_maria_v1'));
-    if (!profile) return;
-    const { profile: updated, learned } = applyDiffToProfile(profile, diff, schema);
-    await styleProfileRepository.save(updated);
-    // TODO (quando il backend è pronto): inviare anche a POST /api/learn-from-diff
-    await editor.rebaseInitial();
-    setFeedback({ diff, learned, profileName: updated.name });
+    setBusy(true);
+    try {
+      const profile = (schema.styleProfileId && (await styleProfileRepository.get(schema.styleProfileId))) || (await styleProfileRepository.getActive());
+      const updated = await learnFromCorrection(profile, schema, correction);
+      await styleProfileRepository.save(updated);
+      await editor.rebaseInitial();
+      showToast(
+        `Imparato! ${correction.added} aggiunte, ${correction.removed} tolte, ${correction.changed} cambiate, ${correction.moved} spostate. ` +
+          `Dalla prossima generazione l’AI userà questo schema come esempio del tuo stile.`,
+        7000,
+      );
+    } catch (err) {
+      showToast(`Non ho potuto aggiornare il tuo stile: ${(err as Error).message}`, 7000);
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const levelIndex = GRANULARITY_LEVELS.indexOf(schema.defaultGranularity);
+  const downloadDocx = async () => {
+    try {
+      const png = type.editor === 'canvas' && exporter.current ? await exporter.current() : undefined;
+      await exportDocx(schema, png);
+    } catch (err) {
+      showToast(`Esportazione non riuscita: ${(err as Error).message}`);
+    }
+  };
+
+  const downloadPng = async () => {
+    if (!exporter.current) return;
+    const a = document.createElement('a');
+    a.href = await exporter.current();
+    a.download = `${schema.title}.png`;
+    a.click();
+  };
 
   return (
     <div className="flex flex-col gap-4">
-      {/* Titolo + stato salvataggio */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
         <div className="min-w-0 flex-1">
           <EditableText label="Titolo dello schema" value={schema.title} onSave={(v) => v && apply(setTitle(v))} className="text-2xl font-semibold" />
         </div>
@@ -106,91 +138,81 @@ export function EditorPage({ schemaId }: { schemaId: string }) {
           {SAVE_LABEL[editor.saveStatus]}
         </span>
       </div>
+      <h1 className="hidden text-2xl font-semibold print:block">{schema.title}</h1>
 
       {/* Barra strumenti */}
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-3 rounded-xl border border-line bg-surface px-4 py-3">
-        {/* Scelta vista */}
-        <div role="tablist" aria-label="Vista dello schema" className="inline-flex rounded-lg border border-line bg-surface-2 p-1">
-          {VIEWS.map((v) => (
-            <button
-              key={v.value}
-              role="tab"
-              type="button"
-              aria-selected={schema.activeView === v.value}
-              onClick={() => apply(setActiveView(v.value), { history: false })}
-              className={`rounded-md px-3 py-1.5 font-semibold ${schema.activeView === v.value ? 'bg-accent text-accent-ink' : 'text-ink hover:bg-surface'}`}
-            >
-              <span aria-hidden="true">{v.icon}</span> {v.label}
-            </button>
-          ))}
-        </div>
-
-        {/* Slider globale di granularità (Zoom semantico) */}
-        {schema.activeView !== 'caviardage' && (
-          <div className="flex items-center gap-3">
-            <label htmlFor="granularity" className="font-semibold">
-              Testo:
-            </label>
-            <input
-              id="granularity"
-              type="range"
-              min={0}
-              max={2}
-              step={1}
-              value={levelIndex}
-              onChange={(e) => apply(setGlobalGranularity(GRANULARITY_LEVELS[Number(e.target.value)] as Granularity))}
-              aria-valuetext={GRANULARITY_LABELS[schema.defaultGranularity]}
-              className="w-28 accent-accent"
-            />
-            <span className="w-32 whitespace-nowrap text-sm">{GRANULARITY_LABELS[schema.defaultGranularity]}</span>
-          </div>
-        )}
-
-        {/* Studio Attivo */}
-        {schema.activeView !== 'caviardage' && (
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="flex cursor-pointer items-center gap-2 font-semibold">
-              <input
-                type="checkbox"
-                className="h-5 w-5 accent-accent"
-                checked={settings.activeStudyMode}
-                onChange={(e) => updateSettings({ activeStudyMode: e.target.checked })}
-              />
-              Studio Attivo
-            </label>
-            {settings.activeStudyMode && (
-              <>
-                <Button className="min-h-9 px-3 py-1 text-sm" onClick={() => apply(revealAll(true), { history: false })}>
-                  Svela tutto
-                </Button>
-                <Button className="min-h-9 px-3 py-1 text-sm" onClick={() => apply(revealAll(false), { history: false })}>
-                  Nascondi tutto
-                </Button>
-              </>
-            )}
-          </div>
-        )}
-
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-line bg-surface px-4 py-3 print:hidden">
+        <label className="flex items-center gap-2 font-semibold" htmlFor="schema-type">
+          Tipo
+          <TypePicker value={schema.schemaType} onChange={(id) => apply(setSchemaType(id))} />
+        </label>
+        <span className="rounded-full bg-surface-2 px-3 py-1 text-sm">
+          {schema.mode === 'assist' ? '🖍 Costruisci tu: suggerimenti nel testo' : '✨ Bozza completa dell’AI'}
+        </span>
+        <Button variant="ghost" onClick={() => setShowSource((v) => !v)} disabled={schema.sources.length === 0}>
+          {showSource ? '◧ Nascondi testo' : '◧ Mostra testo'}
+        </Button>
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          <Button variant="ghost" onClick={editor.undo} disabled={!editor.canUndo} aria-label="Annulla" title="Annulla (Ctrl+Z)">
+          <Button variant="ghost" onClick={editor.undo} disabled={!editor.canUndo} title="Annulla (Ctrl+Z)">
             ↶ Annulla
           </Button>
-          <Button variant="ghost" onClick={editor.redo} disabled={!editor.canRedo} aria-label="Ripristina" title="Ripristina (Ctrl+Y)">
+          <Button variant="ghost" onClick={editor.redo} disabled={!editor.canRedo} title="Ripristina (Ctrl+Y)">
             ↷ Ripristina
           </Button>
-          <Button variant="primary" onClick={learnFromChanges} title="Confronta con la proposta iniziale e aggiorna il tuo profilo di stile">
-            Salva e aggiorna il mio stile
+          <ExportMenu
+            onDocx={downloadDocx}
+            onPng={type.editor === 'canvas' ? downloadPng : undefined}
+            onPrint={() => window.print()}
+            onJson={() => exportJson(schema)}
+          />
+          <Button variant="primary" onClick={learn} disabled={busy} title="Lo schema corretto diventa un esempio del tuo stile">
+            {busy ? 'Sto imparando…' : 'Salva e insegna al mio stile'}
           </Button>
         </div>
       </div>
 
-      {/* Vista attiva */}
-      {schema.activeView === 'maria_grid' && <MariaGridView schema={schema} apply={apply} activeStudyMode={settings.activeStudyMode} />}
-      {schema.activeView === 'caviardage' && <CaviardageView schema={schema} apply={apply} activeStudyMode={settings.activeStudyMode} />}
-      {schema.activeView === 'concept_graph' && <ConceptGraphView schema={schema} apply={apply} activeStudyMode={settings.activeStudyMode} />}
-
-      {feedback && <DiffFeedbackModal {...feedback} onClose={() => setFeedback(null)} />}
+      <div className={`grid gap-4 ${showSource && schema.sources.length ? 'lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]' : ''}`}>
+        <div className="min-w-0">
+          <SchemaView schema={schema} apply={apply} focusedId={focusedId} onFocusChange={setFocusedId} onExporterReady={onExporterReady} />
+        </div>
+        {showSource && schema.sources.length > 0 && (
+          <aside aria-label="Testo originale" className="max-h-[80vh] overflow-y-auto rounded-xl border border-line bg-surface p-4 print:hidden">
+            <h2 className="mb-2 text-lg font-semibold">Testo originale</h2>
+            <SourcePanel schema={schema} onAdd={addFromSource} />
+          </aside>
+        )}
+      </div>
       <Toast message={toast} />
+    </div>
+  );
+}
+
+function ExportMenu({ onDocx, onPng, onPrint, onJson }: { onDocx: () => void; onPng?: () => void; onPrint: () => void; onJson: () => void }) {
+  const [open, setOpen] = useState(false);
+  const item = 'block w-full rounded-md px-3 py-2 text-left hover:bg-surface-2';
+  return (
+    <div className="relative">
+      <Button onClick={() => setOpen((v) => !v)} aria-expanded={open}>
+        ⬇ Scarica
+      </Button>
+      {open && (
+        <div className="absolute right-0 z-30 mt-1 w-56 rounded-xl border border-line bg-surface p-1 shadow-lg" onClick={() => setOpen(false)}>
+          <button type="button" className={item} onClick={onDocx}>
+            Word (.docx)
+          </button>
+          {onPng && (
+            <button type="button" className={item} onClick={onPng}>
+              Immagine (.png)
+            </button>
+          )}
+          <button type="button" className={item} onClick={onPrint}>
+            Stampa o salva come PDF
+          </button>
+          <button type="button" className={item} onClick={onJson}>
+            File dell’app (.json)
+          </button>
+        </div>
+      )}
     </div>
   );
 }

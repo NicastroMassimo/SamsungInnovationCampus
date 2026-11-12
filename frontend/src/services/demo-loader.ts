@@ -1,14 +1,15 @@
 /**
- * DATASET DEMO "MARIA" (Modalità Offline / Demo-Safe)
- * ---------------------------------------------------
- * Lo schema demo è un file JSON identico a quello che produrrà il backend.
- * Permette di usare e presentare l'app senza connessione e senza crediti API.
+ * SCHEMA DI ESEMPIO (funziona offline, senza AI)
+ * ----------------------------------------------
+ * È un esempio GENERICO, scritto per mostrare l'app: non è lo stile di nessuno
+ * studente. Uno schema di esempio nello stile di Maria va ricavato da un suo
+ * schema vero, con il suo consenso (CLAUDE.md, regola 9), e non va su git.
  */
-import demoJson from '../data/demo/estetica-hegel.json';
+import demoJson from '../data/demo/esempio-generico.json';
 import { parseStudySchema, type StudySchema } from '../domain/study-schema';
 import { schemaRepository } from '../repositories/schema-repository';
 
-export const DEMO_SCHEMA_ID = 'schema_demo_hegel';
+export const DEMO_SCHEMA_ID = 'schema_demo_generico';
 
 export function getDemoSchema(): StudySchema {
   const parsed = parseStudySchema(demoJson);

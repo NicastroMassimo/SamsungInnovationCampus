@@ -1,166 +1,150 @@
-/**
- * Test del contratto dati, delle operazioni di modifica e del DiffCalculator.
- * Esegui con:  npm test
- */
+/** Test delle operazioni sullo schema, della disposizione sulla tela e del contratto. */
 import { produce } from 'immer';
 import { describe, expect, it } from 'vitest';
-import { parseStudySchema, type StudySchema } from '../../domain/study-schema';
-import { createMariaStyleProfile } from '../../domain/style-dna';
+import { CATALOG } from '../../domain/catalog';
+import { parseStudySchema, type SchemaElement, type StudySchema } from '../../domain/study-schema';
 import { getDemoSchema } from '../demo-loader';
-import { applyDiffToProfile, calculateDiff } from '../diff-calculator';
-import { createOfflineDraft, normalizeWord, tokenizeItalian } from '../offline-draft';
+import { countCorrections } from '../correction-stats';
+import { computeLayout } from '../layout';
+import { createManualSchema } from '../offline-draft';
 import {
-  addEdge,
-  addSubRow,
-  editCellText,
-  removeNodes,
-  setGlobalGranularity,
-  setOperator,
-  stepCellLevel,
-  toggleToken,
-  toggleTriggerQuestion,
+  addChild,
+  addLink,
+  insertLine,
+  mergeWithPrevious,
+  moveLines,
+  removeElement,
+  setCellText,
+  setParent,
+  setSchemaType,
+  shiftIndent,
+  splitLine,
+  tableSize,
+  updateText,
   type Recipe,
-} from '../schema-service';
+} from '../schema-ops';
+import { lineMarkers } from '../text-markers';
 
-const run = (s: StudySchema, ...recipes: Recipe[]) => recipes.reduce((acc, r) => produce(acc, r), s);
+const el = (id: string, text: string, indent: number, parentId: string | null = null): SchemaElement => ({ id, text, indent, parentId, kind: 'text' });
 
-describe('StudySchema (Zod)', () => {
-  it('il dataset demo di Maria rispetta il contratto', () => {
-    const demo = getDemoSchema();
-    expect(demo.blocks.length).toBeGreaterThan(0);
-    for (const b of demo.blocks) {
-      expect(b.mariaRow.centerConcept.variants.keyword).toBeTruthy();
-      expect(b.mariaRow.centerConcept.variants.full).toBeTruthy();
+function page(elements: SchemaElement[], schemaType = 'indented_page'): StudySchema {
+  return { formatVersion: 2, id: 's', title: 'T', createdAt: '', updatedAt: '', schemaType, mode: 'draft', sources: [], elements, links: [] };
+}
+
+const run = (schema: StudySchema, recipe: Recipe) => produce(schema, recipe);
+
+describe('contratto StudySchema', () => {
+  it('lo schema di esempio è valido', () => {
+    expect(getDemoSchema().elements.length).toBeGreaterThan(0);
+  });
+  it('rifiuta un tipo di schema che non è nel catalogo', () => {
+    const result = parseStudySchema({ ...getDemoSchema(), schemaType: 'inventato' });
+    expect(result.ok).toBe(false);
+  });
+});
+
+describe('editor di testo', () => {
+  const base = page([el('a', 'Ariosto', 0), el('b', 'ironia', 1, 'a')]);
+
+  it('il rientro decide il genitore', () => {
+    const next = run(base, shiftIndent('b', -1));
+    expect(next.elements[1].parentId).toBeNull();
+    expect(run(next, shiftIndent('b', 1)).elements[1].parentId).toBe('a');
+  });
+
+  it('Invio divide la riga; Backspace a inizio riga la riunisce', () => {
+    const split = run(base, splitLine('a', 3, 'n'));
+    expect(split.elements.map((e) => e.text)).toEqual(['Ari', 'osto', 'ironia']);
+    expect(run(split, mergeWithPrevious('n')).elements.map((e) => e.text)).toEqual(['Ariosto', 'ironia']);
+  });
+
+  it('trascinare più righe le sposta insieme, nello stesso ordine', () => {
+    const four = page([el('a', 'A', 0), el('b', 'B', 0), el('c', 'C', 0), el('d', 'D', 0)]);
+    expect(run(four, moveLines(['a', 'c'], 4)).elements.map((e) => e.id)).toEqual(['b', 'd', 'a', 'c']);
+    expect(run(four, moveLines(['d'], 0)).elements.map((e) => e.id)).toEqual(['d', 'a', 'b', 'c']);
+  });
+
+  it('una nuova riga prende il rientro di quella sopra', () => {
+    const next = run(base, insertLine('b', { id: 'c', text: 'Ferrara' }));
+    expect(next.elements[2]).toMatchObject({ id: 'c', indent: 1, parentId: 'a' });
+  });
+
+  it('togliere una riga non lascia figli orfani', () => {
+    const next = run(base, removeElement('a'));
+    expect(next.elements).toHaveLength(1);
+    expect(next.elements[0].parentId).toBeNull();
+  });
+
+  it('riscrivere una riga proposta dall’AI la rende dello studente', () => {
+    const ai = page([{ ...el('a', 'x', 0), origin: 'copied' }]);
+    expect(run(ai, updateText('a', 'y')).elements[0].origin).toBe('student');
+  });
+
+  it('numeri gerarchici per l’elenco numerato', () => {
+    const list = page([el('a', 'A', 0), el('b', 'B', 1), el('c', 'C', 1), el('d', 'D', 0)], 'numbered_list');
+    expect([...lineMarkers(list).values()]).toEqual(['1. ', '1.1. ', '1.2. ', '2. ']);
+  });
+});
+
+describe('tela e cambio di tipo', () => {
+  const map = page([el('r', 'centro', 0), el('x', 'ramo', 0, 'r'), el('y', 'altro', 0, 'r')], 'mind_map');
+
+  it('non si può attaccare un elemento a un suo discendente', () => {
+    expect(run(map, setParent('r', 'x')).elements[0].parentId).toBeNull();
+  });
+
+  it('una freccia non si duplica', () => {
+    const once = run(map, addLink('x', 'y'));
+    expect(run(once, addLink('x', 'y')).links).toHaveLength(1);
+  });
+
+  it('un nuovo ramo nasce dopo i discendenti del genitore', () => {
+    const next = run(map, addChild('r', { id: 'z', text: 'nuovo' }));
+    expect(next.elements.map((e) => e.id)).toEqual(['r', 'x', 'y', 'z']);
+  });
+
+  it('da mappa a pagina: rientro = profondità; da pagina a tabella: celle dalla gerarchia', () => {
+    const asPage = run(map, setSchemaType('indented_page'));
+    expect(asPage.elements.map((e) => e.indent)).toEqual([0, 1, 1]);
+    const asTable = run(map, setSchemaType('comparison_table'));
+    expect(asTable.elements.map((e) => e.cell)).toEqual([{ row: 0, col: 0 }, { row: 1, col: 0 }, { row: 2, col: 0 }]);
+  });
+
+  it('ogni tipo del catalogo ha una disposizione per tutti gli elementi', () => {
+    for (const type of CATALOG.filter((t) => t.editor === 'canvas')) {
+      const positions = computeLayout(map.elements, type.layout!);
+      expect(positions.size, type.id).toBe(3);
     }
   });
 
-  it("accetta il JSON d'esempio dell'architettura (subRows senza leftAnchor)", () => {
-    const demo = structuredClone(getDemoSchema()) as unknown as Record<string, unknown>;
-    const parsed = parseStudySchema(demo);
-    expect(parsed.ok).toBe(true);
-  });
-
-  it('rifiuta un JSON senza blocchi con un messaggio leggibile', () => {
-    const parsed = parseStudySchema({ id: 'x', title: 'x' });
-    expect(parsed.ok).toBe(false);
-    if (!parsed.ok) expect(parsed.error).toContain('blocks');
+  it('la posizione scelta dallo studente vince su quella automatica', () => {
+    const moved = page([{ ...el('r', 'centro', 0), position: { x: 999, y: 5 } }], 'mind_map');
+    expect(computeLayout(moved.elements, 'radial').get('r')).toEqual({ x: 999, y: 5 });
   });
 });
 
-describe('Operazioni di modifica', () => {
-  const demo = getDemoSchema();
-  const b1 = demo.blocks[0];
-
-  it('toggleToken inverte kept', () => {
-    const t = b1.caviardageTokens[1];
-    const next = run(demo, toggleToken(b1.id, t.id));
-    expect(next.blocks[0].caviardageTokens[1].kept).toBe(!t.kept);
-    expect(demo.blocks[0].caviardageTokens[1].kept).toBe(t.kept); // immutabile
-  });
-
-  it('slider globale imposta la granularità ovunque', () => {
-    const next = run(demo, setGlobalGranularity('full'));
-    expect(next.defaultGranularity).toBe('full');
-    expect(next.blocks.every((b) => b.mariaRow.centerConcept.activeLevel === 'full')).toBe(true);
-    expect(next.blocks.every((b) => b.graphRepresentation.nodes.every((n) => n.activeLevel === 'full'))).toBe(true);
-  });
-
-  it('[+]/[-] restano nei limiti', () => {
-    const ref = { kind: 'center' as const, blockId: b1.id };
-    const up = run(demo, stepCellLevel(ref, 1), stepCellLevel(ref, 1), stepCellLevel(ref, 1));
-    expect(up.blocks[0].mariaRow.centerConcept.activeLevel).toBe('full');
-    const down = run(up, stepCellLevel(ref, -1), stepCellLevel(ref, -1), stepCellLevel(ref, -1));
-    expect(down.blocks[0].mariaRow.centerConcept.activeLevel).toBe('keyword');
-  });
-
-  it('editCellText modifica solo la variante del livello attivo', () => {
-    const next = run(demo, editCellText({ kind: 'center', blockId: b1.id }, 'attacchi ++'));
-    expect(next.blocks[0].mariaRow.centerConcept.variants.keyword).toBe('attacchi ++');
-    expect(next.blocks[0].mariaRow.centerConcept.variants.full).toBe(b1.mariaRow.centerConcept.variants.full);
-  });
-
-  it('removeNodes elimina anche le frecce collegate', () => {
-    const next = run(demo, removeNodes(b1.id, ['b1_n2']));
-    const g = next.blocks[0].graphRepresentation;
-    expect(g.nodes.some((n) => n.id === 'b1_n2')).toBe(false);
-    expect(g.edges.some((e) => e.source === 'b1_n2' || e.target === 'b1_n2')).toBe(false);
-  });
-
-  it('addEdge non duplica una freccia esistente', () => {
-    const next = run(demo, addEdge(b1.id, 'b1_n1', 'b1_n2'));
-    expect(next.blocks[0].graphRepresentation.edges.length).toBe(b1.graphRepresentation.edges.length);
+describe('tabelle', () => {
+  it('scrivere in una cella vuota la crea, svuotarla la toglie', () => {
+    const table = run(page([], 'comparison_table'), setCellText({ row: 1, col: 2 }, 'Tasso'));
+    expect(tableSize(table)).toEqual({ rows: 2, cols: 3 });
+    expect(run(table, setCellText({ row: 1, col: 2 }, '')).elements).toHaveLength(0);
   });
 });
 
-describe('DiffCalculator', () => {
-  const demo = getDemoSchema();
-  const b1 = demo.blocks[0];
-
-  it('nessuna modifica = zero cambiamenti', () => {
-    expect(calculateDiff(demo, demo).totalChanges).toBe(0);
+describe('correzioni e schema senza AI', () => {
+  it('conta aggiunte, tolte, cambiate e spostate', () => {
+    const initial = page([el('a', 'A', 0), el('b', 'B', 0), el('c', 'C', 0)]);
+    let current = run(initial, updateText('a', 'A2'));
+    current = run(current, shiftIndent('b', 1));
+    current = run(current, removeElement('c'));
+    current = run(current, insertLine(null, { id: 'n', text: 'nuova' }));
+    expect(countCorrections(initial, current)).toMatchObject({ added: 1, removed: 1, changed: 1, moved: 1 });
   });
 
-  it('rileva parole, testi, simboli, domande e granularità', () => {
-    const struckToken = b1.caviardageTokens.find((t) => !t.kept)!;
-    const edited = run(
-      demo,
-      toggleToken(b1.id, struckToken.id),
-      editCellText({ kind: 'anchor', blockId: b1.id }, 'G. Hegel'),
-      setOperator(b1.id, '≠'),
-      toggleTriggerQuestion(b1.id), // da domanda a risposta esplicita
-      addSubRow(b1.id),
-      setGlobalGranularity('full'),
-    );
-    const diff = calculateDiff(demo, edited);
-    expect(diff.tokensReactivated).toContain(struckToken.text);
-    expect(diff.textEdits.some((e) => e.after === 'G. Hegel')).toBe(true);
-    expect(diff.operatorChanges[0]).toMatchObject({ before: '→', after: '≠' });
-    expect(diff.triggerQuestionsRemoved).toBe(1);
-    expect(diff.rowsAdded).toBe(1);
-    expect(diff.granularityPreference).toBe('full_discourse');
-  });
-
-  it('aggiorna lo Style DNA locale con esempi few-shot', () => {
-    const edited = run(demo, setOperator(b1.id, '='), editCellText({ kind: 'center', blockId: b1.id }, 'attacchi duri'));
-    const diff = calculateDiff(demo, edited);
-    const { profile, learned } = applyDiffToProfile(createMariaStyleProfile(), diff, edited);
-    expect(profile.symbolUsage['=']).toBe(1);
-    expect(profile.fewShotExamples).toHaveLength(1);
-    expect(profile.fewShotExamples[0].sourceParagraph).toBe(b1.sourceParagraph);
-    expect(profile.diffHistory).toHaveLength(1);
-    expect(learned.length).toBeGreaterThan(0);
-  });
-});
-
-describe('Bozza offline', () => {
-  it('separa elisioni e punteggiatura', () => {
-    expect(tokenizeItalian("Per Hegel l'arte è bella, dell'Oriente.")).toEqual(['Per', 'Hegel', "l'", 'arte', 'è', 'bella', ',', "dell'", 'Oriente', '.']);
-  });
-
-  it('barra le parole vuote e produce uno schema valido', () => {
-    const draft = createOfflineDraft(["L'arte è la prima forma dello spirito assoluto."], { title: 'Test' });
-    expect(parseStudySchema(draft).ok).toBe(true);
-    const kept = draft.blocks[0].caviardageTokens.filter((t) => t.kept).map((t) => t.text);
-    expect(kept).toEqual(['arte', 'prima', 'forma', 'spirito', 'assoluto']);
-    expect(draft.blocks[0].mariaRow.leftAnchor).toBe('arte');
-  });
-
-  it('normalizza le parole evidenziate sul PDF', () => {
-    expect(normalizeWord("l'arte")).toBe('arte');
-    expect(normalizeWord('Estetico,')).toBe('estetico');
-    expect(normalizeWord("dell'")).toBe('');
-  });
-
-  it('con parole chiave scelte sul PDF tiene solo quelle', () => {
-    const draft = createOfflineDraft(
-      [{ text: "Hegel muove gli attacchi più duri contro l'arte romantica.", keywords: ['Hegel', 'attacchi', 'duri', "l'arte"] }],
-      {
-        title: 'Test',
-      },
-    );
-    const kept = draft.blocks[0].caviardageTokens.filter((t) => t.kept).map((t) => t.text);
-    expect(kept).toEqual(['Hegel', 'attacchi', 'duri', 'arte']);
-    expect(draft.blocks[0].mariaRow.leftAnchor).toBe('Hegel');
-    expect(draft.blocks[0].mariaRow.centerConcept.variants.keyword).toBe('attacchi duri arte');
+  it('senza AI lo schema parte dalle parole evidenziate, con il testo accanto', () => {
+    const schema = createManualSchema([{ text: 'Hegel critica il romanticismo.', keywords: ['Hegel'] }], { title: 'T', schemaType: 'bullet_list' });
+    expect(schema.elements.map((e) => e.text)).toEqual(['Hegel']);
+    expect(schema.sources[0].text).toContain('romanticismo');
+    expect(parseStudySchema(schema).ok).toBe(true);
   });
 });

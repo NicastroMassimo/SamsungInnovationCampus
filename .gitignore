@@ -1,0 +1,18 @@
+# Variabili d'ambiente e chiavi API (MAI committare su Git)
+.env
+.env.local
+
+# Virtual environment Python
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Dati grezzi privati non anonimizzati
+data/raw/
+
+#grafo grapifhy
+graphify-out/

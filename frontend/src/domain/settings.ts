@@ -6,8 +6,6 @@
  * La spaziatura è a preset coerenti: aumentare solo lo spazio tra le lettere
  * senza aumentare quello tra le parole può peggiorare la lettura.
  */
-import type { Granularity, ViewType } from './study-schema';
-
 export type FontChoice = 'lexend' | 'atkinson' | 'opendyslexic' | 'system';
 export type FontSize = 'm' | 'l' | 'xl' | 'xxl';
 export type SpacingPreset = 'standard' | 'ampia' | 'molto_ampia';
@@ -19,10 +17,8 @@ export interface AppSettings {
   fontSize: FontSize;
   spacing: SpacingPreset;
   theme: ThemeChoice;
-  defaultView: ViewType;
-  defaultGranularity: Granularity;
-  /** Studio Attivo: le risposte alle domande-trigger partono nascoste. */
-  activeStudyMode: boolean;
+  /** Profilo di stile usato per i nuovi schemi (uno per studente sullo stesso dispositivo). */
+  activeStyleProfileId?: string;
   /** Riduce animazioni e transizioni (WCAG / COGA: meno distrazioni). */
   reduceMotion: boolean;
 }
@@ -33,9 +29,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   fontSize: 'l',
   spacing: 'ampia',
   theme: 'crema',
-  defaultView: 'maria_grid',
-  defaultGranularity: 'keyword',
-  activeStudyMode: true,
   reduceMotion: false,
 };
 

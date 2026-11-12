@@ -6,19 +6,21 @@
  * 2. PDF.js estrae paragrafi e posizioni, salvati in IndexedDB.
  * 3. Fase dimostrativa sul PDF vero: si scelgono paragrafi/capitoli e si
  *    evidenziano le parole chiave direttamente sulle pagine.
- * 4. "Salva e continua": si crea lo schema (AI se il backend è collegato,
- *    altrimenti bozza offline) e si passa all'editor con le 3 viste.
+ * 4. Si sceglie il tipo di schema (di default quello del proprio stile) e quanto
+ *    deve fare l'AI: bozza completa, oppure solo suggerimenti e lo schema lo
+ *    costruisce lo studente. Se l'AI non risponde lo si dice chiaramente e lo
+ *    studente può decidere di continuare a mano.
  */
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { generateSchema, isBackendConfigured } from '../../api/backend-client';
 import { navigate } from '../../hooks/useHashRoute';
-import { useSettings } from '../../hooks/useSettings';
 import { documentRepository } from '../../repositories/document-repository';
 import { schemaRepository } from '../../repositories/schema-repository';
 import { styleProfileRepository } from '../../repositories/style-repository';
-import { createOfflineDraft } from '../../services/offline-draft';
-import { newId } from '../../services/schema-service';
+import { createManualSchema } from '../../services/offline-draft';
+import { newId } from '../../services/schema-ops';
 import { Button, Card } from '../common/ui';
+import { TypePicker } from '../editors/TypePicker';
 import type { SelectableParagraph, SelectionMode } from './PdfSelector';
 
 // PDF.js è pesante: il visualizzatore viene caricato solo quando serve.
@@ -32,10 +34,10 @@ interface Paragraph extends SelectableParagraph {
 type UploadState =
   { kind: 'idle' } | { kind: 'loading'; message: string } | { kind: 'done'; fileName: string; detail: string } | { kind: 'error'; message: string };
 
-const MAX_PARAGRAPHS = 40;
+// Oltre questo numero di parole il backend divide il testo in più richieste all'AI (vedi llm_client.py)
+const WORDS_PER_AI_CALL = 4000;
 
 export function PdfImporter({ documentId }: { documentId?: string }) {
-  const { settings } = useSettings();
   const [paragraphs, setParagraphs] = useState<Paragraph[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [keywords, setKeywords] = useState<Map<string, Set<number>>>(new Map());
@@ -49,6 +51,9 @@ export function PdfImporter({ documentId }: { documentId?: string }) {
   const [pasteStatus, setPasteStatus] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [schemaType, setSchemaType] = useState<string | null>(null);
+  const [aiMode, setAiMode] = useState<'draft' | 'assist'>('draft');
+  const [aiError, setAiError] = useState<string | null>(null);
   const selectionRef = useRef<HTMLDivElement>(null);
 
   /** Mostra il PDF (o l'elenco) appena caricato e ci porta lo sguardo. */
@@ -136,28 +141,33 @@ export function PdfImporter({ documentId }: { documentId?: string }) {
   // Selezione: paragrafi, capitoli, pagine, parole chiave
   // ---------------------------------------------------------------------
 
-  const flash = (msg: string) => {
-    setNotice(msg);
-    setTimeout(() => setNotice(null), 3500);
-  };
-
   /** Seleziona (o deseleziona, se sono già tutti scelti) un gruppo di paragrafi. */
   const toggleGroup = (keys: string[]) =>
     setSelected((prev) => {
       const next = new Set(prev);
       if (keys.every((k) => next.has(k))) keys.forEach((k) => next.delete(k));
-      else
-        for (const k of keys) {
-          if (next.size >= MAX_PARAGRAPHS) {
-            flash(`Puoi scegliere al massimo ${MAX_PARAGRAPHS} paragrafi per schema.`);
-            break;
-          }
-          next.add(k);
-        }
+      else keys.forEach((k) => next.add(k));
       return next;
     });
 
   const toggleParagraph = (key: string) => toggleGroup([key]);
+  const selectAll = () => setSelected(new Set(paragraphs.map((p) => p.key)));
+
+  // La barra di selezione sparisce quando si scorre verso il basso (per vedere tutto il PDF)
+  // e ricompare appena si torna un po' su.
+  const [barHidden, setBarHidden] = useState(false);
+  useEffect(() => {
+    let lastY = window.scrollY;
+    const onScroll = () => {
+      const y = window.scrollY;
+      const top = selectionRef.current?.getBoundingClientRect().top ?? 0;
+      if (y > lastY + 4 && top < 0) setBarHidden(true);
+      else if (y < lastY - 4 || top >= 0) setBarHidden(false);
+      lastY = y;
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
 
   /** Capitolo = un titolo + tutti i paragrafi che lo seguono fino al titolo successivo. */
   const chapters = useMemo(() => {
@@ -205,43 +215,51 @@ export function PdfImporter({ documentId }: { documentId?: string }) {
     [paragraphs, selected, keywords],
   );
   const keywordCount = chosen.reduce((n, p) => n + p.keywords.length, 0);
+  const wordCount = chosen.reduce((n, p) => n + p.text.split(/\s+/).filter(Boolean).length, 0);
+
+  // Il tipo di schema parte da quello del profilo di stile attivo
+  useEffect(() => {
+    void styleProfileRepository.getActive().then((p) => setSchemaType((t) => t ?? p.schemaType));
+  }, []);
 
   const createSchema = async () => {
-    if (!chosen.length) return;
+    if (!chosen.length || !schemaType) return;
     setBusy(true);
+    setAiError(null);
     const schemaTitle = title.trim() || 'Nuovo schema';
-    await styleProfileRepository.ensureDefaults();
-    const profile = await styleProfileRepository.get('style_maria_v1');
+    const profile = await styleProfileRepository.getActive();
     try {
-      if (isBackendConfigured() && profile) {
-        setNotice('Sto generando lo schema con l’AI…');
-        try {
-          const schema = await generateSchema({
-            title: schemaTitle,
-            paragraphs: chosen.map((p) => p.text),
-            userKeywords: chosen.map((p) => p.keywords),
-            sourceDocumentId: sourceId,
-            styleProfile: profile,
-          });
-          await schemaRepository.create(schema, 'ai');
-          navigate({ page: 'editor', schemaId: schema.id });
-          return;
-        } catch (err) {
-          setNotice(`Backend non raggiungibile (${(err as Error).message}): creo una bozza offline.`);
-        }
-      }
-      const draft = createOfflineDraft(chosen, {
+      setNotice(
+        aiMode === 'draft'
+          ? 'Sto preparando la bozza nel tuo stile… (un capitolo lungo può richiedere qualche minuto)'
+          : 'Sto cercando le parole da suggerirti…',
+      );
+      const schema = await generateSchema({
         title: schemaTitle,
+        paragraphs: chosen.map((p) => p.text),
+        userKeywords: chosen.map((p) => p.keywords),
         sourceDocumentId: sourceId,
-        styleProfileId: profile?.id,
-        activeView: settings.defaultView,
-        granularity: settings.defaultGranularity,
+        styleProfile: profile,
+        schemaType,
+        mode: aiMode,
       });
-      await schemaRepository.create(draft, 'offline_draft');
-      navigate({ page: 'editor', schemaId: draft.id });
+      await schemaRepository.create(schema, 'ai');
+      navigate({ page: 'editor', schemaId: schema.id });
+    } catch (err) {
+      setNotice(null);
+      setAiError((err as Error).message);
     } finally {
       setBusy(false);
     }
+  };
+
+  /** Scelta esplicita dello studente: niente AI, lo schema si costruisce dal testo. */
+  const createManually = async () => {
+    if (!chosen.length || !schemaType) return;
+    const profile = await styleProfileRepository.getActive();
+    const schema = createManualSchema(chosen, { title: title.trim() || 'Nuovo schema', schemaType, sourceDocumentId: sourceId, styleProfileId: profile.id });
+    await schemaRepository.create(schema, 'offline_draft');
+    navigate({ page: 'editor', schemaId: schema.id });
   };
 
   // Paragrafi raggruppati per pagina (vista elenco)
@@ -259,8 +277,7 @@ export function PdfImporter({ documentId }: { documentId?: string }) {
 
       {!isBackendConfigured() && (
         <p className="rounded-lg border border-line bg-target px-4 py-3">
-          <strong>Modalità offline:</strong> l'AI non è ancora collegata. Creerò una <strong>bozza</strong> con le tue parole chiave (o, se non ne scegli, con
-          le parole vuote già barrate), che puoi completare a mano nelle 3 viste.
+          <strong>Senza AI:</strong> il backend non è collegato. Potrai costruire lo schema a mano, con il testo accanto e le parole che evidenzi sul PDF.
         </p>
       )}
 
@@ -289,8 +306,10 @@ export function PdfImporter({ documentId }: { documentId?: string }) {
 
       {paragraphs.length > 0 && (
         <div ref={selectionRef} className="flex scroll-mt-4 flex-col gap-4">
-          {/* Barra strumenti fissa in alto mentre si scorre il PDF */}
-          <div className="sticky top-0 z-30 flex flex-col gap-3 rounded-xl border border-line bg-surface px-4 py-3 shadow-sm">
+          {/* Barra strumenti in alto: si nasconde scorrendo verso il basso, ricompare tornando su */}
+          <div
+            className={`sticky top-0 z-30 flex flex-col gap-3 rounded-xl border border-line bg-surface px-4 py-3 shadow-sm transition-transform duration-200 ${barHidden ? 'pointer-events-none -translate-y-[110%]' : ''}`}
+          >
             <div className="flex flex-wrap items-center gap-3">
               <h2 className="text-xl font-semibold">2. Scegli cosa schematizzare</h2>
               {pdfFile && (
@@ -315,14 +334,22 @@ export function PdfImporter({ documentId }: { documentId?: string }) {
               <p className="text-sm text-ink-soft">
                 {mode === 'paragraphs'
                   ? 'Clicca sui paragrafi del PDF per sceglierli. Sui titoli trovi “📑 Seleziona capitolo”.'
-                  : 'Clicca sulle parole importanti per evidenziarle: resteranno visibili nello schema, le altre verranno barrate.'}
+                  : 'Clicca sulle parole importanti per evidenziarle: entreranno di sicuro nello schema.'}
               </p>
             )}
 
             <div className="flex flex-wrap items-end gap-3">
               <p className="font-semibold" aria-live="polite">
                 {chosen.length} {chosen.length === 1 ? 'paragrafo' : 'paragrafi'} · {keywordCount} {keywordCount === 1 ? 'parola chiave' : 'parole chiave'}
+                {wordCount > WORDS_PER_AI_CALL && (
+                  <span className="block text-sm font-normal text-ink-soft">
+                    {wordCount.toLocaleString('it-IT')} parole: l’AI le leggerà in {Math.ceil(wordCount / WORDS_PER_AI_CALL)} parti, può volerci qualche minuto.
+                  </span>
+                )}
               </p>
+              <button type="button" onClick={selectAll} className="rounded-md px-2 py-1 text-sm font-semibold text-accent hover:bg-surface-2">
+                {pdfFile ? 'Seleziona tutto il PDF' : 'Seleziona tutto'}
+              </button>
               {chosen.length > 0 && (
                 <button type="button" onClick={clearSelection} className="rounded-md px-2 py-1 text-sm text-danger hover:bg-surface-2">
                   Annulla selezione
@@ -332,10 +359,29 @@ export function PdfImporter({ documentId }: { documentId?: string }) {
                 <span className="text-sm font-semibold">Titolo dello schema</span>
                 <input value={title} onChange={(e) => setTitle(e.target.value)} className="rounded-lg border border-line bg-paper px-3 py-2" />
               </label>
-              <Button variant="primary" onClick={createSchema} disabled={busy || chosen.length === 0}>
-                Salva e continua →
+            </div>
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="flex flex-col gap-1">
+                <span className="text-sm font-semibold">Tipo di schema</span>
+                {schemaType && <TypePicker id="new-schema-type" value={schemaType} onChange={setSchemaType} />}
+              </label>
+              <div role="radiogroup" aria-label="Quanto deve fare l'AI" className="flex flex-wrap gap-2">
+                <ModeButton active={aiMode === 'draft'} onClick={() => setAiMode('draft')} icon="✨" label="Bozza completa" />
+                {/* Modalità "assistenza alla costruzione": per ora visibile ma non attiva, va discussa nel gruppo prima di provarla */}
+                <ModeButton active={false} onClick={() => undefined} icon="🖍" label="Suggerimenti, costruisco io (presto)" disabled />
+              </div>
+              <Button variant="primary" className="ml-auto" onClick={createSchema} disabled={busy || chosen.length === 0 || !isBackendConfigured()}>
+                {busy ? 'Ci sto lavorando…' : 'Crea lo schema →'}
+              </Button>
+              <Button onClick={createManually} disabled={busy || chosen.length === 0}>
+                Faccio da solo, senza AI
               </Button>
             </div>
+            {aiError && (
+              <p role="alert" className="rounded-lg border border-danger px-3 py-2 text-danger">
+                L’AI non ha potuto creare lo schema: {aiError} Puoi riprovare, oppure scegliere «Faccio da solo, senza AI».
+              </p>
+            )}
             {notice && (
               <p role="status" className="rounded-lg bg-accent-soft px-3 py-2">
                 {notice}
@@ -386,14 +432,16 @@ export function PdfImporter({ documentId }: { documentId?: string }) {
   );
 }
 
-function ModeButton({ active, onClick, icon, label }: { active: boolean; onClick: () => void; icon: string; label: string }) {
+function ModeButton({ active, onClick, icon, label, disabled }: { active: boolean; onClick: () => void; icon: string; label: string; disabled?: boolean }) {
   return (
     <button
       type="button"
       role="radio"
       aria-checked={active}
+      disabled={disabled}
+      title={disabled ? 'Non ancora disponibile: ne stiamo discutendo nel gruppo' : undefined}
       onClick={onClick}
-      className={`rounded-lg border-2 px-4 py-2 font-semibold ${active ? 'border-accent bg-accent text-accent-ink' : 'border-line bg-surface text-ink hover:bg-surface-2'}`}
+      className={`rounded-lg border-2 px-4 py-2 font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${active ? 'border-accent bg-accent text-accent-ink' : 'border-line bg-surface text-ink hover:bg-surface-2'}`}
     >
       <span aria-hidden="true">{icon}</span> {label}
     </button>

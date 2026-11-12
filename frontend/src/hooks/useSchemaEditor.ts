@@ -2,17 +2,17 @@
  * STATO DELL'EDITOR
  * -----------------
  * Carica uno schema da IndexedDB e offre:
- *   - apply(recipe):   applica una modifica (vedi services/schema-service.ts)
+ *   - apply(recipe):   applica una modifica (vedi services/schema-ops.ts)
  *   - undo / redo:     annulla e ripristina (fino a 100 passi)
  *   - autosalvataggio: dopo 600 ms di inattività la versione corrente va in IndexedDB
  *
- * Le azioni "di studio" (svelare risposte, cambiare vista) usano
- * `{ history: false }` così non riempiono la cronologia dell'annulla.
+ * Le modifiche continue (scrivere in una riga, spostare più nodi insieme) usano
+ * `{ history: false }` dopo la prima, così Annulla torna indietro di un passo intero.
  */
 import { produce } from 'immer';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { StudySchema } from '../domain/study-schema';
-import type { Recipe } from '../services/schema-service';
+import type { Recipe } from '../services/schema-ops';
 import { schemaRepository } from '../repositories/schema-repository';
 
 const MAX_HISTORY = 100;

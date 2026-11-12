@@ -1,6 +1,8 @@
 # CLAUDE.md — Guida per Agenti AI (Samsung Innovation Campus 2026 - Gruppo 5)
 
-Questo file fornisce il contesto completo del progetto, le decisioni architetturali vincolanti e le convenzioni di sviluppo per qualsiasi agente AI (Antigravity, Claude Code, ecc.) che lavora su questo repository.
+Questo file fornisce il contesto del progetto, i fatti verificati sui dati reali e le convenzioni di sviluppo per qualsiasi agente AI (Antigravity, Claude Code, ecc.) che lavora su questo repository.
+
+> **Attenzione (revisione dell'11 novembre 2026).** Le versioni precedenti di questo file e dei documenti di progetto descrivevano lo "Stile Maria" come *griglia a 3 colonne + svuotamento sintattico + domande-trigger sistematiche con risposta nascosta, senza frecce*. Quella descrizione era stata generata da un assistente AI e **non corrisponde agli schemi reali di Maria**. Fa fede solo la sezione 2 di questo file, misurata sui suoi PDF. Se un altro documento la contraddice, il documento è superato.
 
 ---
 
@@ -9,65 +11,117 @@ Questo file fornisce il contesto completo del progetto, le decisioni architettur
 - **Tema:** Tecnologia per l'inclusione — **Apprendimento inclusivo per studenti con DSA**.
 - **Scadenza Consegna Project Work:** **7 Dicembre 2026** (Closing Event: **16 Dicembre 2026**).
 - **Team (Gruppo 5):**
-  - **Elio Torraj** (Magistrale AI, UniPi)
-  - **Massimo Nicastro** (Triennale Informatica, UniPi)
-  - **Valentina Mandolfo** (Ing. Biomedica, UniPi)
-  - **Davide Malloggi** (Ing. Elettronica, UniPi)
+  - **Elio Torraj** (Magistrale AI, UniPi) — backend, esperimenti
+  - **Massimo Nicastro** (Triennale Informatica, UniPi) — frontend
+  - **Valentina Mandolfo** (Ing. Biomedica, UniPi) — design, presentazione
+  - **Davide Malloggi** (Ing. Elettronica, UniPi) — design, presentazione
 
-### Cosa rende unico questo progetto (Da NON perdere mai di vista)
-Non stiamo costruendo un semplice generatore di mappe concettuali standard (come *Algor Education*). Il nostro progetto risolve due problemi specifici:
-1. **Adattamento allo stile idiosincratico dello studente DSA (Caso studio principale: "Stile Maria"):**
-   - Maria non usa alberi di rettangoli e frecce, ma un **metodo ibrido** composto da:
-     - **Caviardage / Svuotamento sintattico:** cancellazione di articoli, preposizioni e verbi ausiliari lasciando solo i concetti portanti e operatori simbolici (`=`, `≠`, `+`, `//`, `→`).
-     - **Griglia spaziale a 3 colonne:** `Ancora (es. Autore/Tema)` a sinistra | `Concetto/Azione` al centro | `Conseguenza/Target` a destra.
-     - **Domande-Trigger tra parentesi:** invece di scrivere subito il complemento chiave, inserisce una domanda attiva (es. `(da chi?)`, `(contro cosa?)`, `(quale?)`) con risposta nascosta per costringersi a ricordare attivamente durante la ripetizione.
-2. **Risoluzione del "Paradosso Pedagogico" e Modificabilità Zero-Prompt:**
-   - Lo schema proposto dall'AI deve essere modificabile all'istante con un clic/drag offline (senza rifare prompt).
-   - Quando l'utente modifica lo schema nell'editor e salva, il sistema calcola il **diff** tra lo schema proposto dall'AI e quello modificato dall'utente per aggiornare il suo profilo di stile (`Style DNA` + esempi *Few-Shot*).
+### Cosa valuta Samsung
+Non un prodotto finito né un piano di mercato. Valuta che **la direzione sia ragionata e sostenuta da fatti ed esperimenti**, e che ci sia una buona *customer journey*. Un esperimento misurato su dati reali vale più di una funzionalità in più.
+
+### L'idea
+Ogni studente con DSA costruisce i propri schemi in un modo personale, e gli strumenti esistenti (es. *Algor Education*) impongono a tutti la stessa mappa a rettangoli e frecce. Il progetto vuole:
+1. **Adattarsi allo stile reale dello studente**, imparandolo dai suoi schemi già fatti (coppie *testo originale → schema*).
+2. **Rendere lo schema modificabile all'istante**, con un clic o un trascinamento, offline e senza riscrivere prompt.
+3. **Imparare dalle correzioni**: la differenza tra proposta dell'AI e versione corretta dallo studente deve migliorare le proposte successive.
+
+### Scenario della demo
+Maria carica un capitolo mai visto, ottiene uno schema nel suo stile, lo corregge in pochi minuti. Poi la stessa prova con un secondo studente che ha uno stile diverso.
 
 ---
 
-## 2. Stack Tecnologico Vincolante
+## 2. Lo stile reale di Maria (misurato, non ipotizzato)
+
+Misure su 7 fascicoli reali: circa 100.000 parole di appunti originali, 11.400 parole di schemi, 4.300 righe di schema.
+
+| Aspetto | Cosa si osserva |
+| :--- | :--- |
+| **Quanto tiene** | Circa l'**11%** delle parole del testo (dal 7% al 22% secondo il fascicolo). Tenere solo nomi, aggettivi e verbi ne lascerebbe circa metà: Maria **sceglie quali fatti tenere**, non "toglie le parole grammaticali". |
+| **Da dove prende le parole** | Circa il **92%** delle parole dello schema compare identico nel testo originale. Lo schema è una *selezione* di parole del testo, quasi mai una riscrittura. |
+| **Disposizione sulla pagina** | **Rientri liberi**, non colonne. Il 43% delle righe ha un solo gruppo di parole, il 41% due, il 14% tre. Metà delle righe parte dal margine sinistro, le altre da rientri variabili. In media 2–3 parole per riga. |
+| **Domande tra parentesi** | Rare: circa **1,7 ogni 100 righe** (74 in tutto), es. `(come?)`, `(di cosa?)`, `(perché va via?)`. |
+| **Simboli** | Rari: `+` 57 volte, `=` 20, `→` 9, `//` 9, `≠` 6 su 4.300 righe. Usa anche `x` per "per" e `no` per "non". |
+| **Frecce** | **Ci sono**: disegnate a mano in almeno due fascicoli, anche ramificate. |
+| **Griglia** | Rientri **e** spazi tra gruppi sulla stessa riga seguono la stessa griglia di 36 pt (come i TAB di Word): i gruppi stanno quasi sempre 1–3 passi dopo il precedente. |
+| **Pallini** | Presenti in 4 fascicoli su 7 (219 in Vuoto 1, 114 in Vuoto 2, 57 in Vuoto 12, 33 in Vuoto 13), assenti negli altri. Lo stile cambia anche tra materie. |
+| **Quantità per fascicolo** | Dal 6,3% (Tasso) al 21,5% (musica) delle parole del testo. |
+
+### Come Maria usa gli schemi
+- **Costruire lo schema è il suo modo di studiare.** Uno strumento che glielo consegna già fatto rischia di toglierle la parte in cui impara.
+- **All'esame porta il foglio** e lo guarda di sfuggita: una parola o una domanda le fa ripartire la frase.
+- **La domanda tra parentesi è già l'appunto**: è il gancio che le ricorda il resto. Non è una risposta da nascondere e poi svelare.
+
+### Domanda aperta (da decidere con una prova, non a tavolino)
+Quanto deve fare l'AI? Due varianti da far provare a Maria:
+- **Bozza completa:** l'AI propone lo schema intero, Maria corregge.
+- **Assistenza alla costruzione:** l'AI evidenzia le parole candidate sul testo, Maria sceglie e dispone.
+
+### Altri studenti
+Un secondo caso disponibile usa **mappe mentali radiali con frasi quasi complete** (stile opposto). Il sistema non deve assumere lo stile di Maria come predefinito universale.
+
+---
+
+## 3. Stack Tecnologico e architettura (aggiornata il 12 novembre 2026)
+
+### Direzione decisa
+- **Generale, non solo Maria.** Il sistema deve imparare lo stile di qualunque studente (pagina a rientri, elenchi, mappe mentali e concettuali, linee del tempo, tabelle, tela libera con immagini) **senza scrivere codice per ogni stile**.
+- **Un solo modello dati per tutti i tipi.** Lo schema è un insieme di *elementi* (testo, domanda, titolo, immagine) con proprietà facoltative: genitore, rientro, frecce con etichetta, data, cella, posizione, aspetto, provenienza. Un **tipo di schema** è solo un modo di disporli: si cambia tipo senza perdere dati.
+- **Catalogo dei tipi** in `backend/app/schemas/catalog.py` e `frontend/src/domain/catalog.ts` (stessi `id`, un test lo controlla). Aggiungere un tipo = una voce per parte.
+- **Tre editor coprono tutto il catalogo:** testo "tipo Word" (`TextEditor`), tela (`CanvasEditor`, `@xyflow/react`), tabella (`TableEditor`). Lo schema si **corregge a mano, non si rigenera**. Download in Word (.docx), PNG, stampa/PDF.
+- **Scelta dello stile** (`StylePage`): lo studente carica testo + schema già fatti → l'AI descrive lo stile e propone 3 tipi con anteprima sul suo testo (accanto al suo schema vero dello stesso brano) → può chiederne altri → se nessuno va bene descrive a parole il suo schema ideale (anche a voce o con pulsanti rapidi).
+- **Tipo scelto + indicazioni + misure + esempi entrano in OGNI generazione.**
+- **Due varianti da far provare a Maria:** *bozza completa* (`mode: "draft"`, attiva) e *assistenza alla costruzione* (`mode: "assist"`: l'AI evidenzia le parole nel testo, lo studente le clicca e dispone). La seconda è implementata nel backend ma **disattivata nell'interfaccia** finché il gruppo non la discute (nella prova del 12/11 si bloccava prima di chiamare l'AI).
+- **Immagini:** solo importate dal dispositivo. Generarle con l'AI è uno sviluppo futuro.
 
 ### Frontend (`/frontend`)
-- **Framework:** `React 18` + `TypeScript` + `Vite` (NON usare Vanilla TypeScript manipolando il DOM manualmente).
-- **Styling:** `Tailwind CSS` con attenzione all'accessibilità DSA (font ad alta leggibilità come *Lexend* / *OpenDyslexic*, contrasto morbido, spaziatura generosa).
-- **Viste Editor (basate sullo stesso JSON `StudySchema`):**
-  1. `MariaGridView`: Componenti React/HTML su griglia CSS a 3 colonne con editing inline e toggle delle domande-trigger.
-  2. `CaviardageView`: Testo originale tokenizzato dove ogni parola è cliccabile per barrarla/riattivarla (`kept: true/false`).
-  3. `ConceptGraphView`: Libreria **`@xyflow/react` (React Flow)** con Custom Nodes HTML (NON usare `Cytoscape.js` perché disegna su `<canvas>` e impedisce l'editing HTML inline agevole e il caviardage).
-- **Storage Locale (Local-First):** `Dexie.js` (`IndexedDB`) incapsulato dietro il **Repository Pattern**.
-- **Validazione Client:** `Zod`.
+- `React 18` + `TypeScript` + `Vite`, `Tailwind CSS`, `Dexie.js` dietro il Repository Pattern, `Zod`, `@xyflow/react`, `docx`, `html-to-image`.
+- Contratto: `src/domain/study-schema.ts`. Operazioni di modifica: `src/services/schema-ops.ts`. Disposizione automatica sulla tela: `src/services/layout.ts`.
+- Più profili di stile sullo stesso dispositivo (uno per studente), quello attivo in `settings.activeStyleProfileId`.
+- **Rimossi:** griglia a 3 colonne, "risposta nascosta + 👁️", livelli keyword/phrase/full, bozza offline basata su liste di parole grammaticali.
 
 ### Backend (`/backend`)
-- **Framework:** `Python 3.11+` + `FastAPI` + `Pydantic v2`.
-- **Pipeline NLP (Obbligatoria nel flusso):**
-  - `spaCy` (`it_core_news_md` o `it_core_news_sm`): POS-tagging e Dependency Parsing in italiano per identificare automaticamente parole vuote (articoli, preposizioni, ausiliari) per il caviardage e ruoli sintattici (soggetto/verbo/complemento).
-  - `KeyBERT` + `sentence-transformers` (`paraphrase-multilingual-MiniLM-L12-v2`): estrazione di keyword semantiche, allineamento automatico paragrafo-libro ↔ pagina-schema di Maria, e selezione dinamica dei 3 esempi *Few-Shot* più simili.
-  - **Metriche di leggibilità:** Calcolo dell'**Indice Gulpease** (specifico per la lingua italiana) e del tasso di compressione prima e dopo lo schema.
-- **Provider AI:** Client LLM modulare (es. Google Gemini 2.5 Flash / Pro tramite SDK ufficiale `google-genai` o OpenAI) con output strutturato validato da `Pydantic`.
+- `Python 3.11+`, `FastAPI`, `Pydantic v2`, `PyMuPDF`, `google-genai` (Gemini). Nient'altro.
+- Lettura degli schemi già fatti: con testo → righe, **rientri** e **gruppi** dalle posizioni nel PDF (`text/pdf_text.py`) e allineamento al testo (`text/alignment.py`); fatti di immagini → trascrizione con il modello visivo (`ai/llm_client.transcribe_images`).
+- Misure dello stile (`style/stats.py`): righe ogni 100 parole, parole per riga, quota copiata dal testo, domande, rientri, simboli. Tutte misurate, nessuna fissata a mano; vanno nel prompt per dire all'LLM *quanto* scrivere.
+- **spaCy, KeyBERT, sentence-transformers non sono usati.** spaCy compare solo negli esperimenti come termine di confronto. Si aggiungono solo se un esperimento su dati tenuti da parte mostra che migliorano il risultato.
+- **TAB = passi della griglia:** `pdf_text.schema_layout` scrive tra due gruppi tanti `\t` quanti passi li separano; editor e Word usano lo stesso passo per rientri e TAB.
+- **Costi:** ogni chiamata all'AI è registrata in `local_data/usage.csv` per tipo di operazione (`app/usage.py`); riepilogo con `GET /api/usage` o `scripts/usage_report.py`, prezzi in `.env`.
+- **Metriche:** Indice Gulpease e tasso di compressione restano utili come misure descrittive.
+
+### Stato al 12 novembre 2026
+- App usata da Elio con i dati veri, mettendosi nei panni di Maria: esempi caricati dall'app, prove esplorative su fascicoli tenuti da parte (1–5 → 7 e 6; poi 1, 2, 5, 6, 7 → 3 e 4; poi di nuovo 1–5 → 7, dopo le correzioni). Uno schema generato è stato inviato a Maria, in attesa di giudizio.
+- Costo di una giornata di prove intensa: 1,09 €. Il costo per operazione si misura dal conteggio appena aggiunto.
+- Prossimi passi: giudizio e sessione con Maria, prova con gli schemi a immagini dell'amica di Valentina, decidere la modalità "assist". Dettagli in `docs/`.
 
 ---
 
-## 3. Regole di Codifica per gli Agenti AI
+## 4. Regole per gli Agenti AI
 
-1. **Unico Contratto Dati Polimorfico e Multi-Granulare (`StudySchema`):**
-   - Qualsiasi modifica allo schema JSON deve essere sincronizzata tra `backend/app/schemas/study_schema.py` (Pydantic) e `frontend/src/domain/study-schema.ts` (TypeScript + Zod).
-   - Lo schema deve sempre contenere:
-     - i dati per supportare le 3 viste (`caviardageTokens`, `mariaRow`, `graphRepresentation`);
-     - **le 3 varianti di granularità testuale (`keyword`, `phrase`, `full`)** per ogni concetto/risposta, così che nessuno studente DSA perda informazioni utili e chiunque possa espandere o comprimere la densità del testo (globalmente o sul singolo nodo con `[+]/[-]`) istantaneamente e offline (zero nuove chiamate API).
-   - Quando l'utente espande/comprime blocchi o modifica il testo, il `DiffCalculator` registra anche la preferenza di granularità (`telegraphic` vs `conceptual_phrases` vs `full_discourse`) per aggiornare il `Style DNA`.
-2. **Nessuna Chiave API nel Frontend:**
-   - Le chiavi API LLM vanno lette esclusivamente da `backend/.env` (mai committato su git; mantenere sempre aggiornato `backend/.env.example`).
-3. **Modalità Offline / Demo-Safe:**
-   - Prevedere sempre un fallback o dataset pre-caricato del caso studio di Maria così che l'interfaccia e la demo funzionino anche senza connessione o senza consumare crediti API durante lo sviluppo UI.
-4. **Codice Semplice, Modulare e Leggibile da 4 Studenti:**
-   - Evitare astrazioni eccessive. Commentare chiaramente i passaggi chiave della pipeline NLP e dei componenti UI così che tutti i membri del gruppo (inclusi chi fa UX/presentazione) possano leggere e modificare i parametri.
+1. **I dati reali vincono sui documenti.** Prima di affermare qualcosa sullo stile di uno studente, verificarlo sui suoi schemi. Non scrivere esempi "nello stile di Maria" inventati e non salvarli nel repository come se fossero suoi.
+2. **Niente valori di stile fissati a mano.** Nessun minimo o massimo imposto a ciò che si impara dai dati (parole tenute, frequenza delle domande), nessun elenco di nomi propri o di parole ricavato dai fascicoli di prova, nessuna regola scritta per un documento specifico.
+3. **Niente ripieghi silenziosi.** Se manca una dipendenza o la chiamata all'LLM fallisce, il sistema lo dice chiaramente. Non sostituire di nascosto un componente con una versione più povera.
+4. **Ogni affermazione sulla qualità va misurata su dati mai visti.** Tenere sempre da parte almeno un fascicolo. Non valutare su testi presenti negli esempi, e non restituire lo schema originale dello studente quando il testo coincide con uno già in archivio.
+5. **Il ciclo di apprendimento deve essere chiuso.** Le correzioni salvate devono davvero entrare nella generazione successiva; in caso contrario non chiamarlo apprendimento.
+6. **Un solo contratto dati (`StudySchema`).** Ogni modifica va fatta insieme in `backend/app/schemas/study_schema.py` (Pydantic) e `frontend/src/domain/study-schema.ts` (Zod), poi `npm test` in `frontend/`.
+7. **Nessuna chiave API nel frontend.** Le chiavi stanno solo in `backend/.env` (mai su git; tenere aggiornato `backend/.env.example`).
+8. **Privacy.** Appunti e schemi reali degli studenti non vanno nel repository. Si leggono da una cartella locale fuori da git.
+9. **Modalità offline per la demo.** L'interfaccia deve funzionare anche senza connessione, con uno schema di esempio. L'esempio va ricavato da uno schema vero, con il consenso dello studente.
+10. **Codice semplice, leggibile da 4 studenti.** Niente astrazioni superflue; commentare i passaggi chiave.
 
 ---
 
-## 4. Documenti di Riferimento nel Repository
-Leggere sempre questi file prima di proporre modifiche strutturali:
-1. `IdeeProjectSamsung.pdf` — Visione originale, analisi del caso studio reale "Maria", *Style DNA*, *Diff Learning* e *Paradosso Pedagogico*.
-2. `Specifiche.md` — Obiettivi funzionali, feature e blocchi di lavoro aggiornati.
-3. `Architettura_App_Mappe_Concettuali_Local_First.md` — Architettura tecnica dettagliata, modello JSON polimorfico, struttura cartelle e API.
+## 5. Documenti di Riferimento
+- `backend/experiments/README.md` — esperimenti sui dati reali e risultati misurati.
+- `docs/` — un documento per ogni modifica importante, con una parte tecnica e una per tutto il gruppo.
+- `RicercaDSA.md` — ricerca su DSA, accessibilità e strumenti compensativi.
+- `Specifiche.md`, `Architettura_App_Mappe_Concettuali_Local_First.md`, `Spiegazione_Modifiche_Architettura.md` — validi per obiettivi generali, scelte del frontend e contratto dati; **superati** dove descrivono lo stile di Maria o indicano spaCy/KeyBERT come obbligatori.
+
+## graphify
+
+This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.
+
+Rules:
+- For codebase questions, first run `graphify query "<question>"` when graphify-out/graph.json exists. Use `graphify path "<A>" "<B>"` for relationships and `graphify explain "<concept>"` for focused concepts. These return a scoped subgraph, usually much smaller than GRAPH_REPORT.md or raw grep output.
+- If graphify-out/wiki/index.md exists, use it for broad navigation instead of raw source browsing.
+- Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when query/path/explain do not surface enough context.
+- After modifying code, run `graphify update .` to keep the graph current (AST-only, no API cost).
