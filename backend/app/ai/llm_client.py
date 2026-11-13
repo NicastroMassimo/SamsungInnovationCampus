@@ -153,6 +153,12 @@ def analyze_style(examples: list[StyleExample], stats: StyleStats, settings: Set
     return _call_json(settings, pb.with_catalog(pb.ANALYZE_SYSTEM), pb.analyze_user(examples, stats), pb.ANALYZE_RESPONSE)
 
 
+def suggest_sections(paragraphs: list[str], headings: list[bool], settings: Settings) -> list[dict]:
+    """Sezioni proposte: [{"inizio", "titolo", "salta"}] nell'ordine del testo (una sola chiamata)."""
+    data = _call_json(settings, pb.SECTIONS_SYSTEM, pb.sections_user(paragraphs, headings), pb.SECTIONS_RESPONSE)
+    return list(data.get("sezioni", []))
+
+
 def describe_style(description: str, notes: list[str], current_type: str, settings: Settings) -> dict:
     return _call_json(
         settings, pb.with_catalog(pb.DESCRIBE_SYSTEM), pb.describe_user(description, notes, current_type), pb.DESCRIBE_RESPONSE

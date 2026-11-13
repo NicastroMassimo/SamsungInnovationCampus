@@ -52,6 +52,7 @@ class Cell(BaseModel):
 class Look(BaseModel):
     color: Optional[str] = None                                   # es. "#fde68a"
     size: Optional[Literal["s", "m", "l", "xl"]] = None           # dimensione del testo (a passi)
+    font: Optional[str] = None                                    # carattere (id di frontend/src/domain/fonts.ts)
     fontSize: Optional[float] = None                              # dimensione del testo in px (vince su `size`)
     textColor: Optional[str] = None
     align: Optional[Literal["left", "center", "right"]] = None
@@ -61,6 +62,22 @@ class Look(BaseModel):
     shape: Optional[Literal["rect", "pill", "circle", "none"]] = None
     width: Optional[float] = None                                 # dimensioni del riquadro sulla tela (px)
     height: Optional[float] = None
+
+
+class TextMark(BaseModel):
+    """
+    Formato di un pezzo del testo, come in Word: caratteri da `start` (compreso) a `end`
+    (escluso). Vince sul formato dell'intero elemento (`look`). Il testo resta testo semplice.
+    """
+
+    start: int
+    end: int
+    bold: Optional[bool] = None
+    italic: Optional[bool] = None
+    underline: Optional[bool] = None
+    font: Optional[str] = None
+    fontSize: Optional[float] = None
+    textColor: Optional[str] = None
 
 
 class LinkLook(BaseModel):
@@ -85,6 +102,7 @@ class SchemaElement(BaseModel):
     cell: Optional[Cell] = None
     position: Optional[Position] = None
     look: Optional[Look] = None
+    marks: Optional[list[TextMark]] = None   # formato di singole lettere o parole dentro `text`
     branchLook: Optional[LinkLook] = None    # aspetto del ramo che arriva a questo elemento dal genitore
 
 
@@ -103,6 +121,15 @@ class SourceParagraph(BaseModel):
     candidates: list[str] = Field(default_factory=list)
 
 
+class Collection(BaseModel):
+    """Più schemi nati dallo stesso testo diviso in sezioni (es. i capitoli di un libro)."""
+
+    id: str
+    title: str                               # titolo del libro o del documento
+    index: int                               # posizione della sezione (da 1)
+    total: int                               # quante sezioni ha il testo
+
+
 class StudySchema(BaseModel):
     formatVersion: Literal[2] = 2
     id: str
@@ -115,6 +142,7 @@ class StudySchema(BaseModel):
     mode: SchemaMode = "draft"
     background: Optional[str] = None         # colore di sfondo del foglio o della tela (anche in stampa)
     arrangement: Optional[Arrangement] = None   # disposizione sulla tela; se manca, quella del tipo
+    collection: Optional[Collection] = None  # se lo schema è una sezione di un testo più lungo
     sources: list[SourceParagraph] = Field(default_factory=list)
     elements: list[SchemaElement] = Field(default_factory=list)
     links: list[SchemaLink] = Field(default_factory=list)

@@ -346,3 +346,29 @@ def test_la_disposizione_imparata_arriva_nello_schema_generato(fake_llm):
     assert root["look"]["shape"] == "none" and branch["look"]["color"]
     # Un tipo che lo studente non usa non riceve la disposizione delle sue mappe
     assert "arrangement" not in _generate(schemaType="timeline").json()
+
+
+def test_suddivisione_in_sezioni_senza_buchi_ne_sovrapposizioni(monkeypatch):
+    """Le sezioni proposte dall'LLM diventano intervalli di paragrafi consecutivi che coprono tutto il testo."""
+    paragraphs = ["Indice", "Capitolo 1", "testo uno " * 30, "Capitolo 2", "testo due " * 40, "testo tre " * 10]
+    proposte = [
+        {"inizio": 3, "titolo": "Secondo capitolo"},
+        {"inizio": 1, "titolo": "Primo capitolo"},
+        {"inizio": 1, "titolo": "doppione"},          # ignorato
+        {"inizio": 99, "titolo": "fuori dal testo"},  # ignorato
+    ]
+    monkeypatch.setattr(llm_client, "suggest_sections", lambda *a: proposte)
+    body = client.post("/api/suggest-sections", json={"paragraphs": paragraphs, "headings": [True, True, False, True, False, False]}).json()
+    assert [(s["title"], s["start"], s["end"]) for s in body["sections"]] == [
+        ("Inizio", 0, 0), ("Primo capitolo", 1, 2), ("Secondo capitolo", 3, 5)]
+    assert body["sections"][2]["words"] == 2 + 80 + 20
+
+
+
+def test_correzione_ortografica_in_locale():
+    """Corregge gli errori di battitura, lascia stare nomi propri e sigle, mantiene a capo e apostrofi."""
+    text = "La rivoluzone francse.\n\nPoi Napoleone e la NATO, perchè l'imperatore era stao sconfitto."
+    body = client.post("/api/correct-text", json={"text": text}).json()
+    assert body["text"] == "La rivoluzione francese.\n\nPoi Napoleone e la NATO, perché l'imperatore era stato sconfitto."
+    assert {"before": "francse", "after": "francese"} in body["changes"]
+    assert client.post("/api/correct-text", json={"text": "  "}).status_code == 422

@@ -12,6 +12,8 @@ POST   /api/style/analyze               esempi -> descrizione, indicazioni, tipi
 POST   /api/style/preview               anteprima di un tipo su un brano (con lo schema vero, se c'è)
 POST   /api/style/from-description      descrizione a parole -> tipo + indicazioni
 POST   /api/learn-from-correction       schema corretto -> profilo con nuovi esempi
+POST   /api/correct-text                ortografia corretta in locale (pyspellchecker), senza AI e senza costi
+POST   /api/suggest-sections            testo lungo -> sezioni di significato (uno schema per sezione)
 """
 from __future__ import annotations
 
@@ -26,6 +28,9 @@ from ..schemas.catalog import BY_ID, CATALOG, get_type
 from ..schemas.study_schema import StudySchema
 from ..schemas.style_dna import (
     AnalyzeStyleRequest,
+    CorrectTextRequest,
+    CorrectTextResponse,
+    WordChange,
     AnalyzeStyleResponse,
     DescribeStyleRequest,
     DescribeStyleResponse,
@@ -33,12 +38,16 @@ from ..schemas.style_dna import (
     LearnFromCorrectionRequest,
     PreviewRequest,
     PreviewResponse,
+    Section,
     StyleExample,
     StyleProfile,
+    SuggestSectionsRequest,
+    SuggestSectionsResponse,
     TypeProposal,
 )
 from ..style import examples as ex
 from ..style.stats import measure
+from ..text import spelling
 
 router = APIRouter(prefix="/api")
 
@@ -258,3 +267,65 @@ def learn_from_correction(request: LearnFromCorrectionRequest) -> StyleProfile:
     profile.stats = measure(ex.all_examples(profile))
     profile.updatedAt = request.correction.savedAt
     return profile
+
+
+# ---------------------------------------------------------------------------
+# Suddivisione di un testo lungo
+# ---------------------------------------------------------------------------
+
+def normalize_sections(raw: list[dict], paragraphs: list[str]) -> list[Section]:
+    """
+    Dalle sezioni proposte dall'LLM a sezioni sicure: confini dentro il testo, in ordine,
+    senza buchi né sovrapposizioni (ognuna finisce dove inizia la successiva).
+    """
+    n = len(paragraphs)
+    starts: dict[int, dict] = {}
+    for item in raw:
+        try:
+            start = int(item.get("inizio"))
+        except (TypeError, ValueError):
+            continue
+        if 0 <= start < n and start not in starts:
+            starts[start] = item
+    if 0 not in starts:                     # il testo prima della prima sezione non va perso
+        starts[0] = {"titolo": "Inizio", "salta": False}
+    ordered = sorted(starts)
+    sections = []
+    for i, start in enumerate(ordered):
+        end = (ordered[i + 1] - 1) if i + 1 < len(ordered) else n - 1
+        item = starts[start]
+        title = str(item.get("titolo") or "").strip() or paragraphs[start][:60]
+        words = sum(len(p.split()) for p in paragraphs[start : end + 1])
+        sections.append(Section(title=title, start=start, end=end, words=words, skip=bool(item.get("salta"))))
+    return sections
+
+
+@router.post("/suggest-sections", response_model=SuggestSectionsResponse)
+def suggest_sections(request: SuggestSectionsRequest) -> SuggestSectionsResponse:
+    paragraphs = [p.strip() for p in request.paragraphs]
+    if not any(paragraphs):
+        raise HTTPException(status_code=422, detail="Nessun testo da dividere.")
+    headings = list(request.headings or [])[: len(paragraphs)]
+    headings += [False] * (len(paragraphs) - len(headings))
+    usage.start("suddivisione")
+    try:
+        raw = llm_client.suggest_sections(paragraphs, headings, get_settings())
+    except LLMError as error:
+        raise _llm_error(error) from error
+    return SuggestSectionsResponse(sections=normalize_sections(raw, paragraphs))
+
+
+# ---------------------------------------------------------------------------
+# Correzione ortografica
+# ---------------------------------------------------------------------------
+
+@router.post("/correct-text", response_model=CorrectTextResponse)
+def correct_text(request: CorrectTextRequest) -> CorrectTextResponse:
+    """
+    Solo ortografia e battitura, con un dizionario italiano in locale (nessuna chiamata all'AI):
+    parole, ordine e significato restano quelli dello studente.
+    """
+    if not request.text.strip():
+        raise HTTPException(status_code=422, detail="Il testo è vuoto.")
+    text, changes = spelling.correct_text(request.text)
+    return CorrectTextResponse(text=text, changes=[WordChange(before=b, after=a) for b, a in changes])

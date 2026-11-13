@@ -143,6 +143,37 @@ class DescribeStyleRequest(BaseModel):
     styleProfile: StyleProfile
 
 
+class CorrectTextRequest(BaseModel):
+    text: str
+
+
+class WordChange(BaseModel):
+    before: str
+    after: str
+
+
+class CorrectTextResponse(BaseModel):
+    text: str
+    changes: list[WordChange]
+
+
+class SuggestSectionsRequest(BaseModel):
+    paragraphs: list[str]
+    headings: Optional[list[bool]] = None          # quali paragrafi sono titoli (dal PDF)
+
+
+class Section(BaseModel):
+    title: str
+    start: int                                     # primo paragrafo (compreso)
+    end: int                                       # ultimo paragrafo (compreso)
+    words: int
+    skip: bool = False                             # indice, bibliografia...: proposta di non generarla
+
+
+class SuggestSectionsResponse(BaseModel):
+    sections: list[Section]
+
+
 class DescribeStyleResponse(BaseModel):
     schemaType: str
     styleNotes: list[str]

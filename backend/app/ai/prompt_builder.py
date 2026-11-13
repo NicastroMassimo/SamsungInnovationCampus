@@ -93,6 +93,24 @@ ANALYZE_RESPONSE = {
     },
     "required": ["descrizione", "indicazioni", "classifica"],
 }
+SECTIONS_RESPONSE = {
+    "type": "OBJECT",
+    "properties": {
+        "sezioni": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "inizio": {"type": "INTEGER", "description": "numero del primo paragrafo della sezione"},
+                    "titolo": {"type": "STRING"},
+                    "salta": {"type": "BOOLEAN", "description": "true per parti che non sono contenuto da studiare"},
+                },
+                "required": ["inizio", "titolo"],
+            },
+        }
+    },
+    "required": ["sezioni"],
+}
 DESCRIBE_RESPONSE = {
     "type": "OBJECT",
     "properties": {
@@ -334,3 +352,34 @@ TRANSCRIBE_SYSTEM = (
 
 def with_catalog(system: str) -> str:
     return system + catalog_for_prompt()
+
+
+# ---------------------------------------------------------------------------
+# 6. Suddivisione di un testo lungo in sezioni (uno schema per sezione)
+# ---------------------------------------------------------------------------
+
+SECTIONS_SYSTEM = (
+    "Ricevi i paragrafi numerati di un testo di studio (libro, dispensa, appunti). Per ogni paragrafo vedi "
+    "l'inizio e quante parole contiene; i titoli sono segnati con [TITOLO].\n"
+    "Dividi il testo in SEZIONI DI SIGNIFICATO, ciascuna adatta a diventare uno schema di studio da sola:\n"
+    "- segui la struttura del testo: capitoli, paragrafi con titolo, lezioni; dove non ci sono titoli, i cambi di argomento;\n"
+    "- una sezione inizia SEMPRE all'inizio di un argomento (di solito su un titolo) e comprende tutto l'argomento, "
+    "senza pezzi dell'argomento precedente o successivo;\n"
+    "- se un capitolo è molto lungo, dividilo nei suoi sotto-argomenti; non unire argomenti diversi solo perché sono brevi;\n"
+    "- non tagliare mai a un numero fisso di righe o di parole;\n"
+    "- segna con 'salta' le parti che non sono contenuto da studiare (indice, bibliografia, avvisi, intestazioni ripetute);\n"
+    "- per ogni sezione indica il numero del paragrafo da cui inizia e un titolo breve che dica l'argomento.\n"
+    "Le sezioni sono in ordine e coprono tutto il testo: ognuna finisce dove inizia la successiva."
+)
+
+SECTION_PREVIEW_WORDS = 50     # dell'interno di un paragrafo basta l'inizio per capirne l'argomento
+
+
+def sections_user(paragraphs: list[str], headings: list[bool]) -> str:
+    lines = []
+    for n, (text, is_heading) in enumerate(zip(paragraphs, headings)):
+        words = text.split()
+        preview = " ".join(words[:SECTION_PREVIEW_WORDS]) + (" …" if len(words) > SECTION_PREVIEW_WORDS else "")
+        lines.append(f"[{n}]{' [TITOLO]' if is_heading else ''} ({len(words)} parole) {preview}")
+    return "\n".join(lines)
+
