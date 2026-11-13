@@ -153,6 +153,10 @@ Non si tratta di coordinate esatte, che non si possono copiare da una mappa all'
 
 Alla prima prova "✦ Sistema la mappa" ha messo in colonna, sotto il titolo, tutti gli elementi che erano stati staccati dai loro rami: li trattava come tanti centri diversi. Ora la mappa ha sempre un solo centro, cioè l'elemento con più voci sotto di sé. Un pezzo staccato va vicino all'elemento a cui è collegato da una freccia; se non ha frecce, diventa un ramo del centro. I dati non cambiano: è solo il modo di disporli.
 
+Una seconda prova ha mostrato un altro caso. Elio ha tolto il riquadro del titolo centrale, l'ha riscritto come testo libero e l'ha ricollegato ai rami con delle frecce. Per l'app, però, le frecce non sono rami: "Sistema la mappa" vedeva quattro pezzi separati più un testo, e sceglieva come centro il pezzo più grande. Ora il centro è l'elemento collegato con frecce al maggior numero di pezzi staccati, quindi il titolo torna in mezzo. In più:
+- toccando una freccia si può **trasformarla in ramo**, e toccando un ramo **trasformarlo in freccia**;
+- un riquadro si trasforma in **testo libero** con un pulsante, e il testo libero torna riquadro allo stesso modo.
+
 Per ora l'app impara la disposizione solo dagli schemi caricati come immagini. Impararla anche dalle correzioni (lo studente sposta i riquadri e preme "Salva e insegna") è il passo successivo, insieme a misure più fini per chi dispone in modo libero: per provarle serve uno studente che lavori così.
 
 ---
@@ -260,6 +264,6 @@ Su "Schemi Ariosto", "Vuoto 2" e "Vuoto 1" l'inizio di ogni gruppo cade sulla gr
   - `layout.ts`: `balanced()` divide i rami principali a destra finché quel lato arriva a metà dell'altezza totale, poi a sinistra; ogni ramo occupa una colonna alta quanto il suo sottoalbero. Le misure dei riquadri sono stimate dal testo, oppure misurate (`tidyLayout(…, sizes)`).
   - `mind_map` ora usa `balanced`; `canvasLayout(schema)` = `schema.arrangement ?? type.layout`.
   - "✦ Sistema la mappa" (`setPositions` + `fitView`) sostituisce "⟲ Riordina"; c'è anche "🎨 Colori per ramo" (`colorByBranch`).
-- **Più radici.** `singleCenter()` (solo per `balanced` e `radial`, solo per disporre): il centro è la radice con il sottoalbero più grande; le altre radici vengono agganciate all'elemento della mappa principale collegato da una freccia (in entrambi i versi, anche a catena, senza creare cicli), altrimenti al centro. `computeLayout` e `tidyLayout` ricevono `schema.links`. Test dedicato in `schema.test.ts`.
+- **Più radici.** `singleCenter()` sceglie come centro la radice collegata da frecce al maggior numero di altre radici e, a parità, quella con il sottoalbero più grande. Nuove ricette `linkToBranch` (rifiuta i giri, porta l'aspetto della freccia sul ramo) e `branchToLink`; nei comandi della linea "⑂ Trasforma in ramo" / "⇢ Trasforma in freccia"; nei comandi del riquadro "T Trasforma in testo" / "▭ Trasforma in riquadro" (`shape: none`). Prima versione di `singleCenter()`: (solo per `balanced` e `radial`, solo per disporre): il centro è la radice con il sottoalbero più grande; le altre radici vengono agganciate all'elemento della mappa principale collegato da una freccia (in entrambi i versi, anche a catena, senza creare cicli), altrimenti al centro. `computeLayout` e `tidyLayout` ricevono `schema.links`. Test dedicato in `schema.test.ts`.
 - **Da sapere.** Gli esempi caricati prima di questa modifica non hanno `layout`: per imparare la disposizione vanno ricaricati.
 - **Test.** `pytest` 30 (disposizione imparata → schema generato; nessun effetto su un tipo non usato); `npm test` 31 (rami divisi tra i due lati, voci incolonnate, colori per ramo).

@@ -88,6 +88,9 @@ export function SettingsPage() {
       </Card>
 
       <Card className="flex flex-col gap-6">
+        <Toggle checked={settings.spellcheck} onChange={set('spellcheck')}>
+          <strong>Controllo ortografico</strong> — mentre scrivi, le parole sbagliate vengono sottolineate (e sul tablet la tastiera le corregge).
+        </Toggle>
         <Toggle checked={settings.reduceMotion} onChange={set('reduceMotion')}>
           <strong>Riduci le animazioni</strong> — meno movimento sullo schermo.
         </Toggle>

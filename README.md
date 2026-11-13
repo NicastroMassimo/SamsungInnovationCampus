@@ -105,6 +105,8 @@ uvicorn app.main:app --reload --port 8000              # documentazione su http:
 | `POST /api/style/from-description` | Descrizione a parole → tipo + indicazioni + 2 alternative. |
 | `POST /api/learn-from-correction` | Schema corretto → profilo con nuovi esempi, messi per primi nella generazione successiva. |
 | `GET /api/catalog` · `GET /api/health` | Tipi di schema · stato del servizio. |
+| `POST /api/correct-text` | Correzione ortografica in locale con `pyspellchecker` (dizionario italiano): nessuna AI, nessun costo. |
+| `POST /api/suggest-sections` | Testo lungo (paragrafi + titoli) → sezioni di significato (capitoli, sezioni, argomenti), con una sola chiamata all'AI. Lo studente sceglie poi di quali generare lo schema. |
 | `GET /api/usage` | Token e costo medio di ogni tipo di operazione (generazione, anteprima, analisi dello stile, descrizione, lettura di immagini). |
 
 **Da sapere**

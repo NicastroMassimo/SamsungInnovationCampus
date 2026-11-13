@@ -17,6 +17,8 @@ export interface AppSettings {
   fontSize: FontSize;
   spacing: SpacingPreset;
   theme: ThemeChoice;
+  /** Controllo ortografico (parole sottolineate e correzioni) mentre si scrive. */
+  spellcheck: boolean;
   /** Profilo di stile usato per i nuovi schemi (uno per studente sullo stesso dispositivo). */
   activeStyleProfileId?: string;
   /** Riduce animazioni e transizioni (WCAG / COGA: meno distrazioni). */
@@ -30,6 +32,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   spacing: 'ampia',
   theme: 'crema',
   reduceMotion: false,
+  spellcheck: true,
 };
 
 export const FONT_OPTIONS: { value: FontChoice; label: string; css: string }[] = [

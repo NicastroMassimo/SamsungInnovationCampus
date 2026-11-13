@@ -15,6 +15,8 @@ import {
   setLookMany,
   colorByBranch,
   setLinkLook,
+  linkToBranch,
+  branchToLink,
   setBranchLook,
   insertLine,
   mergeWithPrevious,
@@ -43,6 +45,11 @@ describe('contratto StudySchema', () => {
   it('lo schema di esempio è valido', () => {
     expect(getDemoSchema().elements.length).toBeGreaterThan(0);
   });
+  it('uno schema può appartenere a una raccolta (testo diviso in sezioni)', () => {
+    const inCollection = { ...getDemoSchema(), collection: { id: 'r1', title: 'Libro', index: 2, total: 5 } };
+    expect(parseStudySchema(inCollection).ok).toBe(true);
+  });
+
   it('rifiuta un tipo di schema che non è nel catalogo', () => {
     const result = parseStudySchema({ ...getDemoSchema(), schemaType: 'inventato' });
     expect(result.ok).toBe(false);
@@ -137,8 +144,9 @@ describe('aspetto e tela', () => {
     expect(next.elements.filter((e) => e.look?.color === '#fde68a')).toHaveLength(2);
     next = run(next, setLookMany(['x'], { color: undefined }));
     expect(next.elements[1].look).toEqual({ bold: true, width: 300, height: 120 });
-    next = run(next, setLookMany(['x'], { fontSize: 22, textColor: '#1d4ed8', align: 'center', shape: 'none' }));
-    expect(next.elements[1].look).toMatchObject({ fontSize: 22, textColor: '#1d4ed8', align: 'center', shape: 'none' });
+    next = run(next, setLookMany(['x'], { fontSize: 22, textColor: '#1d4ed8', align: 'center', shape: 'none', font: 'comic' }));
+    expect(next.elements[1].look).toMatchObject({ fontSize: 22, textColor: '#1d4ed8', align: 'center', shape: 'none', font: 'comic' });
+    expect(parseStudySchema(next).ok).toBe(true);
     expect(parseStudySchema(next).ok).toBe(true);
   });
 
@@ -199,6 +207,35 @@ describe('mappa bilanciata', () => {
     expect(underCenter).toEqual([]);
     // il pezzo con la freccia sta dalla parte dell'elemento che lo collega (b0 è a destra)
     expect(pos.get('fr')!.x).toBeGreaterThan(pos.get('b0v1')!.x);
+  });
+
+  it('un titolo scritto come testo libero e collegato con frecce ai rami diventa il centro', () => {
+    // Il caso di Elio: tolto il centro, i 4 rami restano soli; un testo libero li ricollega con 4 frecce
+    const pieces: SchemaElement[] = [el('t', 'Grandi musei', 0)];
+    const links = [];
+    for (let b = 0; b < 4; b++) {
+      pieces.push(el(`m${b}`, `museo ${b}`, 0));
+      for (let v = 0; v < 2 + b; v++) pieces.push(el(`m${b}v${v}`, `voce ${v}`, 0, `m${b}`));
+      links.push({ id: `l${b}`, source: 't', target: `m${b}` });
+    }
+    const pos = computeLayout(pieces, 'balanced', undefined, links);
+    const t = pos.get('t')!;
+    const sides = [0, 1, 2, 3].map((b) => Math.sign(pos.get(`m${b}`)!.x - t.x));
+    expect(sides.filter((s) => s > 0).length).toBeGreaterThan(0);
+    expect(sides.filter((s) => s < 0).length).toBeGreaterThan(0);
+  });
+
+  it('freccia → ramo e ramo → freccia, senza creare giri', () => {
+    const base = run(page([el('a', 'A', 0), el('b', 'B', 0), el('c', 'C', 0, 'b')], 'mind_map'), addLink('a', 'b'));
+    const asBranch = run(base, linkToBranch(base.links[0].id));
+    expect(asBranch.elements[1].parentId).toBe('a');
+    expect(asBranch.links).toHaveLength(0);
+    const back = run(asBranch, branchToLink('b'));
+    expect(back.elements[1].parentId).toBeNull();
+    expect(back.links).toMatchObject([{ source: 'a', target: 'b' }]);
+    // c è figlio di b: una freccia c→b non può diventare ramo (b sotto c creerebbe un giro)
+    const loop = run(run(asBranch, addLink('c', 'a')), (d) => linkToBranch(d.links[0].id)(d));
+    expect(loop.elements[0].parentId).toBeNull();
   });
 
   it('colori per ramo: ramo deciso, voci più chiare dello stesso ramo', () => {

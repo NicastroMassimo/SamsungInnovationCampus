@@ -9,6 +9,10 @@
  *   Maiusc+Tab       rientro a sinistra
  *   Backspace        a inizio riga: toglie il rientro, poi unisce alla riga sopra
  *   ↑ ↓              all'inizio / alla fine della riga passano alla riga vicina
+ *   Ctrl+B / I / U   grassetto, corsivo, sottolineato sulle lettere selezionate
+ *
+ * Formato: selezionando alcune lettere o parole, la barra "Testo" cambia solo quelle
+ * (pezzi in `marks`); con il solo cursore nella riga, cambia la riga intera (`look`).
  *
  * Spostare le righe: si trascina la maniglia ⠿ a sinistra della riga (mouse o dito).
  * Un clic sulla maniglia seleziona la riga; Maiusc+clic seleziona un intervallo,
@@ -22,9 +26,27 @@
  * Con "A− / A+" lo studente ingrandisce o rimpicciolisce il foglio.
  */
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { insertIntoRichLine, RichLine } from './RichLine';
+import { markPatch, selectionLooks, setOffsets } from '../../services/rich-text';
 import { getSchemaType } from '../../domain/catalog';
-import type { SchemaElement, StudySchema } from '../../domain/study-schema';
-import { insertLine, mergeWithPrevious, moveLines, newId, removeElement, shiftIndent, splitLine, updateElement, type Recipe } from '../../services/schema-ops';
+import type { Look, SchemaElement, StudySchema } from '../../domain/study-schema';
+import { fontCss } from '../../domain/fonts';
+import { useSettings } from '../../hooks/useSettings';
+import { TextFormatBar } from './controls';
+import {
+  insertLine,
+  mergeWithPrevious,
+  moveLines,
+  newId,
+  removeElement,
+  setLookMany,
+  shiftIndent,
+  splitLine,
+  styleRange,
+  updateElement,
+  updateRich,
+  type Recipe,
+} from '../../services/schema-ops';
 import { lineMarkers } from '../../services/text-markers';
 import { continueList, isEmptyItem, listKindOf, toggleList, type ListKind } from '../../services/text-lists';
 import { readImageFile } from './image-input';
@@ -72,6 +94,19 @@ function useZoom(): [number, (delta: 1 | -1) => void] {
   return [zoom, step];
 }
 const TAB_STYLE: CSSProperties = { tabSize: `${INDENT_CQW}cqw` } as CSSProperties;
+/**
+ * Aspetto del testo di una riga. La dimensione scelta (in px, base 16) diventa una misura
+ * relativa (em): così la riga resta proporzionata al foglio quando lo si ingrandisce.
+ */
+const lineStyle = (look: Look | undefined): CSSProperties => ({
+  ...TAB_STYLE,
+  fontFamily: fontCss(look?.font),
+  fontSize: look?.fontSize ? `${look.fontSize / 16}em` : undefined,
+  color: look?.textColor,
+  textAlign: look?.align,
+});
+const lookClasses = (look: Look | undefined) => `${look?.bold ? 'font-semibold' : ''} ${look?.italic ? 'italic' : ''} ${look?.underline ? 'underline' : ''}`;
+
 const indentStyle = (steps: number): CSSProperties => ({ paddingLeft: `${steps * INDENT_CQW}cqw` });
 
 interface Drag {
@@ -85,7 +120,9 @@ interface Drag {
 export function TextEditor({ schema, apply, readOnly = false, focusedId = null, onFocusChange }: Props) {
   const marker = getSchemaType(schema.schemaType).marker ?? 'none';
   const markers = lineMarkers(schema);
-  const [pendingFocus, setPendingFocus] = useState<{ id: string; caret: number } | null>(null);
+  const [pendingFocus, setPendingFocus] = useState<{ id: string; caret: number; end?: number } | null>(null);
+  // Le lettere selezionate nella riga in cui si scrive (resta anche se si clicca sulla barra)
+  const [sel, setSel] = useState<{ id: string; start: number; end: number } | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [zoom, stepZoom] = useZoom();
@@ -96,10 +133,10 @@ export function TextEditor({ schema, apply, readOnly = false, focusedId = null, 
   // Dopo una modifica che crea o toglie righe, porta il cursore dove serve
   useEffect(() => {
     if (!pendingFocus) return;
-    const el = container.current?.querySelector<HTMLTextAreaElement>(`textarea[data-id="${pendingFocus.id}"]`);
+    const el = container.current?.querySelector<HTMLElement>(`[role="textbox"][data-id="${pendingFocus.id}"]`);
     if (el) {
       el.focus();
-      el.setSelectionRange(pendingFocus.caret, pendingFocus.caret);
+      setOffsets(el, pendingFocus.caret, pendingFocus.end ?? pendingFocus.caret);
       setPendingFocus(null);
     }
   });
@@ -114,10 +151,9 @@ export function TextEditor({ schema, apply, readOnly = false, focusedId = null, 
     setPendingFocus({ id, caret: caret === 'end' ? (el?.text.length ?? 0) : caret });
   };
 
-  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>, el: SchemaElement) => {
-    const ta = e.currentTarget;
-    const caret = ta.selectionStart;
-    const noSelection = ta.selectionStart === ta.selectionEnd;
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>, el: SchemaElement, range: { start: number; end: number }) => {
+    const caret = range.start;
+    const noSelection = range.start === range.end;
     const i = index(el.id);
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
@@ -134,7 +170,7 @@ export function TextEditor({ schema, apply, readOnly = false, focusedId = null, 
         splitLine(el.id, caret, id)(d);
         if (marker) {
           const created = d.elements.find((x) => x.id === id)!;
-          created.text = marker + created.text;
+          updateElement(id, { text: marker + created.text })(d);
         }
       });
       setPendingFocus({ id, caret: marker.length });
@@ -143,8 +179,7 @@ export function TextEditor({ schema, apply, readOnly = false, focusedId = null, 
       if (e.shiftKey) apply(shiftIndent(el.id, -1));
       else if (caret === 0 && noSelection) apply(shiftIndent(el.id, 1));
       else {
-        apply(updateElement(el.id, { text: `${el.text.slice(0, caret)}\t${el.text.slice(ta.selectionEnd)}` }));
-        setPendingFocus({ id: el.id, caret: caret + 1 });
+        insertIntoRichLine(e.currentTarget, '\t', (text, marks) => apply(updateRich(el.id, text, marks)));
       }
     } else if (e.key === 'Backspace' && caret === 0 && noSelection) {
       e.preventDefault();
@@ -160,7 +195,7 @@ export function TextEditor({ schema, apply, readOnly = false, focusedId = null, 
     } else if (e.key === 'ArrowUp' && caret === 0 && i > 0) {
       e.preventDefault();
       focusLine(elements[i - 1].id, 'end');
-    } else if (e.key === 'ArrowDown' && caret === ta.value.length && i < elements.length - 1) {
+    } else if (e.key === 'ArrowDown' && caret === el.text.length && i < elements.length - 1) {
       e.preventDefault();
       focusLine(elements[i + 1].id, 0);
     }
@@ -242,10 +277,42 @@ export function TextEditor({ schema, apply, readOnly = false, focusedId = null, 
   const toggleKind = (kind: 'question' | 'title') => focused && apply(updateElement(focused.id, { kind: focused.kind === kind ? 'text' : kind }));
   const insertGap = () => {
     if (!focused) return;
-    const ta = container.current?.querySelector<HTMLTextAreaElement>(`textarea[data-id="${focused.id}"]`);
-    const caret = ta?.selectionStart ?? focused.text.length;
-    apply(updateElement(focused.id, { text: `${focused.text.slice(0, caret)}\t${focused.text.slice(caret)}` }));
-    setPendingFocus({ id: focused.id, caret: caret + 1 });
+    const box = container.current?.querySelector<HTMLElement>(`[role="textbox"][data-id="${focused.id}"]`);
+    if (box) insertIntoRichLine(box, '\t', (text, marks) => apply(updateRich(focused.id, text, marks)));
+  };
+
+  // Barra "Testo": lettere selezionate in una riga, oppure righe intere
+  const part =
+    !selected.length && focused && sel && sel.id === focused.id && sel.end > sel.start
+      ? { el: focused, start: Math.min(sel.start, focused.text.length), end: Math.min(sel.end, focused.text.length) }
+      : null;
+  const formatLooks = part ? selectionLooks(part.el.look, part.el.text, part.el.marks, part.start, part.end) : listTargets.map((e) => e.look ?? {});
+  const formatChange = (patch: Partial<Look>) => {
+    if (!part) {
+      apply(
+        setLookMany(
+          listTargets.map((e) => e.id),
+          patch,
+        ),
+      );
+      return;
+    }
+    const { align, ...rest } = patch;
+    apply((d) => {
+      // L'allineamento è della riga intera; il resto solo delle lettere selezionate
+      if ('align' in patch) setLookMany([part.el.id], { align })(d);
+      if (Object.keys(rest).length) styleRange(part.el.id, part.start, part.end, markPatch(part.el.look, rest))(d);
+    });
+    // Dopo aver usato un menu o il colore libero, la selezione torna visibile nella riga
+    setPendingFocus({ id: part.el.id, caret: part.start, end: part.end });
+  };
+  const shortcut = (el: SchemaElement, key: 'bold' | 'italic' | 'underline', start: number, end: number) => {
+    if (start === end) {
+      apply(setLookMany([el.id], { [key]: el.look?.[key] ? undefined : true }));
+      return;
+    }
+    const allOn = selectionLooks(el.look, el.text, el.marks, start, end).every((l) => !!l[key]);
+    apply(styleRange(el.id, start, end, markPatch(el.look, { [key]: !allOn })));
   };
   const removeSelected = () => {
     const ids = selected.length ? selected : focused ? [focused.id] : [];
@@ -313,6 +380,13 @@ export function TextEditor({ schema, apply, readOnly = false, focusedId = null, 
             </button>
           </span>
         )}
+        {/* Carattere, grassetto, corsivo, sottolineato, dimensione, allineamento e colore delle righe scelte */}
+        <div className="w-full border-t border-line pt-1">
+          <TextFormatBar looks={formatLooks} onChange={formatChange} />
+          <p className="mt-1 text-xs text-ink-soft">
+            {part ? 'Il formato vale per le lettere selezionate.' : 'Seleziona alcune parole per cambiare solo quelle; senza selezione cambia la riga intera.'}
+          </p>
+        </div>
         <input
           ref={imageInput}
           type="file"
@@ -368,7 +442,18 @@ export function TextEditor({ schema, apply, readOnly = false, focusedId = null, 
                           <img src={el.imageData} alt={el.text} className="max-h-60 rounded" />
                         </button>
                       ) : (
-                        <LineInput el={el} apply={apply} onKeyDown={onKeyDown} onFocus={() => onFocusChange?.(el.id)} selected={focusedId === el.id} />
+                        <LineInput
+                          el={el}
+                          apply={apply}
+                          onKeyDown={onKeyDown}
+                          onFocus={() => {
+                            setSel(null);
+                            onFocusChange?.(el.id);
+                          }}
+                          onSelect={(start, end) => setSel({ id: el.id, start, end })}
+                          onShortcut={(key, start, end) => shortcut(el, key, start, end)}
+                          selected={focusedId === el.id}
+                        />
                       )}
                     </Line>
                   </div>
@@ -436,50 +521,47 @@ function LineInput({
   apply,
   onKeyDown,
   onFocus,
+  onSelect,
+  onShortcut,
   selected,
 }: {
   el: SchemaElement;
   apply: Apply;
-  onKeyDown: (e: KeyboardEvent<HTMLTextAreaElement>, el: SchemaElement) => void;
+  onKeyDown: (e: KeyboardEvent<HTMLDivElement>, el: SchemaElement, range: { start: number; end: number }) => void;
   onFocus: () => void;
+  onSelect: (start: number, end: number) => void;
+  onShortcut: (key: 'bold' | 'italic' | 'underline', start: number, end: number) => void;
   selected: boolean;
 }) {
-  const ref = useRef<HTMLTextAreaElement>(null);
   const pushedHistory = useRef(false);
-  useEffect(() => {
-    if (ref.current) autoResize(ref.current);
-  }, [el.text]);
-  // Se la larghezza della pagina cambia (es. "Nascondi testo"), le righe vanno a capo in modo diverso
-  useEffect(() => {
-    const ta = ref.current;
-    if (!ta || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => autoResize(ta));
-    observer.observe(ta);
-    return () => observer.disconnect();
-  }, []);
-  const tone = el.kind === 'question' ? 'text-question' : el.kind === 'title' ? 'text-[1.15em] font-semibold' : '';
+  const { spellcheck } = useSettings().settings;
   return (
-    <textarea
-      ref={ref}
-      data-id={el.id}
-      rows={1}
-      value={el.text}
-      aria-label={el.kind === 'question' ? 'Domanda' : 'Riga dello schema'}
+    <RichLine
+      editable
+      unit="em"
+      dataId={el.id}
+      text={el.text}
+      marks={el.marks}
+      label={el.kind === 'question' ? 'Domanda' : 'Riga dello schema'}
+      spellCheck={spellcheck}
       onFocus={() => {
         pushedHistory.current = false;
         onFocus();
       }}
-      onChange={(e) => {
-        apply(updateElement(el.id, { text: e.target.value }), { history: !pushedHistory.current });
+      onChange={(text, marks) => {
+        apply(updateRich(el.id, text, marks), { history: !pushedHistory.current });
         pushedHistory.current = true;
       }}
-      onKeyDown={(e) => onKeyDown(e, el)}
-      spellCheck={false}
-      style={TAB_STYLE}
-      className={`block w-full resize-none overflow-hidden rounded-md border border-transparent bg-transparent px-1.5 py-0.5 leading-[var(--app-line-height)] outline-none hover:border-line focus:border-accent focus:bg-paper ${selected ? 'border-line' : ''} ${el.look?.bold ? 'font-semibold' : ''} ${el.look?.italic ? 'italic' : ''} ${el.look?.underline ? 'underline' : ''} ${tone}`}
+      onKeyDown={(e, range) => onKeyDown(e, el, range)}
+      onSelect={onSelect}
+      onShortcut={onShortcut}
+      style={{ ...lineStyle(el.look), minHeight: 'calc(1em * var(--app-line-height) + 0.25rem)' }}
+      className={`block w-full rounded-md border border-transparent bg-transparent px-1.5 py-0.5 leading-[var(--app-line-height)] hover:border-line focus:border-accent focus:bg-paper ${selected ? 'border-line' : ''} ${lookClasses(el.look)} ${lineTone(el)}`}
     />
   );
 }
+
+const lineTone = (el: SchemaElement) => (el.kind === 'question' ? 'text-question' : el.kind === 'title' ? 'text-[1.15em] font-semibold' : '');
 
 /** Versione di sola lettura (anteprime): stessa impaginazione, niente caselle. */
 function ReadOnlyPage({ schema }: { schema: StudySchema }) {
@@ -494,12 +576,13 @@ function ReadOnlyPage({ schema }: { schema: StudySchema }) {
             {el.kind === 'image' ? (
               <img src={el.imageData} alt={el.text} className="max-h-40 max-w-full rounded" />
             ) : (
-              <p
-                style={TAB_STYLE}
-                className={`whitespace-pre-wrap break-words px-1 py-0.5 ${el.kind === 'question' ? 'text-question' : el.kind === 'title' ? 'font-semibold' : ''}`}
-              >
-                {el.text}
-              </p>
+              <RichLine
+                unit="em"
+                text={el.text}
+                marks={el.marks}
+                style={lineStyle(el.look)}
+                className={`px-1 py-0.5 ${lookClasses(el.look)} ${lineTone(el)}`}
+              />
             )}
           </Line>
         ))}
@@ -537,9 +620,4 @@ function Tool({
       {children}
     </button>
   );
-}
-
-function autoResize(el: HTMLTextAreaElement) {
-  el.style.height = 'auto';
-  el.style.height = `${el.scrollHeight}px`;
 }

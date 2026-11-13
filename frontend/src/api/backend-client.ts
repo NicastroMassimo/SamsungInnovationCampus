@@ -130,3 +130,28 @@ export const styleFromDescription = (description: string, styleProfile: StylePro
 /** Lo schema corretto diventa un esempio del profilo: chiude il ciclo di apprendimento. */
 export const learnFromCorrection = (styleProfile: StyleProfile, schema: StudySchema, correction: CorrectionEntry) =>
   postJson<StyleProfile>('/api/learn-from-correction', { styleProfile, schema, correction });
+
+export interface Section {
+  title: string;
+  /** Primo e ultimo paragrafo della sezione (compresi), negli stessi indici dei paragrafi inviati. */
+  start: number;
+  end: number;
+  words: number;
+  /** L'AI propone di non generarla (indice, bibliografia...). */
+  skip: boolean;
+}
+
+/** Divide un testo lungo in sezioni di significato (capitoli, sezioni, argomenti): una sola chiamata all'AI. */
+export const suggestSections = (paragraphs: string[], headings: boolean[]) =>
+  postJson<{ sections: Section[] }>('/api/suggest-sections', { paragraphs, headings }, 300_000);
+
+export interface WordChange {
+  before: string;
+  after: string;
+}
+
+/**
+ * Corregge solo ortografia e battitura con un dizionario italiano sul backend (nessuna AI, nessun costo).
+ * Le parole e il significato restano quelli dello studente.
+ */
+export const correctText = (text: string) => postJson<{ text: string; changes: WordChange[] }>('/api/correct-text', { text }, 30_000);

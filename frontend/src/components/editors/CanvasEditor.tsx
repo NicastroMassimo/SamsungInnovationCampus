@@ -54,6 +54,8 @@ import {
   newId,
   removeElements,
   removeLink,
+  branchToLink,
+  linkToBranch,
   setBranchLook,
   setLinkLabel,
   setLinkLook,
@@ -61,11 +63,18 @@ import {
   setParent,
   setPosition,
   setPositions,
+  styleRange,
   updateElement,
+  updateRich,
   type Recipe,
 } from '../../services/schema-ops';
+import { adjustMarks, markPatch, selectionLooks, setOffsets } from '../../services/rich-text';
+import type { TextMark } from '../../domain/study-schema';
+import { insertIntoRichLine, RichLine } from './RichLine';
 import { continueList, isEmptyItem, listKindOf, toggleList, type ListKind } from '../../services/text-lists';
 import { readImageFile } from './image-input';
+import { AlignIcon, ColorPicker, FontPicker, INK_COLORS, NODE_COLORS, Swatches, fontPx } from './controls';
+import { fontCss } from '../../domain/fonts';
 
 type Apply = (recipe: Recipe, options?: { history?: boolean }) => void;
 
@@ -80,16 +89,6 @@ interface Props {
   height?: number | string;
 }
 
-/** Pochi colori pronti (si sceglie in fretta); con 🎨 si può scegliere qualunque colore. */
-export const NODE_COLORS = ['#fde68a', '#fecaca', '#bbf7d0', '#bfdbfe', '#e9d5ff', '#e5e7eb'];
-/** Sfondi del foglio: chiari, per non stancare la vista e per stampare bene. */
-export const BACKGROUNDS = ['#ffffff', '#fffcf4', '#f7f2e7', '#eef6ff', '#f0fdf4', '#fdf2f8'];
-/** Colori scuri per testo e linee: si leggono bene su qualunque riquadro chiaro. */
-export const INK_COLORS = ['#1f2937', '#1d4ed8', '#15803d', '#b91c1c', '#a16207', '#7e22ce'];
-
-/** Dimensione del testo in px per i passi che può proporre l'AI; lo studente poi sceglie i px. */
-const SIZE_PX: Record<NonNullable<Look['size']>, number> = { s: 14, m: 16, l: 20, xl: 30 };
-const fontPx = (look: Look) => look.fontSize ?? SIZE_PX[look.size ?? 'm'];
 const SHAPE_CLASS: Record<NonNullable<Look['shape']>, string> = {
   rect: 'rounded-lg',
   pill: 'rounded-full px-5',
@@ -116,8 +115,12 @@ const MAX_EXPORT_SIDE = 3000;
 
 interface CanvasActions {
   editingId: string | null;
-  commitText: (id: string, text: string) => void;
-  cancelText: () => void;
+  /** Mentre si scrive in un riquadro il testo (con i suoi formati) si salva subito. */
+  changeText: (id: string, text: string, marks: TextMark[]) => void;
+  stopEditing: () => void;
+  /** Lettere selezionate nel riquadro in cui si scrive (per la riga "Testo" della barra). */
+  selectText: (id: string, start: number, end: number) => void;
+  shortcut: (id: string, key: 'bold' | 'italic' | 'underline', start: number, end: number) => void;
   resize: (id: string, box: { x: number; y: number; width: number; height: number }) => void;
   /** Modalità "Collega": i pallini si vedono su tutti gli elementi; `linkFrom` è il primo toccato. */
   linking: boolean;
@@ -130,8 +133,6 @@ const ElementNodeView = memo(function ElementNodeView({ data, selected }: NodePr
   const el = data.element;
   const look = el.look ?? {};
   const editing = ctx?.editingId === el.id;
-  const [draft, setDraft] = useState(el.text);
-  useEffect(() => setDraft(el.text), [el.text, editing]);
   const tone = el.kind === 'question' ? 'text-question' : el.kind === 'title' ? 'font-semibold' : '';
   const textStyle = `${look.bold ? 'font-bold' : ''} ${look.italic ? 'italic' : ''} ${look.underline ? 'underline' : ''}`;
   const textOnly = look.shape === 'none';
@@ -146,6 +147,7 @@ const ElementNodeView = memo(function ElementNodeView({ data, selected }: NodePr
         background: textOnly ? undefined : look.color,
         maxWidth: look.width ? undefined : NODE_W + 60,
         fontSize: fontPx(look),
+        fontFamily: fontCss(look.font),
         color: look.textColor,
         textAlign: look.align,
       }}
@@ -175,43 +177,55 @@ const ElementNodeView = memo(function ElementNodeView({ data, selected }: NodePr
       {el.kind === 'image' && el.imageData ? (
         <img src={el.imageData} alt={el.text} className="h-full max-h-[60vh] w-full rounded object-contain" draggable={false} />
       ) : editing && ctx ? (
-        <textarea
+        <RichLine
+          editable
           autoFocus
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onBlur={() => ctx.commitText(el.id, draft)}
-          onKeyDown={(e) => {
+          dataId={el.id}
+          text={el.text}
+          marks={el.marks}
+          label="Testo del riquadro"
+          onChange={(text, marks) => ctx.changeText(el.id, text, marks)}
+          onSelect={(start, end) => ctx.selectText(el.id, start, end)}
+          onShortcut={(key, start, end) => ctx.shortcut(el.id, key, start, end)}
+          onBlur={(e) => {
+            // Usare la barra dei comandi (menu del carattere, colore libero) non chiude la scrittura
+            if (!(e.relatedTarget instanceof Element && e.relatedTarget.closest('[role="toolbar"]'))) ctx.stopEditing();
+          }}
+          onKeyDown={(e, caret) => {
             if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault();
-              const ta = e.currentTarget;
-              const before = draft.slice(0, ta.selectionStart);
-              const after = draft.slice(ta.selectionEnd);
+              const before = el.text.slice(0, caret.start);
+              const after = el.text.slice(caret.end);
               if (isEmptyItem(before)) {
-                // Invio su una voce vuota: l'elenco finisce e il testo si salva
-                ctx.commitText(el.id, (before.slice(0, before.lastIndexOf('\n') + 1) + after).replace(/\n$/, ''));
+                // Invio su una voce vuota: l'elenco finisce e la scrittura si chiude
+                ctx.changeText(el.id, ...withMarks(el, (before.slice(0, before.lastIndexOf('\n') + 1) + after).replace(/\n$/, '')));
+                ctx.stopEditing();
                 return;
               }
               const next = continueList(before);
-              if (next) {
-                // Dentro un elenco Invio crea una nuova voce
-                const caret = before.length + next.length;
-                setDraft(before + next + after);
-                requestAnimationFrame(() => ta.setSelectionRange(caret, caret));
-              } else ctx.commitText(el.id, draft);
-            } else if (e.key === 'Escape') ctx.cancelText();
+              // Dentro un elenco Invio crea una nuova voce; fuori dall'elenco chiude la scrittura
+              if (next) insertIntoRichLine(e.currentTarget, next, (text, marks) => ctx.changeText(el.id, text, marks));
+              else ctx.stopEditing();
+            } else if (e.key === 'Escape') ctx.stopEditing();
           }}
-          style={{ textAlign: look.align, color: look.textColor }}
-          className={`nodrag nowheel w-full min-w-48 resize-none rounded border border-accent bg-paper p-1 text-ink outline-none ${textStyle}`}
-          rows={3}
+          style={{ tabSize: 4 }}
+          className={`nodrag nowheel w-full min-w-48 cursor-text rounded border border-accent bg-paper p-1 text-ink ${tone} ${textStyle}`}
         />
+      ) : el.text ? (
+        <RichLine text={el.text} marks={el.marks} style={{ tabSize: 4 }} className={`break-words ${tone} ${textStyle}`} />
       ) : (
-        <p className={`whitespace-pre-wrap break-words ${tone} ${textStyle}`}>{el.text.replace(/\t/g, '   ') || '…'}</p>
+        <p className="text-ink-soft">…</p>
       )}
     </div>
   );
 });
 
 const nodeTypes = { element: ElementNodeView };
+
+/** Nuovo testo di un elemento con i suoi formati spostati di conseguenza. */
+function withMarks(el: SchemaElement, text: string): [string, TextMark[]] {
+  return [text, adjustMarks(el.text, text, el.marks) ?? []];
+}
 
 /** Disposizione: quella imparata dai suoi schemi, se c'è, altrimenti quella del tipo. */
 function canvasLayout(schema: StudySchema) {
@@ -246,7 +260,7 @@ function facingSides(a: ElementNode, b: ElementNode): [string, string] {
 }
 
 /** Colori per le linee: più scuri di quelli dei riquadri, così si vedono bene. */
-export const LINE_COLORS = INK_COLORS;
+const LINE_COLORS = INK_COLORS;
 const DASH: Record<NonNullable<LinkLook['line']>, string | undefined> = { solid: undefined, dashed: '8 5', dotted: '1 6' };
 
 /** Da aspetto salvato a stile della linea; `fallback` sono i valori normali di rami e frecce. */
@@ -322,6 +336,12 @@ function CanvasInner({ schema, apply, readOnly = false, focusedId = null, onFocu
   const [nodes, setNodes, onNodesChange] = useNodesState<ElementNode>(derivedNodes);
   const edges = useMemo(() => toEdges(schema, nodes), [schema, nodes]);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [textRange, setTextRange] = useState<{ id: string; start: number; end: number } | null>(null);
+  const typedSinceOpen = useRef(false);
+  useEffect(() => {
+    typedSinceOpen.current = false;
+    setTextRange(null);
+  }, [editingId]);
   const [edgeId, setEdgeId] = useState<string | null>(null);
   const [reparenting, setReparenting] = useState(false);
   /** null = spento; 'primo' = aspetta il primo elemento; altrimenti l'id del primo elemento toccato. */
@@ -349,6 +369,10 @@ function CanvasInner({ schema, apply, readOnly = false, focusedId = null, onFocu
   const selectedIds = useMemo(() => nodes.filter((n) => n.selected).map((n) => n.id), [nodes]);
   const onlyOne = selectedIds.length === 1 ? schema.elements.find((e) => e.id === selectedIds[0]) : undefined;
   const selectedEls = schema.elements.filter((e) => selectedIds.includes(e.id));
+  // Se il riquadro in cui si scrive non è più selezionato (clic altrove), la scrittura finisce
+  useEffect(() => {
+    if (editingId && !selectedIds.includes(editingId)) setEditingId(null);
+  }, [editingId, selectedIds]);
 
   // L'elemento "attivo" per il resto della pagina (es. dove aggiungere le parole dal testo originale)
   useEffect(() => {
@@ -410,12 +434,19 @@ function CanvasInner({ schema, apply, readOnly = false, focusedId = null, onFocu
   const actions = useMemo<CanvasActions>(
     () => ({
       editingId,
-      commitText: (id, text) => {
-        setEditingId(null);
-        const el = schema.elements.find((e) => e.id === id);
-        if (el && el.text !== text) edit(updateElement(id, { text }));
+      changeText: (id, text, marks) => {
+        // La prima modifica dopo aver aperto il riquadro crea un passo di "annulla", le altre no
+        edit(updateRich(id, text, marks), { history: !typedSinceOpen.current });
+        typedSinceOpen.current = true;
       },
-      cancelText: () => setEditingId(null),
+      stopEditing: () => setEditingId(null),
+      selectText: (id, start, end) => setTextRange({ id, start, end }),
+      shortcut: (id, key, start, end) => {
+        const el = schema.elements.find((e) => e.id === id);
+        if (!el) return;
+        if (start === end) edit(setLookMany([id], { [key]: el.look?.[key] ? undefined : true }));
+        else edit(styleRange(id, start, end, markPatch(el.look, { [key]: !selectionLooks(el.look, el.text, el.marks, start, end).every((l) => !!l[key]) })));
+      },
       linking: linkStep !== null,
       linkFrom: linkStep && linkStep !== 'primo' ? linkStep : null,
       resize: (id, box) =>
@@ -438,6 +469,9 @@ function CanvasInner({ schema, apply, readOnly = false, focusedId = null, onFocu
           nodeTypes={nodeTypes}
           connectionMode={ConnectionMode.Loose}
           fitView
+          // Nelle anteprime la mappa intera deve stare nel riquadro, anche se è larga
+          minZoom={0.05}
+          fitViewOptions={{ padding: 0.08 }}
           nodesDraggable={false}
           nodesConnectable={false}
           elementsSelectable={false}
@@ -490,10 +524,36 @@ function CanvasInner({ schema, apply, readOnly = false, focusedId = null, onFocu
 
   // Formato della selezione: un pulsante è "acceso" se lo è per tutti gli elementi selezionati
   const all = (pick: (l: Look) => boolean) => selectedEls.length > 0 && selectedEls.every((e) => pick(e.look ?? {}));
-  const toggleLook = (key: 'bold' | 'italic' | 'underline') => {
-    const on = all((l) => !!l[key]);
-    edit(setLookMany(selectedIds, { [key]: on ? undefined : true }));
+
+  // Riga "Testo": se mentre si scrive sono selezionate alcune lettere, vale solo per quelle;
+  // altrimenti per gli elementi selezionati interi.
+  const editingEl = editingId ? schema.elements.find((e) => e.id === editingId) : undefined;
+  const part =
+    editingEl && textRange?.id === editingEl.id && textRange.end > textRange.start
+      ? { el: editingEl, start: Math.min(textRange.start, editingEl.text.length), end: Math.min(textRange.end, editingEl.text.length) }
+      : null;
+  const textLooks: Look[] = part ? selectionLooks(part.el.look, part.el.text, part.el.marks, part.start, part.end) : selectedEls.map((e) => e.look ?? {});
+  const allText = (pick: (l: Look) => boolean) => textLooks.length > 0 && textLooks.every(pick);
+  const format = (patch: Partial<Look>) => {
+    if (!part) {
+      edit(setLookMany(selectedIds, patch));
+      return;
+    }
+    const { align, ...rest } = patch;
+    edit((d) => {
+      // L'allineamento è dell'intero riquadro
+      if ('align' in patch) setLookMany([part.el.id], { align })(d);
+      if (Object.keys(rest).length) styleRange(part.el.id, part.start, part.end, markPatch(part.el.look, rest))(d);
+    });
+    // La selezione torna visibile nel riquadro (anche dopo aver usato un menu)
+    requestAnimationFrame(() => {
+      const box = wrapper.current?.querySelector<HTMLElement>(`[role="textbox"][data-id="${part.el.id}"]`);
+      if (!box) return;
+      box.focus();
+      setOffsets(box, part.start, part.end);
+    });
   };
+  const toggleLook = (key: 'bold' | 'italic' | 'underline') => format({ [key]: allText((l) => !!l[key]) ? undefined : true });
   /** Elenco puntato o numerato: ogni riga del testo di ogni elemento selezionato diventa una voce. */
   const toggleLists = (kind: ListKind) =>
     edit((d) => {
@@ -514,13 +574,16 @@ function CanvasInner({ schema, apply, readOnly = false, focusedId = null, onFocu
 
   /** Testo più grande o più piccolo di 2 px, per ogni elemento selezionato (da 10 a 72 px). */
   const stepSize = (delta: 1 | -1) =>
-    edit((d) => {
-      for (const id of selectedIds) {
-        const el = d.elements.find((e) => e.id === id);
-        setLookMany([id], { fontSize: Math.max(10, Math.min(72, fontPx(el?.look ?? {}) + 2 * delta)) })(d);
-      }
-    });
-  const sizeShown = selectedEls.length ? fontPx(selectedEls[0].look ?? {}) : 16;
+    part
+      ? format({ fontSize: Math.max(10, Math.min(72, fontPx(textLooks[0] ?? {}) + 2 * delta)) })
+      : edit((d) => {
+          for (const id of selectedIds) {
+            const el = d.elements.find((e) => e.id === id);
+            setLookMany([id], { fontSize: Math.max(10, Math.min(72, fontPx(el?.look ?? {}) + 2 * delta)) })(d);
+          }
+        });
+  const sizeShown = textLooks.length ? fontPx(textLooks[0]) : 16;
+  const sameInk = textLooks.length && textLooks.every((l) => l.textColor === textLooks[0].textColor) ? textLooks[0].textColor : undefined;
   const hasSelection = selectedIds.length > 0;
 
   return (
@@ -583,6 +646,11 @@ function CanvasInner({ schema, apply, readOnly = false, focusedId = null, onFocu
                 edit(link ? setLinkLook(link.id, patch) : setBranchLook(treeEdgeChild(edgeId)!, patch));
               }}
               onLabel={(text) => edit(setLinkLabel(edgeId, text))}
+              onConvert={() => {
+                const link = selectedEdge(edgeId, schema);
+                edit(link ? linkToBranch(link.id) : branchToLink(treeEdgeChild(edgeId)!));
+                setEdgeId(null);
+              }}
               onRemove={() => {
                 const link = selectedEdge(edgeId, schema);
                 edit(link ? removeLink(link.id) : setParent(treeEdgeChild(edgeId)!, null));
@@ -621,14 +689,23 @@ function CanvasInner({ schema, apply, readOnly = false, focusedId = null, onFocu
 
           {hasSelection && (
             <div className="flex flex-wrap items-center gap-1">
-              <span className="mr-1 w-20 text-sm font-semibold text-ink-soft">Testo</span>
-              <Tool active={all((l) => !!l.bold)} onClick={() => toggleLook('bold')} label="Grassetto">
+              <span
+                className="mr-1 w-20 text-sm font-semibold text-ink-soft"
+                title={part ? 'Vale per le lettere selezionate' : 'Vale per gli elementi selezionati'}
+              >
+                {part ? 'Lettere' : 'Testo'}
+              </span>
+              <FontPicker
+                value={textLooks.length && textLooks.every((l) => l.font === textLooks[0].font) ? textLooks[0].font : undefined}
+                onChange={(font) => format({ font })}
+              />
+              <Tool active={allText((l) => !!l.bold)} onClick={() => toggleLook('bold')} label="Grassetto">
                 <b>G</b>
               </Tool>
-              <Tool active={all((l) => !!l.italic)} onClick={() => toggleLook('italic')} label="Corsivo">
+              <Tool active={allText((l) => !!l.italic)} onClick={() => toggleLook('italic')} label="Corsivo">
                 <i>C</i>
               </Tool>
-              <Tool active={all((l) => !!l.underline)} onClick={() => toggleLook('underline')} label="Sottolineato">
+              <Tool active={allText((l) => !!l.underline)} onClick={() => toggleLook('underline')} label="Sottolineato">
                 <u>S</u>
               </Tool>
               <Tool active={allLists('bullet')} onClick={() => toggleLists('bullet')} label="Elenco puntato: ogni riga del testo diventa una voce">
@@ -649,21 +726,16 @@ function CanvasInner({ schema, apply, readOnly = false, focusedId = null, onFocu
               {(['left', 'center', 'right'] as const).map((align) => (
                 <Tool
                   key={align}
-                  active={all((l) => (l.align ?? 'left') === align)}
-                  onClick={() => edit(setLookMany(selectedIds, { align: align === 'left' ? undefined : align }))}
+                  active={allText((l) => (l.align ?? 'left') === align)}
+                  onClick={() => format({ align: align === 'left' ? undefined : align })}
                   label={align === 'left' ? 'Allinea a sinistra' : align === 'center' ? 'Centra' : 'Allinea a destra'}
                 >
                   <AlignIcon align={align} />
                 </Tool>
               ))}
-              <Swatches
-                colors={INK_COLORS}
-                value={selectedEls.length === 1 ? selectedEls[0].look?.textColor : undefined}
-                onPick={(c) => edit(setLookMany(selectedIds, { textColor: c }))}
-                label="Colore del testo"
-              />
-              <ColorPicker label="Scegli un altro colore per il testo" onPick={(c) => edit(setLookMany(selectedIds, { textColor: c }))} />
-              <Tool onClick={() => edit(setLookMany(selectedIds, { textColor: undefined }))} label="Colore del testo normale">
+              <Swatches colors={INK_COLORS} value={sameInk} onPick={(c) => format({ textColor: c })} label="Colore del testo" />
+              <ColorPicker label="Scegli un altro colore per il testo" onPick={(c) => format({ textColor: c })} />
+              <Tool onClick={() => format({ textColor: undefined })} label="Colore del testo normale">
                 ✕
               </Tool>
             </div>
@@ -691,6 +763,12 @@ function CanvasInner({ schema, apply, readOnly = false, focusedId = null, onFocu
               <ColorPicker label="Scegli un altro colore per il riquadro" onPick={(c) => edit(setLookMany(selectedIds, { color: c }))} />
               <Tool onClick={() => edit(setLookMany(selectedIds, { color: undefined }))} label="Togli il colore del riquadro">
                 ✕
+              </Tool>
+              <Tool
+                onClick={() => edit(setLookMany(selectedIds, { shape: all((l) => l.shape === 'none') ? undefined : 'none' }))}
+                label="Trasforma in testo libero senza riquadro, o il testo libero in riquadro"
+              >
+                {all((l) => l.shape === 'none') ? '▭ Trasforma in riquadro' : 'T Trasforma in testo'}
               </Tool>
               <Tool onClick={() => edit(setLookMany(selectedIds, { width: undefined, height: undefined }))} label="Riquadro della misura del testo">
                 ↔ Misura automatica
@@ -797,6 +875,7 @@ function EdgeTools({
   label,
   onLook,
   onLabel,
+  onConvert,
   onRemove,
   onClose,
 }: {
@@ -805,6 +884,7 @@ function EdgeTools({
   label?: string;
   onLook: (patch: Partial<LinkLook>) => void;
   onLabel: (text: string) => void;
+  onConvert: () => void;
   onRemove: () => void;
   onClose: () => void;
 }) {
@@ -857,6 +937,16 @@ function EdgeTools({
       <Tool onClick={() => onLook({ line: undefined, width: undefined, color: undefined, arrow: undefined })} label="Aspetto normale">
         ↺ Normale
       </Tool>
+      <Tool
+        onClick={onConvert}
+        label={
+          isBranch
+            ? 'Trasforma il ramo in freccia: l’elemento si stacca ma resta collegato'
+            : 'Trasforma la freccia in ramo: l’elemento d’arrivo diventa una voce di quello di partenza'
+        }
+      >
+        {isBranch ? '⇢ Trasforma in freccia' : '⑂ Trasforma in ramo'}
+      </Tool>
       <Tool danger onClick={onRemove} label={isBranch ? 'Stacca questo ramo' : 'Elimina la freccia'}>
         {isBranch ? '✂ Stacca il ramo' : '🗑 Elimina freccia'}
       </Tool>
@@ -867,51 +957,14 @@ function EdgeTools({
   );
 }
 
-/** Selettore di colore libero (RGB) del sistema operativo. */
-function ColorPicker({ label, onPick }: { label: string; onPick: (color: string) => void }) {
-  return (
-    <label className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border-2 border-line" title={label}>
-      <span aria-hidden="true">🎨</span>
-      <input type="color" className="sr-only" aria-label={label} onChange={(e) => onPick(e.target.value)} />
-    </label>
-  );
-}
-
-/** Icona di allineamento: tre righe allineate a sinistra, al centro o a destra. */
-function AlignIcon({ align }: { align: 'left' | 'center' | 'right' }) {
-  const x = (w: number) => (align === 'left' ? 2 : align === 'center' ? (18 - w) / 2 + 1 : 18 - w);
-  return (
-    <svg width="18" height="14" viewBox="0 0 20 14" aria-hidden="true" fill="currentColor">
-      <rect x={x(16)} y="1" width="16" height="2" rx="1" />
-      <rect x={x(10)} y="6" width="10" height="2" rx="1" />
-      <rect x={x(14)} y="11" width="14" height="2" rx="1" />
-    </svg>
-  );
-}
-
-export function Swatches({ colors, value, onPick, label }: { colors: string[]; value?: string; onPick: (c: string) => void; label: string }) {
-  return (
-    <div role="group" aria-label={label} className="flex flex-wrap items-center gap-1">
-      {colors.map((c) => (
-        <button
-          key={c}
-          type="button"
-          aria-label={`${label} ${c}`}
-          onClick={() => onPick(c)}
-          style={{ background: c }}
-          className={`h-8 w-8 rounded-full border-2 ${value === c ? 'border-ink' : 'border-line'}`}
-        />
-      ))}
-    </div>
-  );
-}
-
 function Tool({ children, onClick, label, active, danger }: { children: ReactNode; onClick: () => void; label: string; active?: boolean; danger?: boolean }) {
   return (
     <button
       type="button"
       title={label}
       aria-label={label}
+      // mousedown: il pulsante non ruba il cursore al riquadro in cui si scrive
+      onMouseDown={(e) => e.preventDefault()}
       onClick={onClick}
       className={`min-h-9 min-w-9 rounded-lg border px-2.5 text-sm font-semibold ${active ? 'border-accent bg-accent text-accent-ink' : 'border-line bg-surface hover:bg-surface-2'} ${danger ? 'text-danger' : ''}`}
     >

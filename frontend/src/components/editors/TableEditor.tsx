@@ -4,16 +4,56 @@
  * Per tabelle di confronto e griglie per categorie. Ogni cella è un elemento
  * dello schema con la sua riga e colonna; la prima riga sono le intestazioni.
  * Si scrive direttamente nelle celle; righe e colonne si aggiungono e tolgono con i pulsanti.
+ * La barra "Testo" cambia le lettere selezionate nella cella o, senza selezione, la cella intera.
  */
-import { useEffect, useState } from 'react';
-import type { StudySchema } from '../../domain/study-schema';
-import { cellElement, insertTableLine, removeTableLine, setCellText, tableSize, type Recipe } from '../../services/schema-ops';
+import { useRef, useState, type CSSProperties } from 'react';
+import { RichLine } from './RichLine';
+import { markPatch, selectionLooks, setOffsets } from '../../services/rich-text';
+import { fontCss } from '../../domain/fonts';
+import { useSettings } from '../../hooks/useSettings';
+import { TextFormatBar } from './controls';
+import type { Cell as CellPos, Look, SchemaElement, StudySchema, TextMark } from '../../domain/study-schema';
+import { cellElement, insertTableLine, removeTableLine, setCellRich, setLookMany, styleRange, tableSize, type Recipe } from '../../services/schema-ops';
 
 type Apply = (recipe: Recipe, options?: { history?: boolean }) => void;
 
 export function TableEditor({ schema, apply, readOnly = false }: { schema: StudySchema; apply?: Apply; readOnly?: boolean }) {
   const { rows, cols } = tableSize(schema);
   const editable = !readOnly && !!apply;
+  /** La cella in cui si sta scrivendo: la barra "Testo" agisce su quella. */
+  const [focus, setFocus] = useState<CellPos | null>(null);
+  const focusedEl = focus ? cellElement(schema, focus) : undefined;
+  const [sel, setSel] = useState<{ start: number; end: number } | null>(null);
+  const tableRef = useRef<HTMLDivElement>(null);
+  const part =
+    focusedEl && sel && sel.end > sel.start
+      ? { el: focusedEl, start: Math.min(sel.start, focusedEl.text.length), end: Math.min(sel.end, focusedEl.text.length) }
+      : null;
+  const looks = part ? selectionLooks(part.el.look, part.el.text, part.el.marks, part.start, part.end) : focusedEl ? [focusedEl.look ?? {}] : [];
+  const format = (patch: Partial<Look>) => {
+    if (!apply || !focusedEl) return;
+    if (!part) {
+      apply(setLookMany([focusedEl.id], patch));
+      return;
+    }
+    const { align, ...rest } = patch;
+    apply((d) => {
+      if ('align' in patch) setLookMany([part.el.id], { align })(d);
+      if (Object.keys(rest).length) styleRange(part.el.id, part.start, part.end, markPatch(part.el.look, rest))(d);
+    });
+    // La selezione torna visibile nella cella (anche dopo aver usato un menu)
+    requestAnimationFrame(() => {
+      const box = tableRef.current?.querySelector<HTMLElement>(`[role="textbox"][data-id="${part.el.id}"]`);
+      if (!box) return;
+      box.focus();
+      setOffsets(box, part.start, part.end);
+    });
+  };
+  const shortcut = (el: SchemaElement | undefined, key: 'bold' | 'italic' | 'underline', start: number, end: number) => {
+    if (!apply || !el) return;
+    if (start === end) apply(setLookMany([el.id], { [key]: el.look?.[key] ? undefined : true }));
+    else apply(styleRange(el.id, start, end, markPatch(el.look, { [key]: !selectionLooks(el.look, el.text, el.marks, start, end).every((l) => !!l[key]) })));
+  };
   return (
     <div className="flex flex-col gap-3">
       {editable && (
@@ -32,9 +72,18 @@ export function TableEditor({ schema, apply, readOnly = false }: { schema: Study
           >
             ＋ Colonna
           </button>
+          <div className="w-full">
+            {/* Si attiva quando si scrive in una cella che ha già del testo */}
+            <TextFormatBar looks={looks} onChange={format} />
+            <p className="mt-1 text-xs text-ink-soft">
+              {part
+                ? 'Il formato vale per le lettere selezionate.'
+                : 'Seleziona alcune parole per cambiare solo quelle; senza selezione cambia la cella intera.'}
+            </p>
+          </div>
         </div>
       )}
-      <div className="overflow-x-auto rounded-xl border border-line bg-surface">
+      <div ref={tableRef} className="overflow-x-auto rounded-xl border border-line bg-surface">
         <table className="w-full border-collapse">
           <tbody>
             {Array.from({ length: rows }, (_, row) => (
@@ -45,12 +94,18 @@ export function TableEditor({ schema, apply, readOnly = false }: { schema: Study
                     <td key={col} className="min-w-40 border border-line align-top">
                       {editable ? (
                         <Cell
-                          value={el?.text.trim() ?? ''}
-                          onCommit={(text) => apply(setCellText({ row, col }, text))}
+                          el={el}
+                          onFocus={() => {
+                            setFocus({ row, col });
+                            setSel(null);
+                          }}
+                          onSelect={(start, end) => setSel({ start, end })}
+                          onShortcut={(key, start, end) => shortcut(el, key, start, end)}
+                          onChange={(text, marks, first) => apply(setCellRich({ row, col }, text, marks), { history: first })}
                           label={`Riga ${row + 1}, colonna ${col + 1}`}
                         />
                       ) : (
-                        <p className="whitespace-pre-wrap p-2">{el?.text.trim()}</p>
+                        <RichLine text={el?.text ?? ''} marks={el?.marks} style={cellStyle(el?.look)} className={`p-2 ${cellClasses(el?.look)}`} />
                       )}
                     </td>
                   );
@@ -92,18 +147,55 @@ export function TableEditor({ schema, apply, readOnly = false }: { schema: Study
   );
 }
 
-/** Cella modificabile: il testo si salva quando si esce dalla cella. */
-function Cell({ value, onCommit, label }: { value: string; onCommit: (text: string) => void; label: string }) {
-  const [draft, setDraft] = useState(value);
-  useEffect(() => setDraft(value), [value]);
+const cellStyle = (look?: Look): CSSProperties => ({
+  fontFamily: fontCss(look?.font),
+  fontSize: look?.fontSize,
+  color: look?.textColor,
+  textAlign: look?.align,
+});
+const cellClasses = (look?: Look) => `${look?.bold ? 'font-bold' : ''} ${look?.italic ? 'italic' : ''} ${look?.underline ? 'underline' : ''}`;
+
+/**
+ * Cella modificabile: il testo (con i formati delle lettere) si salva mentre si scrive;
+ * la prima modifica dopo essere entrati nella cella crea un passo di "annulla".
+ */
+function Cell({
+  el,
+  onChange,
+  label,
+  onFocus,
+  onSelect,
+  onShortcut,
+}: {
+  el?: SchemaElement;
+  onChange: (text: string, marks: TextMark[], first: boolean) => void;
+  label: string;
+  onFocus: () => void;
+  onSelect: (start: number, end: number) => void;
+  onShortcut: (key: 'bold' | 'italic' | 'underline', start: number, end: number) => void;
+}) {
+  const typed = useRef(false);
+  const { spellcheck } = useSettings().settings;
   return (
-    <textarea
-      aria-label={label}
-      value={draft}
-      rows={2}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={() => draft !== value && onCommit(draft)}
-      className="block w-full resize-y bg-transparent p-2 outline-none focus:bg-paper"
+    <RichLine
+      editable
+      dataId={el?.id}
+      text={el?.text ?? ''}
+      marks={el?.marks}
+      label={label}
+      spellCheck={spellcheck}
+      onFocus={() => {
+        typed.current = false;
+        onFocus();
+      }}
+      onChange={(text, marks) => {
+        onChange(text, marks, !typed.current);
+        typed.current = true;
+      }}
+      onSelect={onSelect}
+      onShortcut={onShortcut}
+      style={{ ...cellStyle(el?.look), minHeight: '3.5em' }}
+      className={`block w-full bg-transparent p-2 focus:bg-paper ${cellClasses(el?.look)}`}
     />
   );
 }

@@ -68,10 +68,12 @@ Un secondo caso disponibile usa **mappe mentali radiali con frasi quasi complete
 - **Un solo modello dati per tutti i tipi.** Lo schema è un insieme di *elementi* (testo, domanda, titolo, immagine) con proprietà facoltative: genitore, rientro, frecce con etichetta, data, cella, posizione, aspetto, provenienza. Un **tipo di schema** è solo un modo di disporli: si cambia tipo senza perdere dati.
 - **Catalogo dei tipi** in `backend/app/schemas/catalog.py` e `frontend/src/domain/catalog.ts` (stessi `id`, un test lo controlla). Aggiungere un tipo = una voce per parte.
 - **Tre editor coprono tutto il catalogo:** testo "tipo Word" (`TextEditor`), tela (`CanvasEditor`, `@xyflow/react`), tabella (`TableEditor`). Lo schema si **corregge a mano, non si rigenera**. Download in Word (.docx), PNG, stampa/PDF.
+- **Il tipo si sceglie una volta, nello stile.** Nell'editor e in "Nuovo schema" si vede solo il tipo attuale con "Cambia" (`TypeChooser`); l'elenco completo resta in `StylePage`. La pagina iniziale ha la **galleria dei 17 tipi** (`components/library/TypeGallery.tsx`), con anteprime disegnate dagli editor veri su esempi generici di scuola (`data/demo/type-examples.ts`, non nello stile di nessuno studente) e "Prova a modificarlo".
 - **Scelta dello stile** (`StylePage`): lo studente carica testo + schema già fatti → l'AI descrive lo stile e propone 3 tipi con anteprima sul suo testo (accanto al suo schema vero dello stesso brano) → può chiederne altri → se nessuno va bene descrive a parole il suo schema ideale (anche a voce o con pulsanti rapidi).
 - **Tipo scelto + indicazioni + misure + esempi entrano in OGNI generazione.**
 - **Due varianti da far provare a Maria:** *bozza completa* (`mode: "draft"`, attiva) e *assistenza alla costruzione* (`mode: "assist"`: l'AI evidenzia le parole nel testo, lo studente le clicca e dispone). La seconda è implementata nel backend ma **disattivata nell'interfaccia** finché il gruppo non la discute (nella prova del 12/11 si bloccava prima di chiamare l'AI).
 - **Disposizione imparata (tela):** dalle immagini degli schemi l'app legge le *regole* della disposizione (bilanciata/raggiera/albero/libera, un colore per ramo, titolo con o senza riquadro, forma dei riquadri), non le coordinate; le applica agli schemi generati dello stesso tipo. "✦ Sistema la mappa" ridispone con le misure vere dei riquadri. Imparare la disposizione dalle correzioni è il passo successivo.
+- **Testi lunghi:** "Consiglia suddivisione" divide il testo per capitoli/argomenti (mai a quantità fisse, una chiamata all'AI, `POST /api/suggest-sections`); lo studente sceglie le sezioni e ottiene uno schema per sezione, con solo i paragrafi di quell'argomento. Gli schemi stanno insieme in libreria (`collection`).
 - **Immagini:** solo importate dal dispositivo. Generarle con l'AI è uno sviluppo futuro.
 
 ### Frontend (`/frontend`)
@@ -81,7 +83,7 @@ Un secondo caso disponibile usa **mappe mentali radiali con frasi quasi complete
 - **Rimossi:** griglia a 3 colonne, "risposta nascosta + 👁️", livelli keyword/phrase/full, bozza offline basata su liste di parole grammaticali.
 
 ### Backend (`/backend`)
-- `Python 3.11+`, `FastAPI`, `Pydantic v2`, `PyMuPDF`, `google-genai` (Gemini). Nient'altro.
+- `Python 3.11+`, `FastAPI`, `Pydantic v2`, `PyMuPDF`, `google-genai` (Gemini), `pyspellchecker` (solo per la correzione ortografica, in locale e gratuita).
 - Lettura degli schemi già fatti: con testo → righe, **rientri** e **gruppi** dalle posizioni nel PDF (`text/pdf_text.py`) e allineamento al testo (`text/alignment.py`); fatti di immagini → trascrizione con il modello visivo (`ai/llm_client.transcribe_images`).
 - Misure dello stile (`style/stats.py`): righe ogni 100 parole, parole per riga, quota copiata dal testo, domande, rientri, simboli. Tutte misurate, nessuna fissata a mano; vanno nel prompt per dire all'LLM *quanto* scrivere.
 - **spaCy, KeyBERT, sentence-transformers non sono usati.** spaCy compare solo negli esperimenti come termine di confronto. Si aggiungono solo se un esperimento su dati tenuti da parte mostra che migliorano il risultato.
@@ -91,6 +93,7 @@ Un secondo caso disponibile usa **mappe mentali radiali con frasi quasi complete
 
 ### Stato al 12 novembre 2026
 - App usata da Elio con i dati veri, mettendosi nei panni di Maria: esempi caricati dall'app, prove esplorative su fascicoli tenuti da parte (1–5 → 7 e 6; poi 1, 2, 5, 6, 7 → 3 e 4; poi di nuovo 1–5 → 7, dopo le correzioni). Uno schema generato è stato inviato a Maria, in attesa di giudizio.
+- **13/11: Maria ha provato l'app e le dà 9 su 10.** Preferisce scrivere/incollare il testo ("1b") invece di caricare PDF. Ha chiesto correzione ortografica mentre scrive (fatta in locale con `pyspellchecker`, senza AI) e formattazione del testo in ogni schema (carattere, G/C/S, dimensione, allineamento, colore: `TextFormatBar`), anche di singole parole o lettere (`SchemaElement.marks`, `services/rich-text.ts`, caselle `RichLine`). Vedi `docs/2026-11-13_Prova_di_Maria_e_migliorie.md`.
 - Costo di una giornata di prove intensa: 1,09 €. Il costo per operazione si misura dal conteggio appena aggiunto.
 - Prossimi passi: giudizio e sessione con Maria, prova con gli schemi a immagini dell'amica di Valentina, decidere la modalità "assist". Dettagli in `docs/`.
 

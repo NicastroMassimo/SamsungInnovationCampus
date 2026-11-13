@@ -236,7 +236,8 @@ function grid(elements: SchemaElement[]): Map<string, Position> {
  * Mappe con un solo centro (bilanciata e raggiera): gli elementi rimasti senza genitore
  * (rami staccati, elementi aggiunti a parte) non devono diventare tanti "centri" impilati.
  * Solo per la disposizione, e senza cambiare i dati:
- *  - il centro è la radice con più elementi sotto di sé;
+ *  - il centro è la radice collegata con frecce a più altre radici (es. un titolo scritto come
+ *    testo libero e collegato ai rami); a parità, quella con più elementi sotto di sé;
  *  - ogni altra radice va vicino all'elemento da cui parte una freccia verso di lei
  *    (o a cui punta una sua freccia), purché questo non crei un giro;
  *  - se non ha frecce, diventa un ramo del centro.
@@ -246,7 +247,15 @@ function singleCenter(tree: Tree, links: SchemaLink[]): Tree {
   const children = new Map([...tree.children].map(([k, v]) => [k, [...v]]));
   const count = (id: string, seen = new Set<string>()): number =>
     seen.has(id) ? 0 : (seen.add(id), 1 + (children.get(id) ?? []).reduce((s, c) => s + count(c.id, seen), 0));
-  const main = [...tree.roots].sort((a, b) => count(b.id) - count(a.id))[0];
+  const rootIds = new Set(tree.roots.map((r) => r.id));
+  /** Con quante ALTRE radici è collegata da una freccia. */
+  const linkedRoots = (id: string) =>
+    new Set(
+      links
+        .filter((l) => (l.source === id && rootIds.has(l.target)) || (l.target === id && rootIds.has(l.source)))
+        .map((l) => (l.source === id ? l.target : l.source)),
+    ).size;
+  const main = [...tree.roots].sort((a, b) => linkedRoots(b.id) - linkedRoots(a.id) || count(b.id) - count(a.id))[0];
   const parentOf = new Map<string, string>();
   for (const [p, kids] of children) for (const k of kids) parentOf.set(k.id, p);
   const isAncestor = (a: string, of: string) => {

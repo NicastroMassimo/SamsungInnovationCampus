@@ -13,6 +13,7 @@ import { newId } from '../../services/schema-ops';
 import { getSchemaType } from '../../domain/catalog';
 import type { SchemaRecord } from '../../repositories/db';
 import { Button, Card, Toast } from '../common/ui';
+import { TypeGallery } from './TypeGallery';
 
 const ORIGIN_LABEL: Record<SchemaRecord['origin'], string> = {
   demo: 'Esempio generico',
@@ -20,6 +21,16 @@ const ORIGIN_LABEL: Record<SchemaRecord['origin'], string> = {
   ai: 'Generato con AI',
   import: 'Importato (JSON)',
 };
+
+/** Raccolte di schemi (stesso testo diviso in sezioni), ciascuna ordinata per sezione. */
+function groupCollections(records: SchemaRecord[]): [string, SchemaRecord[]][] {
+  const groups = new Map<string, SchemaRecord[]>();
+  for (const r of records) {
+    const c = r.current.collection;
+    if (c) groups.set(c.id, [...(groups.get(c.id) ?? []), r]);
+  }
+  return [...groups.entries()].map(([id, g]) => [id, g.sort((a, b) => a.current.collection!.index - b.current.collection!.index)]);
+}
 
 const formatDate = (iso: string) => new Date(iso).toLocaleString('it-IT', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 
@@ -101,38 +112,73 @@ export function LibraryPage() {
             <p className="text-ink-soft">Carica un PDF del tuo libro, oppure apri lo schema di esempio per provare l’app.</p>
           </Card>
         ) : (
-          <ul className="grid gap-4 sm:grid-cols-2">
-            {schemas.map((s) => (
-              <li key={s.id}>
-                <Card className="flex h-full flex-col gap-3">
-                  <button type="button" onClick={() => navigate({ page: 'editor', schemaId: s.id })} className="text-left">
-                    <h3 className="text-xl font-semibold hover:underline">{s.title}</h3>
-                  </button>
-                  <p className="text-sm text-ink-soft">
-                    {getSchemaType(s.current.schemaType).name} · {ORIGIN_LABEL[s.origin]} · {s.current.elements.length} elementi · modificato il {formatDate(s.updatedAt)}
-                  </p>
-                  <div className="mt-auto flex flex-wrap gap-2">
-                    <Button variant="primary" className="min-h-9 px-3 py-1" onClick={() => navigate({ page: 'editor', schemaId: s.id })}>
-                      Apri
-                    </Button>
-                    <Button className="min-h-9 px-3 py-1" onClick={() => exportJson(s)}>
-                      Esporta JSON
-                    </Button>
-                    {s.origin === 'demo' && (
-                      <Button className="min-h-9 px-3 py-1" onClick={async () => (await installDemoSchema(true), showToast('Demo ripristinata.'))}>
-                        Ripristina demo
+          <div className="flex flex-col gap-4">
+            {/* Gli schemi nati dallo stesso testo diviso in sezioni stanno insieme, in ordine di sezione */}
+            {groupCollections(schemas).map(([id, group]) => (
+              <Card key={id} className="flex flex-col gap-2">
+                <h3 className="text-xl font-semibold">
+                  <span aria-hidden="true">📚</span> {group[0].current.collection!.title}
+                </h3>
+                <p className="text-sm text-ink-soft">
+                  {group.length} {group.length === 1 ? 'schema' : 'schemi'} su {group[0].current.collection!.total} sezioni del testo
+                </p>
+                <ol className="flex flex-col gap-1">
+                  {group.map((s) => (
+                    <li key={s.id} className="flex flex-wrap items-center gap-2 rounded-lg px-2 py-1 hover:bg-surface-2">
+                      <span className="w-8 text-right text-ink-soft">{s.current.collection!.index}.</span>
+                      <button
+                        type="button"
+                        className="flex-1 text-left font-semibold hover:underline"
+                        onClick={() => navigate({ page: 'editor', schemaId: s.id })}
+                      >
+                        {s.title.replace(`${s.current.collection!.title} – `, '')}
+                      </button>
+                      <Button variant="danger" className="min-h-8 px-2 py-0.5 text-sm" onClick={() => deleteSchema(s)}>
+                        Elimina
                       </Button>
-                    )}
-                    <Button variant="danger" className="min-h-9 px-3 py-1" onClick={() => deleteSchema(s)}>
-                      Elimina
-                    </Button>
-                  </div>
-                </Card>
-              </li>
+                    </li>
+                  ))}
+                </ol>
+              </Card>
             ))}
-          </ul>
+            <ul className="grid gap-4 sm:grid-cols-2">
+              {schemas
+                .filter((s) => !s.current.collection)
+                .map((s) => (
+                  <li key={s.id}>
+                    <Card className="flex h-full flex-col gap-3">
+                      <button type="button" onClick={() => navigate({ page: 'editor', schemaId: s.id })} className="text-left">
+                        <h3 className="text-xl font-semibold hover:underline">{s.title}</h3>
+                      </button>
+                      <p className="text-sm text-ink-soft">
+                        {getSchemaType(s.current.schemaType).name} · {ORIGIN_LABEL[s.origin]} · {s.current.elements.length} elementi · modificato il{' '}
+                        {formatDate(s.updatedAt)}
+                      </p>
+                      <div className="mt-auto flex flex-wrap gap-2">
+                        <Button variant="primary" className="min-h-9 px-3 py-1" onClick={() => navigate({ page: 'editor', schemaId: s.id })}>
+                          Apri
+                        </Button>
+                        <Button className="min-h-9 px-3 py-1" onClick={() => exportJson(s)}>
+                          Esporta JSON
+                        </Button>
+                        {s.origin === 'demo' && (
+                          <Button className="min-h-9 px-3 py-1" onClick={async () => (await installDemoSchema(true), showToast('Demo ripristinata.'))}>
+                            Ripristina demo
+                          </Button>
+                        )}
+                        <Button variant="danger" className="min-h-9 px-3 py-1" onClick={() => deleteSchema(s)}>
+                          Elimina
+                        </Button>
+                      </div>
+                    </Card>
+                  </li>
+                ))}
+            </ul>
+          </div>
         )}
       </section>
+
+      <TypeGallery />
 
       <section aria-labelledby="doc-title" className="flex flex-col gap-3">
         <h2 id="doc-title" className="text-2xl font-semibold">

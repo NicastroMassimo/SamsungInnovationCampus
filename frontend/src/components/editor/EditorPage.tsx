@@ -16,12 +16,13 @@ import { styleProfileRepository } from '../../repositories/style-repository';
 import { countCorrections, totalCorrections } from '../../services/correction-stats';
 import { exportDocx, exportJson } from '../../services/export';
 import { addChild, insertLine, setBackground, setCellText, setSchemaType, setTitle, tableSize } from '../../services/schema-ops';
-import { BACKGROUNDS, Swatches, type CanvasExporter } from '../editors/CanvasEditor';
+import { type CanvasExporter } from '../editors/CanvasEditor';
+import { BACKGROUNDS, Swatches } from '../editors/controls';
 import { EditableText } from '../common/EditableText';
 import { Button, Toast } from '../common/ui';
 import { SchemaView } from '../editors/SchemaView';
 import { SourcePanel } from '../editors/SourcePanel';
-import { TypePicker } from '../editors/TypePicker';
+import { TypeChooser } from '../editors/TypePicker';
 
 const SAVE_LABEL: Record<SaveStatus, string> = {
   saved: '✓ Salvato sul dispositivo',
@@ -193,10 +194,7 @@ export function EditorPage({ schemaId }: { schemaId: string }) {
       <h1 className="hidden text-2xl font-semibold print:block">{schema.title}</h1>
       {/* Barra strumenti */}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-line bg-surface px-4 py-3 print:hidden">
-        <label className="flex items-center gap-2 font-semibold" htmlFor="schema-type">
-          Tipo
-          <TypePicker value={schema.schemaType} onChange={(id) => apply(setSchemaType(id))} />
-        </label>
+        <TypeChooser value={schema.schemaType} onChange={(id) => apply(setSchemaType(id))} />
         <span className="rounded-full bg-surface-2 px-3 py-1 text-sm">
           {schema.mode === 'assist' ? '🖍 Costruisci tu: suggerimenti nel testo' : '✨ Bozza completa dell’AI'}
         </span>

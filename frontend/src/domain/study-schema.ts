@@ -57,6 +57,8 @@ export const LookSchema = z.object({
   color: z.string().optional(),
   /** Dimensione del testo a passi (quella che può proporre l'AI). */
   size: z.enum(['s', 'm', 'l', 'xl']).optional(),
+  /** Carattere (id di `fonts.ts`); se manca, quello scelto in "Lettura". */
+  font: z.string().optional(),
   /** Dimensione del testo in pixel, scelta dallo studente: vince su `size`. */
   fontSize: z.number().optional(),
   textColor: z.string().optional(),
@@ -70,6 +72,22 @@ export const LookSchema = z.object({
   height: z.number().optional(),
 });
 export type Look = z.infer<typeof LookSchema>;
+
+/**
+ * Formato di un pezzo del testo, come in Word: caratteri da `start` (compreso) a `end`
+ * (escluso). Vince sul formato dell'intero elemento (`look`). Il testo resta testo semplice.
+ */
+export const TextMarkSchema = z.object({
+  start: z.number().int(),
+  end: z.number().int(),
+  bold: z.boolean().optional(),
+  italic: z.boolean().optional(),
+  underline: z.boolean().optional(),
+  font: z.string().optional(),
+  fontSize: z.number().optional(),
+  textColor: z.string().optional(),
+});
+export type TextMark = z.infer<typeof TextMarkSchema>;
 
 /** Aspetto di una freccia o di un ramo sulla tela. */
 export const LinkLookSchema = z.object({
@@ -96,6 +114,8 @@ export const SchemaElementSchema = z.object({
   cell: CellSchema.optional(),
   position: PositionSchema.optional(),
   look: LookSchema.optional(),
+  /** Formato di singole lettere o parole dentro `text`. */
+  marks: z.array(TextMarkSchema).optional(),
   /** Aspetto del ramo che arriva a questo elemento dal suo genitore. */
   branchLook: LinkLookSchema.optional(),
 });
@@ -117,6 +137,18 @@ export const SourceParagraphSchema = z.object({
 });
 export type SourceParagraph = z.infer<typeof SourceParagraphSchema>;
 
+/** Più schemi nati dallo stesso testo diviso in sezioni (es. i capitoli di un libro). */
+export const CollectionSchema = z.object({
+  id: z.string(),
+  /** Titolo del libro o del documento. */
+  title: z.string(),
+  /** Posizione della sezione, da 1. */
+  index: z.number().int(),
+  /** Quante sezioni ha il testo. */
+  total: z.number().int(),
+});
+export type Collection = z.infer<typeof CollectionSchema>;
+
 export const StudySchemaSchema = z.object({
   formatVersion: z.literal(2).default(2),
   id: z.string(),
@@ -132,6 +164,8 @@ export const StudySchemaSchema = z.object({
   background: z.string().optional(),
   /** Disposizione sulla tela imparata dai suoi schemi; se manca, quella del tipo di schema. */
   arrangement: ArrangementSchema.optional(),
+  /** Se lo schema è una sezione di un testo più lungo (vedi "Consiglia suddivisione"). */
+  collection: CollectionSchema.optional(),
   sources: z.array(SourceParagraphSchema).default([]),
   elements: z.array(SchemaElementSchema).default([]),
   links: z.array(SchemaLinkSchema).default([]),

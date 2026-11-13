@@ -12,7 +12,8 @@
  *    studente può decidere di continuare a mano.
  */
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { generateSchema, isBackendConfigured } from '../../api/backend-client';
+import { correctText, generateSchema, isBackendConfigured, suggestSections, type Section, type WordChange } from '../../api/backend-client';
+import { useSettings } from '../../hooks/useSettings';
 import { navigate } from '../../hooks/useHashRoute';
 import { documentRepository } from '../../repositories/document-repository';
 import { schemaRepository } from '../../repositories/schema-repository';
@@ -20,7 +21,7 @@ import { styleProfileRepository } from '../../repositories/style-repository';
 import { createManualSchema } from '../../services/offline-draft';
 import { newId } from '../../services/schema-ops';
 import { Button, Card } from '../common/ui';
-import { TypePicker } from '../editors/TypePicker';
+import { TypeChooser } from '../editors/TypePicker';
 import type { SelectableParagraph, SelectionMode } from './PdfSelector';
 
 // PDF.js è pesante: il visualizzatore viene caricato solo quando serve.
@@ -210,6 +211,7 @@ export function PdfImporter({ documentId }: { documentId?: string }) {
         .filter((p) => selected.has(p.key))
         .map((p) => ({
           text: p.text,
+          isHeading: !!p.isHeading,
           keywords: [...(keywords.get(p.key) ?? [])].sort((a, b) => a - b).map((i) => p.words?.[i]?.text ?? ''),
         })),
     [paragraphs, selected, keywords],
@@ -221,6 +223,156 @@ export function PdfImporter({ documentId }: { documentId?: string }) {
   useEffect(() => {
     void styleProfileRepository.getActive().then((p) => setSchemaType((t) => t ?? p.schemaType));
   }, []);
+
+  // ---------------------------------------------------------------------
+  // "Consiglia suddivisione": un testo lungo diviso in sezioni di significato,
+  // poi lo studente sceglie per quali sezioni generare uno schema.
+  // ---------------------------------------------------------------------
+  const [splitMode, setSplitMode] = useState(false);
+  const [sections, setSections] = useState<Section[] | null>(null);
+  const [picked, setPicked] = useState<Set<number>>(new Set());
+  const [progress, setProgress] = useState<string | null>(null);
+  const [made, setMade] = useState<{ title: string; id?: string; error?: string }[]>([]);
+  const sectionsRef = useRef<HTMLDivElement>(null);
+
+  // Se cambia la selezione sul PDF, la suddivisione proposta non vale più
+  useEffect(() => {
+    setSections(null);
+    setPicked(new Set());
+    setMade([]);
+  }, [chosen]);
+
+  const proposeSections = async () => {
+    if (!chosen.length) return;
+    setBusy(true);
+    setAiError(null);
+    setNotice('Sto leggendo il testo per dividerlo per capitoli e argomenti…');
+    try {
+      const result = await suggestSections(
+        chosen.map((p) => p.text),
+        chosen.map((p) => p.isHeading),
+      );
+      setSections(result.sections);
+      setPicked(new Set());
+      setMade([]);
+      setNotice(null);
+      setTimeout(() => sectionsRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 50);
+    } catch (err) {
+      setNotice(null);
+      setAiError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** Unisce una sezione con la successiva (se l'AI ha diviso troppo). */
+  const mergeWithNext = (i: number) => {
+    if (!sections || i + 1 >= sections.length) return;
+    const a = sections[i];
+    const b = sections[i + 1];
+    const merged = { ...a, end: b.end, words: a.words + b.words, skip: a.skip && b.skip };
+    setSections([...sections.slice(0, i), merged, ...sections.slice(i + 2)]);
+    setPicked((prev) => new Set([...prev].filter((k) => k !== i + 1).map((k) => (k > i + 1 ? k - 1 : k))));
+  };
+
+  /** Uno schema per ogni sezione scelta, uno dopo l'altro; un errore ferma solo quella sezione. */
+  const generateSections = async () => {
+    if (!sections || !schemaType || picked.size === 0) return;
+    setBusy(true);
+    setAiError(null);
+    const bookTitle = title.trim() || 'Nuovo schema';
+    const collectionId = newId('raccolta');
+    const profile = await styleProfileRepository.getActive();
+    const order = [...picked].sort((a, b) => a - b);
+    const results: { title: string; id?: string; error?: string }[] = [];
+    for (const [n, i] of order.entries()) {
+      const sec = sections[i];
+      setProgress(`Sto preparando lo schema ${n + 1} di ${order.length}: «${sec.title}»…`);
+      const part = chosen.slice(sec.start, sec.end + 1);
+      try {
+        const schema = await generateSchema({
+          title: `${bookTitle} – ${sec.title}`,
+          paragraphs: part.map((p) => p.text),
+          userKeywords: part.map((p) => p.keywords),
+          sourceDocumentId: sourceId,
+          styleProfile: profile,
+          schemaType,
+          mode: aiMode,
+        });
+        schema.collection = { id: collectionId, title: bookTitle, index: i + 1, total: sections.length };
+        await schemaRepository.create(schema, 'ai');
+        results.push({ title: sec.title, id: schema.id });
+      } catch (err) {
+        results.push({ title: sec.title, error: (err as Error).message });
+      }
+      setMade([...results]);
+    }
+    setProgress(null);
+    setBusy(false);
+  };
+
+  // ---------------------------------------------------------------------
+  // Testo scritto o incollato: controllo ortografico e correzione con l'AI
+  // ---------------------------------------------------------------------
+  const { settings } = useSettings();
+  const [correcting, setCorrecting] = useState(false);
+  const [correction, setCorrection] = useState<{ before: string; changes: WordChange[] } | null>(null);
+  const [correctError, setCorrectError] = useState<string | null>(null);
+  const [liveCorrect, setLiveCorrect] = useState(true);
+  /** Ultima parola corretta mentre si scrive, per poterla annullare. */
+  const [lastFix, setLastFix] = useState<{ at: number; before: string; after: string } | null>(null);
+  const pastedRef = useRef<HTMLTextAreaElement>(null);
+
+  /** "Correggi gli errori": tutto il testo in una volta, con l'elenco delle parole cambiate. */
+  const correctPasted = async () => {
+    if (!pasted.trim()) return;
+    setCorrecting(true);
+    setCorrectError(null);
+    try {
+      const { text, changes } = await correctText(pasted);
+      setCorrection({ before: pasted, changes });
+      setPasted(text);
+    } catch (err) {
+      setCorrectError((err as Error).message);
+    } finally {
+      setCorrecting(false);
+    }
+  };
+
+  /**
+   * "Correggi mentre scrivo": quando si finisce una parola (spazio, punteggiatura, a capo)
+   * si controlla quella parola, con la frase prima per capire se è a inizio frase (maiuscole).
+   * Se nel frattempo il testo è cambiato in quel punto, la correzione viene lasciata perdere.
+   */
+  const correctLastWord = async (value: string, caret: number) => {
+    const before = value.slice(0, caret - 1);
+    const m = before.match(/([A-Za-zÀ-ÿ]+['’])?([A-Za-zÀ-ÿ]+)$/);
+    if (!m) return;
+    const wordStart = before.length - m[0].length;
+    const sentenceStart = Math.max(before.lastIndexOf('.'), before.lastIndexOf('!'), before.lastIndexOf('?'), before.lastIndexOf('\n')) + 1;
+    try {
+      const { changes } = await correctText(before.slice(sentenceStart));
+      const change = changes.length ? changes[changes.length - 1] : undefined;
+      if (!change || change.before !== m[0]) return;
+      const ta = pastedRef.current;
+      if (!ta || ta.value.slice(wordStart, wordStart + m[0].length) !== m[0]) return;
+      const next = ta.value.slice(0, wordStart) + change.after + ta.value.slice(wordStart + m[0].length);
+      const delta = change.after.length - m[0].length;
+      const caretNow = ta.selectionStart;
+      setPasted(next);
+      setLastFix({ at: wordStart, before: m[0], after: change.after });
+      requestAnimationFrame(() => ta.setSelectionRange(caretNow + delta, caretNow + delta));
+    } catch {
+      /* il backend non risponde: resta il controllo ortografico del browser, e il pulsante lo dirà */
+    }
+  };
+
+  const undoLastFix = () => {
+    if (!lastFix) return;
+    const { at, before, after } = lastFix;
+    if (pasted.slice(at, at + after.length) === after) setPasted(pasted.slice(0, at) + before + pasted.slice(at + after.length));
+    setLastFix(null);
+  };
 
   const createSchema = async () => {
     if (!chosen.length || !schemaType) return;
@@ -292,10 +444,91 @@ export function PdfImporter({ documentId }: { documentId?: string }) {
           <label htmlFor="pasted" className="text-sm text-ink-soft">
             Separa i paragrafi con una riga vuota.
           </label>
-          <textarea id="pasted" value={pasted} onChange={(e) => setPasted(e.target.value)} rows={5} className="rounded-lg border border-line bg-paper p-3" />
-          <Button onClick={usePasted} disabled={!pasted.trim()}>
-            Usa questo testo
-          </Button>
+          {/* Controllo ortografico del browser in italiano; sul tablet anche correzione automatica della tastiera */}
+          <textarea
+            id="pasted"
+            value={pasted}
+            ref={pastedRef}
+            onChange={(e) => {
+              const value = e.target.value;
+              const caret = e.target.selectionStart;
+              setPasted(value);
+              setCorrection(null);
+              // Parola appena finita (spazio, punteggiatura o a capo dopo una lettera): la si controlla
+              if (
+                liveCorrect &&
+                isBackendConfigured() &&
+                value.length > pasted.length &&
+                /[\s.,;:!?)]/.test(value[caret - 1] ?? '') &&
+                /[A-Za-zÀ-ÿ]/.test(value[caret - 2] ?? '')
+              )
+                void correctLastWord(value, caret);
+            }}
+            rows={8}
+            lang="it"
+            spellCheck={settings.spellcheck}
+            autoCorrect={settings.spellcheck ? 'on' : 'off'}
+            autoCapitalize="sentences"
+            className="rounded-lg border border-line bg-paper p-3"
+          />
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex cursor-pointer items-center gap-2 text-sm font-semibold">
+              <input type="checkbox" className="h-5 w-5 accent-accent" checked={liveCorrect} onChange={(e) => setLiveCorrect(e.target.checked)} />
+              Correggi mentre scrivo
+            </label>
+            {lastFix && (
+              <span className="rounded-full bg-accent-soft px-3 py-1 text-sm">
+                <s className="text-ink-soft">{lastFix.before}</s> → <strong>{lastFix.after}</strong>{' '}
+                <button type="button" className="underline" onClick={undoLastFix}>
+                  annulla
+                </button>
+              </span>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              onClick={correctPasted}
+              disabled={!pasted.trim() || correcting || !isBackendConfigured()}
+              title="Corregge solo ortografia e battitura con un dizionario italiano: non cambia le tue parole e non usa l'AI"
+            >
+              {correcting ? 'Correggo…' : '✓ Correggi gli errori'}
+            </Button>
+            <Button variant="primary" onClick={usePasted} disabled={!pasted.trim()}>
+              Usa questo testo
+            </Button>
+          </div>
+          {correctError && <p className="text-danger">{correctError}</p>}
+          {correction && (
+            <div role="status" className="flex flex-col gap-2 rounded-lg bg-accent-soft px-3 py-2">
+              {correction.changes.length === 0 ? (
+                <span>Nessun errore trovato.</span>
+              ) : (
+                <>
+                  <span className="font-semibold">
+                    {correction.changes.length} {correction.changes.length === 1 ? 'parola corretta' : 'parole corrette'}:
+                  </span>
+                  <ul className="flex flex-wrap gap-x-4 gap-y-1">
+                    {correction.changes.slice(0, 30).map((c, i) => (
+                      <li key={i}>
+                        <s className="text-ink-soft">{c.before}</s> → <strong>{c.after}</strong>
+                      </li>
+                    ))}
+                  </ul>
+                  {correction.changes.length > 30 && <span className="text-sm">…e altre {correction.changes.length - 30}.</span>}
+                </>
+              )}
+              <button
+                type="button"
+                className="self-start text-sm underline"
+                onClick={() => {
+                  setPasted(correction.before);
+                  setCorrection(null);
+                }}
+              >
+                Annulla la correzione
+              </button>
+            </div>
+          )}
           {pasteStatus && (
             <p role="status" className="rounded-lg bg-accent-soft px-3 py-2 font-semibold">
               {pasteStatus}
@@ -361,17 +594,21 @@ export function PdfImporter({ documentId }: { documentId?: string }) {
               </label>
             </div>
             <div className="flex flex-wrap items-end gap-3">
-              <label className="flex flex-col gap-1">
-                <span className="text-sm font-semibold">Tipo di schema</span>
-                {schemaType && <TypePicker id="new-schema-type" value={schemaType} onChange={setSchemaType} />}
-              </label>
+              {schemaType && <TypeChooser id="new-schema-type" label="Tipo di schema" value={schemaType} onChange={setSchemaType} />}
               <div role="radiogroup" aria-label="Quanto deve fare l'AI" className="flex flex-wrap gap-2">
                 <ModeButton active={aiMode === 'draft'} onClick={() => setAiMode('draft')} icon="✨" label="Bozza completa" />
                 {/* Modalità "assistenza alla costruzione": per ora visibile ma non attiva, va discussa nel gruppo prima di provarla */}
                 <ModeButton active={false} onClick={() => undefined} icon="🖍" label="Suggerimenti, costruisco io (presto)" disabled />
               </div>
-              <Button variant="primary" className="ml-auto" onClick={createSchema} disabled={busy || chosen.length === 0 || !isBackendConfigured()}>
-                {busy ? 'Ci sto lavorando…' : 'Crea lo schema →'}
+              <label
+                className="ml-auto flex cursor-pointer items-center gap-2 font-semibold"
+                title="Per testi lunghi: l'AI divide il testo per capitoli e argomenti, poi scegli tu di quali sezioni fare lo schema"
+              >
+                <input type="checkbox" className="h-5 w-5 accent-accent" checked={splitMode} onChange={(e) => setSplitMode(e.target.checked)} />
+                Consiglia suddivisione
+              </label>
+              <Button variant="primary" onClick={splitMode ? proposeSections : createSchema} disabled={busy || chosen.length === 0 || !isBackendConfigured()}>
+                {busy ? 'Ci sto lavorando…' : splitMode ? 'Dividi il testo →' : 'Crea lo schema →'}
               </Button>
               <Button onClick={createManually} disabled={busy || chosen.length === 0}>
                 Faccio da solo, senza AI
@@ -388,6 +625,93 @@ export function PdfImporter({ documentId }: { documentId?: string }) {
               </p>
             )}
           </div>
+
+          {sections && (
+            <div ref={sectionsRef} className="scroll-mt-4">
+              <Card className="flex flex-col gap-4">
+                <div className="flex flex-wrap items-center gap-3">
+                  <h2 className="text-xl font-semibold">3. Di quali sezioni vuoi lo schema?</h2>
+                  <span className="text-ink-soft">
+                    {sections.length} sezioni · {picked.size} scelte
+                  </span>
+                  <div className="ml-auto flex flex-wrap gap-2">
+                    <Button onClick={() => setPicked(new Set(sections.map((s, i) => (s.skip ? -1 : i)).filter((i) => i >= 0)))}>Tutte</Button>
+                    <Button onClick={() => setPicked(new Set())}>Nessuna</Button>
+                  </div>
+                </div>
+                <p className="text-sm text-ink-soft">
+                  L’AI ha diviso il testo per capitoli e argomenti: ogni sezione contiene solo i suoi paragrafi. Spunta quelle che ti servono; puoi rinominarle
+                  o unire una sezione con la successiva. Verrà creato uno schema per ogni sezione scelta.
+                </p>
+                <ol className="flex flex-col gap-2">
+                  {sections.map((sec, i) => (
+                    <li
+                      key={`${sec.start}-${sec.end}`}
+                      className={`flex flex-wrap items-center gap-3 rounded-lg border p-3 ${picked.has(i) ? 'border-accent bg-accent-soft' : 'border-line'}`}
+                    >
+                      <input
+                        type="checkbox"
+                        aria-label={`Scegli la sezione ${sec.title}`}
+                        className="h-5 w-5 shrink-0 accent-accent"
+                        checked={picked.has(i)}
+                        onChange={() =>
+                          setPicked((prev) => {
+                            const next = new Set(prev);
+                            if (next.has(i)) next.delete(i);
+                            else next.add(i);
+                            return next;
+                          })
+                        }
+                      />
+                      <div className="flex min-w-0 flex-1 flex-col gap-1">
+                        <input
+                          value={sec.title}
+                          aria-label="Titolo della sezione"
+                          onChange={(e) => setSections(sections.map((s, j) => (j === i ? { ...s, title: e.target.value } : s)))}
+                          className="rounded-md border border-transparent bg-transparent px-1 font-semibold hover:border-line focus:border-accent"
+                        />
+                        <span className="truncate px-1 text-sm text-ink-soft">
+                          {sec.words.toLocaleString('it-IT')} parole · inizia con «{chosen[sec.start]?.text.slice(0, 90)}»
+                          {sec.skip && ' · l’AI propone di saltarla (indice, bibliografia…)'}
+                        </span>
+                      </div>
+                      {i + 1 < sections.length && (
+                        <button type="button" className="rounded-md px-2 py-1 text-sm text-accent hover:bg-surface-2" onClick={() => mergeWithNext(i)}>
+                          Unisci con la successiva
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ol>
+                <div className="flex flex-wrap items-center gap-3">
+                  <Button variant="primary" onClick={generateSections} disabled={busy || picked.size === 0}>
+                    {busy ? 'Ci sto lavorando…' : `Crea ${picked.size} ${picked.size === 1 ? 'schema' : 'schemi'} →`}
+                  </Button>
+                  {progress && <span role="status">{progress}</span>}
+                </div>
+                {made.length > 0 && (
+                  <ul className="flex flex-col gap-1">
+                    {made.map((m) => (
+                      <li key={m.title} className="flex flex-wrap items-center gap-2">
+                        {m.id ? (
+                          <>
+                            <span aria-hidden="true">✓</span> {m.title}
+                            <button type="button" className="text-accent underline" onClick={() => navigate({ page: 'editor', schemaId: m.id! })}>
+                              Apri
+                            </button>
+                          </>
+                        ) : (
+                          <span className="text-danger">
+                            ⚠ {m.title}: {m.error}
+                          </span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Card>
+            </div>
+          )}
 
           {showPdf ? (
             <Suspense fallback={<p className="py-10 text-center text-ink-soft">Apro il PDF…</p>}>

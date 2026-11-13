@@ -10,7 +10,8 @@
  * Le stesse operazioni valgono per tutti i tipi di schema: cambiano solo gli
  * editor che le usano (testo, tela, tabella).
  */
-import type { Cell, LinkLook, Look, Position, SchemaElement, StudySchema } from '../domain/study-schema';
+import type { Cell, LinkLook, Look, Position, SchemaElement, StudySchema, TextMark } from '../domain/study-schema';
+import { adjustMarks, applyStyle, concatMarks, sliceMarks, type MarkStyle } from './rich-text';
 import { getSchemaType } from '../domain/catalog';
 
 export type Recipe = (draft: StudySchema) => void;
@@ -144,9 +145,34 @@ export const updateElement =
   (id: string, patch: Partial<Pick<SchemaElement, 'text' | 'kind' | 'date' | 'imageData'>>): Recipe =>
   (d) => {
     const el = d.elements[findIndex(d, id)];
+    // Se il testo cambia, i pezzi formattati si spostano insieme al testo
+    if (patch.text !== undefined && el.marks?.length) setMarks(el, adjustMarks(el.text, patch.text, el.marks));
     Object.assign(el, patch);
     // Se lo studente riscrive un testo proposto dall'AI, ora è suo
     if (patch.text !== undefined && el.origin && el.origin !== 'student') el.origin = 'student';
+  };
+
+function setMarks(el: SchemaElement, marks: TextMark[] | undefined) {
+  if (marks?.length) el.marks = marks;
+  else delete el.marks;
+}
+
+/** Testo e pezzi formattati insieme, così come escono dalla casella di testo ricco. */
+export const updateRich =
+  (id: string, text: string, marks: TextMark[]): Recipe =>
+  (d) => {
+    const el = d.elements[findIndex(d, id)];
+    if (text !== el.text && el.origin && el.origin !== 'student') el.origin = 'student';
+    el.text = text;
+    setMarks(el, marks);
+  };
+
+/** Formato su una parte del testo (dal carattere `start` a `end`) di un elemento. */
+export const styleRange =
+  (id: string, start: number, end: number, patch: Partial<MarkStyle>): Recipe =>
+  (d) => {
+    const el = d.elements[findIndex(d, id)];
+    setMarks(el, applyStyle(el.text, el.marks, start, end, patch));
   };
 
 export const updateText = (id: string, text: string) => updateElement(id, { text });
@@ -166,6 +192,12 @@ export const setLookMany =
       for (const key of Object.keys(next) as (keyof Look)[]) if (next[key] === undefined) delete next[key];
       if (Object.keys(next).length) el.look = next;
       else delete el.look;
+      // Un formato dato all'intero elemento vale per tutte le sue lettere (come selezionare tutto in Word)
+      const markKeys = (['bold', 'italic', 'underline', 'font', 'fontSize', 'textColor'] as const).filter((k) => k in look);
+      if (el.marks?.length && markKeys.length) {
+        const clear = Object.fromEntries(markKeys.map((k) => [k, undefined])) as Partial<MarkStyle>;
+        setMarks(el, applyStyle(el.text, el.marks, 0, el.text.length, clear));
+      }
     }
   };
 
@@ -350,7 +382,9 @@ export const splitLine =
     const el = d.elements[i];
     const before = el.text.slice(0, caret);
     const after = el.text.slice(caret);
+    const afterMarks = sliceMarks(el.text, el.marks, caret);
     if (after && el.origin && el.origin !== 'student') el.origin = 'student';
+    setMarks(el, sliceMarks(el.text, el.marks, 0, caret));
     el.text = before;
     d.elements.splice(i + 1, 0, {
       id: newId_,
@@ -359,6 +393,9 @@ export const splitLine =
       kind: 'text',
       origin: 'student',
       indent: el.indent ?? 0,
+      // La nuova riga tiene il formato dell'intera riga (look) e quello delle sue parole (marks)
+      ...(el.look ? { look: { ...el.look } } : {}),
+      ...(afterMarks.length ? { marks: afterMarks } : {}),
       ...(el.sourceIndex !== undefined ? { sourceIndex: el.sourceIndex } : {}),
     });
     parentsFromIndent(d.elements);
@@ -371,7 +408,9 @@ export const mergeWithPrevious =
     const i = findIndex(d, id);
     if (i === 0) return;
     const prev = d.elements[i - 1];
-    prev.text += d.elements[i].text;
+    const cur = d.elements[i];
+    setMarks(prev, concatMarks(prev.text, prev.marks, cur.text, cur.marks));
+    prev.text += cur.text;
     d.elements.splice(i, 1);
     d.links = d.links.filter((l) => l.source !== id && l.target !== id);
     parentsFromIndent(d.elements);
@@ -441,6 +480,33 @@ export const setBranchLook =
     else delete el.branchLook;
   };
 
+/**
+ * Una freccia diventa un ramo: l'elemento d'arrivo passa sotto quello di partenza
+ * (se questo non crea un giro). L'aspetto della freccia resta sul ramo.
+ */
+export const linkToBranch =
+  (linkId: string): Recipe =>
+  (d) => {
+    const link = d.links.find((l) => l.id === linkId);
+    if (!link) return;
+    if (link.source === link.target || descendants(d.elements, link.target).has(link.source)) return;
+    const child = d.elements[findIndex(d, link.target)];
+    child.parentId = link.source;
+    if (link.look) child.branchLook = link.look;
+    d.links = d.links.filter((l) => l.id !== linkId);
+  };
+
+/** Un ramo diventa una freccia: l'elemento si stacca dal genitore ma resta collegato con una freccia. */
+export const branchToLink =
+  (childId: string): Recipe =>
+  (d) => {
+    const child = d.elements[findIndex(d, childId)];
+    if (!child.parentId) return;
+    d.links.push({ id: newId('link'), source: child.parentId, target: child.id, ...(child.branchLook ? { look: child.branchLook } : {}) });
+    child.parentId = null;
+    delete child.branchLook;
+  };
+
 export const setLinkLabel =
   (id: string, label: string): Recipe =>
   (d) => {
@@ -473,6 +539,7 @@ export const setCellText =
     const existing = d.elements.find((e) => e.cell?.row === cell.row && e.cell?.col === cell.col);
     if (existing) {
       if (text.trim()) {
+        if (existing.marks?.length) setMarks(existing, adjustMarks(existing.text, text, existing.marks));
         existing.text = text;
         if (existing.origin && existing.origin !== 'student') existing.origin = 'student';
       } else d.elements = d.elements.filter((e) => e !== existing);
@@ -497,4 +564,21 @@ export const removeTableLine =
   (d) => {
     d.elements = d.elements.filter((e) => !e.cell || e.cell[axis] !== at);
     for (const e of d.elements) if (e.cell && e.cell[axis] > at) e.cell[axis] -= 1;
+  };
+
+/** Tabelle: testo e pezzi formattati di una cella, come escono dalla casella di testo ricco. */
+export const setCellRich =
+  (cell: Cell, text: string, marks: TextMark[]): Recipe =>
+  (d) => {
+    const existing = d.elements.find((e) => e.cell?.row === cell.row && e.cell?.col === cell.col);
+    if (existing) {
+      // Mentre si scrive la cella resta anche se per un attimo è vuota: così non perde il suo formato
+      if (text !== existing.text && existing.origin && existing.origin !== 'student') existing.origin = 'student';
+      existing.text = text;
+      setMarks(existing, marks);
+      return;
+    }
+    setCellText(cell, text)(d);
+    const el = d.elements.find((e) => e.cell?.row === cell.row && e.cell?.col === cell.col);
+    if (el) setMarks(el, marks);
   };
