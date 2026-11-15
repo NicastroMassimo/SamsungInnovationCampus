@@ -197,3 +197,7 @@ L'app si adatta allo schermo e si può installare sul tablet come una normale ap
 | Immagini generate dall'AI | Sviluppo futuro |
 
 Cosa abbiamo fatto e scoperto, giorno per giorno, è in [`docs/`](docs/): ogni documento ha una parte per tutti e una tecnica.
+
+
+
+now running on vercel: https://samsunginnovationcampus.vercel.app/
