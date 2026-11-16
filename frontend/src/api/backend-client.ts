@@ -72,31 +72,22 @@ export async function generateSchema(req: GenerateSchemaRequest): Promise<StudyS
 export interface UploadSummary {
   paroleTesto: number;
   esempi: number;
-  esempiTotaliDelloStile: number;
   letturaSchema?: string;
   righeSchema?: number;
   paroleSchema?: number;
   paroleSchemaRitrovate?: number;
   domandeTraParentesi?: number;
   immaginiLette?: number;
-  misure: StyleStats;
+  /** Gli esempi letti: il backend non li salva, li aggiunge il chiamante a `profile.uploadedExamples`. */
+  examples: StyleExample[];
 }
 
-/** Carica un testo originale e il suo schema (PDF con testo, PDF di immagini o foto). */
-export async function learnFromFiles(styleProfileId: string, originalPdf: File, schemaFiles: File[]): Promise<UploadSummary> {
+/** Legge un testo originale e il suo schema (PDF con testo, PDF di immagini o foto) e restituisce gli esempi. */
+export async function learnFromFiles(originalPdf: File, schemaFiles: File[]): Promise<UploadSummary> {
   const form = new FormData();
-  form.append('styleProfileId', styleProfileId);
   form.append('originalPdf', originalPdf);
   for (const f of schemaFiles) form.append('schemaFiles', f);
   return request<UploadSummary>('/api/learn-from-files', { method: 'POST', body: form }, 600_000);
-}
-
-export async function styleSummary(styleProfileId: string): Promise<{ localExamples: number; stats: StyleStats }> {
-  return request(`/api/styles/${encodeURIComponent(styleProfileId)}`, { method: 'GET' }, 20_000);
-}
-
-export async function clearStyleExamples(styleProfileId: string): Promise<void> {
-  await request(`/api/styles/${encodeURIComponent(styleProfileId)}/examples`, { method: 'DELETE' }, 20_000);
 }
 
 export interface AnalyzeStyleResponse {

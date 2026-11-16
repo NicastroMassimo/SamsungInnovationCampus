@@ -5,19 +5,20 @@ GET    /api/health                      stato del servizio
 GET    /api/usage                       token e costi delle chiamate all'AI, per tipo di operazione
 GET    /api/catalog                     tipi di schema disponibili
 POST   /api/generate-schema             testo + profilo -> StudySchema (bozza completa o assistenza)
-POST   /api/learn-from-files            testo + schema già fatto (PDF o immagini) -> esempi salvati in locale
-GET    /api/styles/{id}                 quanti esempi locali ha uno stile, e le sue misure
-DELETE /api/styles/{id}/examples        cancella gli esempi locali di uno stile
+POST   /api/learn-from-files            testo + schema già fatto (PDF o immagini) -> esempi (li conserva il frontend)
 POST   /api/style/analyze               esempi -> descrizione, indicazioni, tipi ordinati dal più vicino
 POST   /api/style/preview               anteprima di un tipo su un brano (con lo schema vero, se c'è)
 POST   /api/style/from-description      descrizione a parole -> tipo + indicazioni
 POST   /api/learn-from-correction       schema corretto -> profilo con nuovi esempi
 POST   /api/correct-text                ortografia corretta in locale (pyspellchecker), senza AI e senza costi
 POST   /api/suggest-sections            testo lungo -> sezioni di significato (uno schema per sezione)
+
+Il backend non conserva dati degli studenti: profilo ed esempi arrivano con ogni
+richiesta dal browser. Su disco scrive solo il registro dei costi (local_data/usage.csv).
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, File, HTTPException, UploadFile
 
 from .. import usage
 from ..ai import llm_client
@@ -39,7 +40,6 @@ from ..schemas.style_dna import (
     PreviewRequest,
     PreviewResponse,
     Section,
-    StyleExample,
     StyleProfile,
     SuggestSectionsRequest,
     SuggestSectionsResponse,
@@ -63,13 +63,6 @@ def _llm_error(error: LLMError) -> HTTPException:
 def _type_or_422(type_id: str | None):
     try:
         return get_type(type_id)
-    except ValueError as error:
-        raise HTTPException(status_code=422, detail=str(error)) from error
-
-
-def _examples_or_422(style_id: str) -> list[StyleExample]:
-    try:
-        return ex.load_local_examples(style_id)
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
 
@@ -106,7 +99,6 @@ def _generate(request: GenerateSchemaRequest, exclude_text: str | None = None, o
     keywords = list(request.userKeywords or [])[: len(paragraphs)]
     keywords += [[] for _ in range(len(paragraphs) - len(keywords))]
 
-    _examples_or_422(profile.id)                     # formato dell'archivio valido?
     examples = ex.choose_examples(profile, settings.max_examples, exclude_text=exclude_text)
     stats = measure(ex.all_examples(profile))
     common = dict(
@@ -142,11 +134,13 @@ def generate_schema(request: GenerateSchemaRequest) -> StudySchema:
 
 @router.post("/learn-from-files")
 async def learn_from_files(
-    styleProfileId: str = Form(...),
     originalPdf: UploadFile = File(..., description="PDF del testo originale"),
     schemaFiles: list[UploadFile] = File(..., description="Schema dello studente: PDF o immagini"),
 ) -> dict:
-    """Legge testo e schema e salva gli esempi sul computer che esegue il backend (non su git)."""
+    """
+    Legge testo e schema e RESTITUISCE gli esempi: non li salva. Il frontend li aggiunge
+    a `styleProfile.uploadedExamples` (nel browser) e li rimanda a ogni richiesta.
+    """
     settings = get_settings()
     usage.start("lettura_immagini")              # solo gli schemi fatti di immagini chiamano l'AI
     files = [(f.filename or "schema", await f.read()) for f in schemaFiles]
@@ -160,22 +154,8 @@ async def learn_from_files(
         raise HTTPException(status_code=422, detail=str(error)) from error
     if not examples:
         raise HTTPException(status_code=422, detail="Non ho trovato parti dello schema collegate a questo testo.")
-    _examples_or_422(styleProfileId)
-    summary["esempiTotaliDelloStile"] = ex.add_local_examples(styleProfileId, examples)
-    summary["misure"] = measure(ex.load_local_examples(styleProfileId)).model_dump()
+    summary["examples"] = [e.model_dump(exclude_none=True) for e in examples]
     return summary
-
-
-@router.get("/styles/{style_profile_id}")
-def style_summary(style_profile_id: str) -> dict:
-    examples = _examples_or_422(style_profile_id)
-    return {"styleProfileId": style_profile_id, "localExamples": len(examples), "stats": measure(examples).model_dump()}
-
-
-@router.delete("/styles/{style_profile_id}/examples")
-def clear_style_examples(style_profile_id: str) -> dict:
-    ex.clear_local_examples(style_profile_id)
-    return {"styleProfileId": style_profile_id, "localExamples": 0}
 
 
 # ---------------------------------------------------------------------------
@@ -184,7 +164,6 @@ def clear_style_examples(style_profile_id: str) -> dict:
 
 @router.post("/style/analyze", response_model=AnalyzeStyleResponse)
 def analyze_style(request: AnalyzeStyleRequest) -> AnalyzeStyleResponse:
-    _examples_or_422(request.styleProfile.id)
     examples = ex.all_examples(request.styleProfile)
     if not examples:
         raise HTTPException(status_code=422, detail="Carica almeno un tuo schema già fatto, oppure descrivi a parole come lo vorresti.")

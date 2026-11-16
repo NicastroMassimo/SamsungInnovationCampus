@@ -8,24 +8,25 @@
  *  3. se nessuno va bene, descrive a parole lo schema ideale (anche a voce, o
  *     con i pulsanti rapidi) e vede subito il risultato.
  * La scelta (tipo + indicazioni) finisce nel profilo ed entra in ogni generazione.
+ * Il profilo, compresi gli schemi caricati, sta solo in questo browser: si salva e
+ * si sposta su un altro dispositivo con "Esporta questo stile" / "Importa da file".
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   analyzeStyle,
-  clearStyleExamples,
   isBackendConfigured,
   learnFromFiles,
   previewStyle,
   styleFromDescription,
-  styleSummary,
   type AnalyzeStyleResponse,
   type PreviewResult,
   type UploadSummary,
 } from '../../api/backend-client';
 import { getSchemaType } from '../../domain/catalog';
-import { createStyleProfile, describeStats, type StyleExample, type StyleProfile } from '../../domain/style-dna';
+import { createStyleProfile, describeStats, mergeExamples, type StyleExample, type StyleProfile } from '../../domain/style-dna';
 import type { StudySchema } from '../../domain/study-schema';
 import { styleProfileRepository } from '../../repositories/style-repository';
+import { exportProfile, parseProfileFile } from '../../services/profile-file';
 import { Button, Card, Toast } from '../common/ui';
 import { SchemaView } from '../editors/SchemaView';
 import { TypePicker } from '../editors/TypePicker';
@@ -52,6 +53,7 @@ export function StylePage() {
   const [profiles, setProfiles] = useState<StyleProfile[]>([]);
   const [profile, setProfile] = useState<StyleProfile | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const importInput = useRef<HTMLInputElement>(null);
 
   const reload = useCallback(async () => {
     const active = await styleProfileRepository.getActive();
@@ -89,6 +91,27 @@ export function StylePage() {
     await switchProfile(created.id);
   };
 
+  /** Un profilo intero diventa uno stile (e quello attivo); un elenco di esempi si aggiunge allo stile attivo. */
+  const importFile = async (file: File) => {
+    try {
+      const parsed = parseProfileFile(await file.text());
+      if (parsed.kind === 'examples') {
+        const known = profile.uploadedExamples ?? [];
+        const merged = mergeExamples(known, parsed.examples);
+        await save({ uploadedExamples: merged });
+        showToast(`Aggiunti ${merged.length - known.length} pezzi di schema allo stile «${profile.name}».`);
+        return;
+      }
+      const existing = await styleProfileRepository.get(parsed.profile.id);
+      if (existing && !window.confirm(`Lo stile «${existing.name}» c’è già su questo dispositivo. Sostituirlo con quello del file?`)) return;
+      await styleProfileRepository.save(parsed.profile);
+      await switchProfile(parsed.profile.id);
+      showToast(`Stile «${parsed.profile.name}» importato.`);
+    } catch (err) {
+      showToast(`Non ho potuto importare il file: ${(err as Error).message}`);
+    }
+  };
+
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6">
       <header className="flex flex-col gap-3">
@@ -107,7 +130,24 @@ export function StylePage() {
           </select>
           <Button onClick={() => void save({ name: window.prompt('Nuovo nome:', profile.name)?.trim() || profile.name })}>Rinomina</Button>
           <Button onClick={() => void newProfile()}>＋ Nuovo studente</Button>
+          <Button onClick={() => exportProfile(profile)}>Esporta questo stile</Button>
+          <Button onClick={() => importInput.current?.click()}>Importa da file</Button>
+          <input
+            ref={importInput}
+            type="file"
+            accept="application/json,.json"
+            className="hidden"
+            aria-label="File dello stile da importare"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (file) void importFile(file);
+            }}
+          />
         </div>
+        <p className="text-sm text-ink-soft">
+          Lo stile e gli schemi caricati restano solo in questo browser. Esportalo ogni tanto: se cancelli i dati del sito o cambi dispositivo, lo recuperi con «Importa da file».
+        </p>
       </header>
 
       {!isBackendConfigured() && (
@@ -117,7 +157,7 @@ export function StylePage() {
       )}
 
       <CurrentStyle profile={profile} onSave={save} />
-      <UploadCard profile={profile} onDone={showToast} />
+      <UploadCard profile={profile} onSave={save} onDone={showToast} />
       <Proposals key={`p-${profile.id}`} profile={profile} onChoose={async (patch) => (await save(patch), showToast(`Ora il tuo tipo di schema è «${getSchemaType(patch.schemaType!).name}».`))} />
       <Describe key={`d-${profile.id}`} profile={profile} onChoose={async (patch) => (await save(patch), showToast('Stile aggiornato con la tua descrizione.'))} />
       <Toast message={toast} />
@@ -193,28 +233,31 @@ function CurrentStyle({ profile, onSave }: { profile: StyleProfile; onSave: (pat
 // 1. Caricare gli schemi già fatti
 // ---------------------------------------------------------------------------
 
-function UploadCard({ profile, onDone }: { profile: StyleProfile; onDone: (msg: string) => void }) {
+function UploadCard({
+  profile,
+  onSave,
+  onDone,
+}: {
+  profile: StyleProfile;
+  onSave: (patch: Partial<StyleProfile>) => Promise<void>;
+  onDone: (msg: string) => void;
+}) {
   const [original, setOriginal] = useState<File | null>(null);
   const [schemaFiles, setSchemaFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [results, setResults] = useState<{ name: string; summary: UploadSummary }[]>([]);
-  const [count, setCount] = useState<number | null>(null);
   const [formKey, setFormKey] = useState(0);
-
-  useEffect(() => {
-    if (!isBackendConfigured()) return;
-    styleSummary(profile.id)
-      .then((s) => setCount(s.localExamples))
-      .catch(() => setCount(null));
-  }, [profile.id, results]);
+  const count = profile.uploadedExamples?.length ?? 0;
 
   const upload = async () => {
     if (!original || schemaFiles.length === 0) return;
     setBusy(true);
     setError(null);
     try {
-      const summary = await learnFromFiles(profile.id, original, schemaFiles);
+      const summary = await learnFromFiles(original, schemaFiles);
+      // Il backend non salva niente: gli esempi entrano nel profilo, qui nel browser.
+      await onSave({ uploadedExamples: mergeExamples(profile.uploadedExamples ?? [], summary.examples) });
       setResults((r) => [{ name: original.name, summary }, ...r]);
       setOriginal(null);
       setSchemaFiles([]);
@@ -229,17 +272,16 @@ function UploadCard({ profile, onDone }: { profile: StyleProfile; onDone: (msg: 
 
   const clear = async () => {
     if (!window.confirm('Cancellare tutti gli schemi caricati per questo stile? Restano le correzioni salvate.')) return;
-    await clearStyleExamples(profile.id);
+    await onSave({ uploadedExamples: [] });
     setResults([]);
-    setCount(0);
   };
 
   return (
     <Card className="flex flex-col gap-4">
       <h2 className="text-2xl font-semibold">1. Carica i tuoi schemi già fatti</h2>
       <p className="text-ink-soft">
-        Per ogni schema serve anche il testo da cui l’hai fatto (appunti o libro, in PDF). Lo schema può essere un PDF, un PDF di immagini o delle foto. Restano sul
-        computer che fa girare il backend, non su internet.
+        Per ogni schema serve anche il testo da cui l’hai fatto (appunti o libro, in PDF). Lo schema può essere un PDF, un PDF di immagini o delle foto. Il server li legge
+        e non li conserva: i pezzi di schema ricavati restano in questo browser.
       </p>
       <div key={formKey} className="grid gap-3 md:grid-cols-2">
         <label className="flex flex-col gap-1 rounded-lg border-2 border-dashed border-line p-3">
@@ -255,7 +297,7 @@ function UploadCard({ profile, onDone }: { profile: StyleProfile; onDone: (msg: 
         <Button variant="primary" onClick={upload} disabled={busy || !original || schemaFiles.length === 0 || !isBackendConfigured()}>
           {busy ? 'Sto leggendo…' : 'Carica questa coppia'}
         </Button>
-        {count !== null && <span className="text-ink-soft">Pezzi di schema già caricati per questo stile: {count}</span>}
+        <span className="text-ink-soft">Pezzi di schema già caricati per questo stile: {count}</span>
         {count ? (
           <Button variant="danger" onClick={clear}>
             Cancella gli schemi caricati

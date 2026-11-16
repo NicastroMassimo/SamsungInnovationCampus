@@ -76,10 +76,10 @@ SamsungInnovationCampus/
 │   │   ├── style/                              # examples.py (esempi dello stile) · stats.py (misure dello stile)
 │   │   ├── ai/                                 # prompt e chiamate a Gemini (anche lettura di immagini)
 │   │   └── generation/schema_builder.py        # risposta dell'LLM → StudySchema controllato
-│   ├── scripts/import_pair.py                  # importa da riga di comando testo + schema di uno studente
+│   ├── scripts/import_pair.py                  # testo + schema di uno studente → file di esempi da importare nell'app
 │   ├── tests/                                  # pytest (nessun test chiama l'LLM né usa dati reali)
 │   ├── experiments/                            # esperimenti misurati sui dati reali
-│   └── local_data/                             # esempi reali degli studenti (NON su git)
+│   └── local_data/                             # registro dei costi usage.csv (NON su git); nessun dato degli studenti
 ```
 
 ## 1.3 Backend
@@ -98,8 +98,7 @@ uvicorn app.main:app --reload --port 8000              # documentazione su http:
 | Endpoint | Cosa fa |
 | :--- | :--- |
 | `POST /api/generate-schema` | `{title, paragraphs, userKeywords, styleProfile, schemaType, mode}` → `StudySchema`. `mode: "draft"` = bozza completa; `"assist"` = solo parole suggerite nel testo. Se l'LLM non risponde: **503** con il motivo. |
-| `POST /api/learn-from-files` | `styleProfileId` + `originalPdf` + `schemaFiles` (PDF con testo, PDF di immagini o foto) → esempi salvati in `backend/local_data/`. |
-| `GET /api/styles/{id}` · `DELETE /api/styles/{id}/examples` | Quanti esempi locali ha uno stile (con le misure) · cancellarli. |
+| `POST /api/learn-from-files` | `originalPdf` + `schemaFiles` (PDF con testo, PDF di immagini o foto) → esempi. **Non li salva**: il frontend li mette nel profilo (`uploadedExamples`, nel browser). |
 | `POST /api/style/analyze` | Esempi → descrizione dello stile, indicazioni e **tutti** i tipi del catalogo ordinati dal più vicino. |
 | `POST /api/style/preview` | Anteprima di un tipo su un brano; se il brano è un suo esempio, quell'esempio non viene mostrato all'LLM e torna indietro per il confronto. |
 | `POST /api/style/from-description` | Descrizione a parole → tipo + indicazioni + 2 alternative. |
@@ -115,6 +114,13 @@ uvicorn app.main:app --reload --port 8000              # documentazione su http:
 - **Tempi.** Un capitolo lungo viene diviso in gruppi da 4.000 parole, una chiamata per gruppo: può richiedere qualche minuto.
 - **Contratto.** `study_schema.py` ↔ `study-schema.ts` e `catalog.py` ↔ `catalog.ts` vanno modificati insieme (un test controlla il catalogo).
 - **Esperimenti.** Le misure sui dati reali sono in [`backend/experiments/`](backend/experiments/README.md).
+- **Dati degli studenti.** Il backend non li conserva: profilo ed esempi stanno nel browser e arrivano con ogni richiesta. Copia di riserva da "Il mio stile" → *Esporta questo stile* / *Importa da file*. *Importa da file* accetta anche i file scritti da `scripts/import_pair.py` e i vecchi archivi `local_data/examples/<id>.json`.
+
+## 1.4 Pubblicazione online
+
+- **Frontend** su Vercel (o qualunque hosting statico): cartella `frontend`, comando `npm run build`, cartella da pubblicare `dist`. Variabile `VITE_API_BASE_URL` = indirizzo del backend (dopo averla cambiata serve una nuova build).
+- **Backend** su Render con [`render.yaml`](render.yaml): Render → *New* → *Blueprint* → questo repository. Nella dashboard si inseriscono `GEMINI_API_KEY` e `CORS_ORIGINS` (l'indirizzo esatto del frontend). Controllo: `https://<backend>.onrender.com/api/health`.
+- Il backend non ha login: chi conosce l'indirizzo può usare la chiave Gemini. Impostare un limite di spesa nella console di Google.
 
 ---
 

@@ -153,7 +153,7 @@ def test_raw_to_elements_nei_tipi_testuali_il_genitore_segue_il_rientro():
 # --------------------------------------------------------------------------- endpoint
 
 @pytest.fixture
-def fake_llm(monkeypatch, tmp_path):
+def fake_llm(monkeypatch):
     """Sostituisce l'LLM e registra con quali esempi è stato chiamato."""
     calls = []
 
@@ -167,8 +167,12 @@ def fake_llm(monkeypatch, tmp_path):
 
     monkeypatch.setattr(llm_client, "generate_elements", fake_generate)
     monkeypatch.setattr(llm_client, "select_words", fake_words)
-    monkeypatch.setattr(examples_module, "LOCAL_DATA_DIR", tmp_path)   # nessun dato reale nei test
     return calls
+
+
+def _with_uploaded(examples: list[StyleExample]) -> dict:
+    """Il profilo di prova con i suoi schemi già fatti: arrivano dal browser, come nell'app."""
+    return {**PROFILE, "uploadedExamples": [e.model_dump(mode="json", exclude_none=True) for e in examples]}
 
 
 def _generate(profile=PROFILE, **extra):
@@ -197,12 +201,11 @@ def test_modalita_assistenza_suggerisce_solo_parole_del_testo(fake_llm):
     assert schema["elements"] == [] and schema["sources"][0]["candidates"] == ["Hegel"]
 
 
-def test_generate_schema_se_l_llm_fallisce_risponde_503_e_lo_dice(monkeypatch, tmp_path):
+def test_generate_schema_se_l_llm_fallisce_risponde_503_e_lo_dice(monkeypatch):
     def broken(*args, **kwargs):
         raise LLMError("Quota o credito dell'API Gemini esauriti per questo modello.")
 
     monkeypatch.setattr(llm_client, "generate_elements", broken)
-    monkeypatch.setattr(examples_module, "LOCAL_DATA_DIR", tmp_path)
     response = _generate()
     assert response.status_code == 503 and "Quota" in response.json()["detail"]
 
@@ -233,12 +236,12 @@ def test_le_indicazioni_di_stile_arrivano_all_llm(fake_llm):
     assert fake_llm[-1]["notes"] == ["una o due parole per riga"]
 
 
-def test_anteprima_non_mostra_all_llm_il_brano_di_prova(fake_llm, tmp_path):
-    examples_module.add_local_examples("stile_test", [
+def test_anteprima_non_mostra_all_llm_il_brano_di_prova(fake_llm):
+    profile = _with_uploaded([
         StyleExample(text=f"Testo numero {n} con parole.", elements=elements_from_lines([(f"parola {n}", 0, "text")]))
         for n in range(3)
     ])
-    response = client.post("/api/style/preview", json={"styleProfile": PROFILE, "schemaType": "bullet_list"})
+    response = client.post("/api/style/preview", json={"styleProfile": profile, "schemaType": "bullet_list"})
     assert response.status_code == 200
     body = response.json()
     sample = body["studentExample"]["text"]
@@ -252,20 +255,44 @@ def test_analyze_senza_esempi_chiede_di_caricarli(fake_llm):
 
 
 def test_analyze_ordina_tutti_i_tipi_del_catalogo(fake_llm, monkeypatch):
-    examples_module.add_local_examples("stile_test", [StyleExample(text="a b c", elements=elements_from_lines([("a", 0, "text")]))])
+    profile = _with_uploaded([StyleExample(text="a b c", elements=elements_from_lines([("a", 0, "text")]))])
     monkeypatch.setattr(llm_client, "analyze_style", lambda *a: {
         "descrizione": "Scrivi poche parole.", "indicazioni": ["poche parole"],
         "classifica": [{"tipo": "mind_map", "motivo": "rami"}, {"tipo": "inventato", "motivo": "?"}]})
-    body = client.post("/api/style/analyze", json={"styleProfile": PROFILE}).json()
+    body = client.post("/api/style/analyze", json={"styleProfile": profile}).json()
     ids = [r["schemaType"] for r in body["ranking"]]
     assert ids[0] == "mind_map" and "inventato" not in ids and sorted(ids) == sorted(t.id for t in CATALOG)
 
 
-def test_cancellare_gli_esempi_locali(fake_llm):
-    examples_module.add_local_examples("stile_test", [StyleExample(text="x", elements=elements_from_lines([("x", 0, "text")]))])
-    assert client.get("/api/styles/stile_test").json()["localExamples"] == 1
-    client.delete("/api/styles/stile_test/examples")
-    assert client.get("/api/styles/stile_test").json()["localExamples"] == 0
+def test_learn_from_files_restituisce_gli_esempi_senza_salvare_niente():
+    """Il backend non conserva dati degli studenti: gli esempi tornano al browser, che li tiene nel profilo."""
+    from app import config
+
+    before = sorted(p.name for p in config.LOCAL_DATA_DIR.rglob("*")) if config.LOCAL_DATA_DIR.exists() else []
+    original = _pdf([(50, "Hegel critica il sentimentalismo romantico."), (50, "L'arte rivela la verità dello spirito.")])
+    schema = _pdf([(50, "Hegel"), (86, "sentimentalismo romantico"), (50, "arte"), (86, "verità")])
+    response = client.post("/api/learn-from-files", files=[
+        ("originalPdf", ("testo.pdf", original, "application/pdf")),
+        ("schemaFiles", ("schema.pdf", schema, "application/pdf")),
+    ])
+    assert response.status_code == 200
+    body = response.json()
+    assert body["esempi"] == len(body["examples"]) >= 1
+    assert "Hegel" in [e["text"] for e in body["examples"][0]["elements"]]
+    after = sorted(p.name for p in config.LOCAL_DATA_DIR.rglob("*")) if config.LOCAL_DATA_DIR.exists() else []
+    assert after == before                              # niente di nuovo su disco
+
+
+def test_gli_esempi_caricati_arrivano_all_llm(fake_llm):
+    caricato = StyleExample(text="Il ciclo dell'acqua.", elements=elements_from_lines([("acqua", 0, "text")]))
+    _generate(profile=_with_uploaded([caricato]))
+    assert [e.text for e in fake_llm[-1]["examples"]] == ["Il ciclo dell'acqua."]
+
+
+def test_merge_examples_non_duplica():
+    a = StyleExample(text="x", elements=elements_from_lines([("x", 0, "text")]))
+    b = StyleExample(text="y", elements=elements_from_lines([("y", 0, "text")]))
+    assert [e.text for e in examples_module.merge_examples([a], [a, b])] == ["x", "y"]
 
 
 def test_health():
@@ -332,20 +359,21 @@ def test_la_disposizione_imparata_arriva_nello_schema_generato(fake_llm):
     from app.schemas.style_dna import ExampleLayout
 
     layout = ExampleLayout(arrangement="balanced", colorRule="per_branch", rootFramed=False)
-    examples_module.add_local_examples("stile_test", [
+    mappe = [
         StyleExample(text=f"testo {n}", schemaType="mind_map", layout=layout,
                      elements=elements_from_lines([("centro", 0, "text"), ("ramo", 1, "text")]))
         for n in range(2)
-    ])
-    stats = measure(examples_module.load_local_examples("stile_test"))
+    ]
+    stats = measure(mappe)
     assert stats.layout.arrangement == "balanced" and stats.layout.observed == 2
 
-    schema = _generate(schemaType="mind_map").json()
+    profile = _with_uploaded(mappe)
+    schema = _generate(profile=profile, schemaType="mind_map").json()
     assert schema["arrangement"] == "balanced"
     root, branch = schema["elements"]
     assert root["look"]["shape"] == "none" and branch["look"]["color"]
     # Un tipo che lo studente non usa non riceve la disposizione delle sue mappe
-    assert "arrangement" not in _generate(schemaType="timeline").json()
+    assert "arrangement" not in _generate(profile=profile, schemaType="timeline").json()
 
 
 def test_suddivisione_in_sezioni_senza_buchi_ne_sovrapposizioni(monkeypatch):

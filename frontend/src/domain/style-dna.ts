@@ -7,8 +7,12 @@
  *  1. `schemaType`: il tipo di schema scelto (catalogo);
  *  2. `description` / `styleNotes` / `stats`: com'è il suo stile, a parole e in numeri
  *     misurati sui suoi schemi (nessun valore inventato o fissato a mano);
- *  3. gli esempi: i suoi schemi già fatti (archivio locale del backend) e le
- *     correzioni salvate nell'editor (`examples`).
+ *  3. gli esempi: le correzioni salvate nell'editor (`examples`) e i suoi schemi
+ *     già fatti (`uploadedExamples`).
+ *
+ * Tutto il profilo sta nel browser (IndexedDB) e viaggia con ogni richiesta: il
+ * backend non conserva dati degli studenti. Per non perderlo, o per portarlo su
+ * un altro dispositivo, si esporta e si importa come file (`services/profile-file.ts`).
  */
 import type { Arrangement, SchemaElement, SchemaLink } from './study-schema';
 import { DEFAULT_SCHEMA_TYPE } from './catalog';
@@ -62,9 +66,25 @@ export interface StyleProfile {
   description: string;
   styleNotes: string[];
   stats?: StyleStats;
+  /** Dalle correzioni, la più recente prima. */
   examples: StyleExample[];
+  /** Dai suoi schemi già fatti (pagina "Il mio stile"). Facoltativo: i profili salvati prima del 15/11 non lo hanno. */
+  uploadedExamples?: StyleExample[];
   corrections: CorrectionEntry[];
   updatedAt: string;
+}
+
+/** Aggiunge in coda gli esempi nuovi, saltando quelli già presenti (stesso brano, stesso numero di elementi). Come `merge_examples` nel backend. */
+export function mergeExamples(known: StyleExample[], incoming: StyleExample[]): StyleExample[] {
+  const key = (e: StyleExample) => `${e.text}\u0000${e.elements.length}`;
+  const seen = new Set(known.map(key));
+  const merged = [...known];
+  for (const e of incoming) {
+    if (seen.has(key(e))) continue;
+    seen.add(key(e));
+    merged.push(e);
+  }
+  return merged;
 }
 
 /** Un profilo nuovo e vuoto: lo stile si costruisce caricando schemi o descrivendolo. */
@@ -76,6 +96,7 @@ export function createStyleProfile(name: string, id = `style_${Date.now().toStri
     description: '',
     styleNotes: [],
     examples: [],
+    uploadedExamples: [],
     corrections: [],
     updatedAt: new Date().toISOString(),
   };

@@ -8,8 +8,9 @@ Ogni esempio è un piccolo schema (`StyleExample`), nella stessa forma degli sch
 Gli esempi arrivano da due fonti:
 1. le CORREZIONI fatte nell'editor: lo schema corretto torna al backend e
    diventa uno o più esempi nel profilo (`styleProfile.examples`);
-2. gli SCHEMI GIÀ FATTI dallo studente (coppie testo + schema), salvati in
-   `backend/local_data/` (fuori da git, per la privacy). Due casi:
+2. gli SCHEMI GIÀ FATTI dallo studente (coppie testo + schema): il backend li
+   legge e restituisce gli esempi al frontend, che li conserva nel profilo
+   (`styleProfile.uploadedExamples`, nel browser). Il backend non salva niente. Due casi:
    - schema con testo selezionabile (es. fatto con Pages o Word): si leggono
      righe, rientri e gruppi, e si allinea al testo per sapere quale riga nasce
      da quale brano;
@@ -20,14 +21,10 @@ Le correzioni hanno la precedenza: sono le più recenti e le ha approvate lo stu
 """
 from __future__ import annotations
 
-import json
 import statistics
 from collections import defaultdict
 from typing import Callable
 
-from pydantic import ValidationError
-
-from ..config import LOCAL_DATA_DIR
 from ..schemas.study_schema import SchemaElement, SchemaLink, StudySchema
 from ..schemas.style_dna import StyleExample, StyleProfile
 from ..text.alignment import align, chunk_spans
@@ -219,47 +216,17 @@ def examples_from_files(
 
 
 # ---------------------------------------------------------------------------
-# Archivio locale (fuori da git)
-# ---------------------------------------------------------------------------
-
-def _store_path(style_id: str):
-    safe = "".join(c for c in style_id if c.isalnum() or c in "-_") or "default"
-    return LOCAL_DATA_DIR / "examples" / f"{safe}.json"
-
-
-def load_local_examples(style_id: str) -> list[StyleExample]:
-    path = _store_path(style_id)
-    if not path.exists():
-        return []
-    try:
-        return [StyleExample.model_validate(item) for item in json.loads(path.read_text(encoding="utf-8"))]
-    except (ValidationError, TypeError) as error:
-        raise ValueError(
-            f"L'archivio {path.name} ha un formato vecchio o rovinato: cancellalo e ricarica gli schemi."
-        ) from error
-
-
-def add_local_examples(style_id: str, examples: list[StyleExample]) -> int:
-    """Aggiunge esempi all'archivio locale dello stile e restituisce quanti ce ne sono in tutto."""
-    path = _store_path(style_id)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    known = load_local_examples(style_id)
-    seen = {(e.text, len(e.elements)) for e in known}
-    known.extend(e for e in examples if (e.text, len(e.elements)) not in seen)
-    path.write_text(json.dumps([e.model_dump(exclude_none=True) for e in known], ensure_ascii=False), encoding="utf-8")
-    return len(known)
-
-
-def clear_local_examples(style_id: str) -> None:
-    _store_path(style_id).unlink(missing_ok=True)
-
-
-# ---------------------------------------------------------------------------
 # Scelta degli esempi da mostrare all'LLM
 # ---------------------------------------------------------------------------
 
 def all_examples(profile: StyleProfile) -> list[StyleExample]:
-    return list(profile.examples) + load_local_examples(profile.id)
+    return list(profile.examples) + list(profile.uploadedExamples)
+
+
+def merge_examples(known: list[StyleExample], new: list[StyleExample]) -> list[StyleExample]:
+    """Aggiunge in coda gli esempi nuovi, saltando quelli già presenti (stesso brano, stesso numero di elementi)."""
+    seen = {(e.text, len(e.elements)) for e in known}
+    return list(known) + [e for e in new if (e.text, len(e.elements)) not in seen]
 
 
 def choose_examples(profile: StyleProfile, max_examples: int, exclude_text: str | None = None) -> list[StyleExample]:
@@ -269,7 +236,7 @@ def choose_examples(profile: StyleProfile, max_examples: int, exclude_text: str 
     `exclude_text`: un brano da NON mostrare (es. quello usato per un'anteprima).
     """
     corrections = [e for e in profile.examples if e.text != exclude_text or not exclude_text][:max_examples]
-    local = [e for e in load_local_examples(profile.id) if not exclude_text or e.text != exclude_text]
+    local = [e for e in profile.uploadedExamples if not exclude_text or e.text != exclude_text]
     remaining = max_examples - len(corrections)
     if remaining > 0 and local:
         step = max(1, len(local) // remaining)

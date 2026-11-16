@@ -4,11 +4,13 @@ PROFILO DI STILE E RICHIESTE DELLE API
 Specchio di `frontend/src/domain/style-dna.ts` e `frontend/src/api/backend-client.ts`.
 Ogni modifica va fatta in entrambi i posti.
 
-Il profilo lo conserva il frontend (IndexedDB) e viaggia con ogni richiesta.
+Il profilo lo conserva il frontend (IndexedDB) e viaggia con ogni richiesta:
+il backend non salva nessun dato degli studenti (può girare su un server che a
+ogni riavvio cancella il disco, es. il piano gratuito di Render).
 Lo stile di uno studente è fatto di tre cose, e tutte e tre entrano in OGNI generazione:
 1. `schemaType`: il tipo di schema scelto (catalogo);
 2. `styleNotes` + `stats`: com'è il suo stile, a parole e in numeri misurati sui suoi schemi;
-3. gli ESEMPI: i suoi schemi già fatti (archivio locale del backend) e le sue correzioni (`examples`).
+3. gli ESEMPI: le sue correzioni (`examples`) e i suoi schemi già fatti (`uploadedExamples`).
 """
 from __future__ import annotations
 
@@ -90,6 +92,7 @@ class StyleProfile(BaseModel):
     styleNotes: list[str] = Field(default_factory=list)   # indicazioni operative per l'LLM
     stats: Optional[StyleStats] = None
     examples: list[StyleExample] = Field(default_factory=list)   # dalle correzioni, la più recente prima
+    uploadedExamples: list[StyleExample] = Field(default_factory=list)   # dai suoi schemi già fatti (caricati)
     corrections: list[CorrectionEntry] = Field(default_factory=list)
     updatedAt: str = Field(default_factory=_now)
 
