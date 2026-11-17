@@ -3,7 +3,9 @@
 **Samsung Innovation Campus 2026 · Gruppo 5** — Elio Torraj, Massimo Nicastro, Valentina Mandolfo, Davide Malloggi
 Tema: *Tecnologia per l'inclusione* — apprendimento inclusivo per studenti con DSA.
 
-Web app (PC e tablet) che trasforma i testi di studio in schemi personalizzati sullo stile dello studente e impara dalle sue correzioni.
+Web app (PC e tablet, installabile) che trasforma i testi di studio in schemi personalizzati sullo stile dello studente e impara dalle sue correzioni.
+
+**Prova l'app:** https://samsunginnovationcampus.vercel.app/
 
 - [Parte 1 — Sezione tecnica](#parte-1--sezione-tecnica)
 - [Parte 2 — Come funziona l'app (per tutti)](#parte-2--come-funziona-lapp-per-tutti)
@@ -12,37 +14,83 @@ Web app (PC e tablet) che trasforma i testi di studio in schemi personalizzati s
 
 # Parte 1 — Sezione tecnica
 
-## 1.1 Avviare il progetto in locale
+## 1.1 Architettura in breve
 
-**Requisiti:** Node.js **22 LTS** o superiore (Vite 8 richiede almeno la 20.19) e npm.
+L'app è **local-first**: tutti i dati dello studente stanno nel suo browser. Il backend è **senza stato**: riceve a ogni richiesta quello che gli serve, chiama l'AI e risponde, senza conservare niente degli studenti.
 
+```mermaid
+flowchart LR
+  subgraph B["Browser dello studente — PWA React (Vercel)"]
+    UI["Pagine ed editor"] --> DB[("IndexedDB<br/>schemi · PDF · impostazioni<br/>profilo di stile + esempi")]
+  end
+  subgraph S["Backend FastAPI — senza stato (Render)"]
+    API["/api/..."] --> LLM["llm_client"]
+  end
+  UI -- "testo + profilo intero, a ogni richiesta" --> API
+  API -- "schema / esempi / profilo aggiornato" --> UI
+  LLM -- "prompt con al massimo 10 esempi" --> G["Google Gemini"]
+  DB <-. "Esporta / Importa da file (.json)" .-> F["File di riserva"]
+```
+
+**Dove stanno i dati**
+
+| Dato | Dove | Note |
+| :--- | :--- | :--- |
+| Schemi, PDF, impostazioni di lettura | Browser (IndexedDB, Dexie) | Funziona anche offline |
+| Profilo di stile: tipo scelto, indicazioni, misure | Browser | Uno per studente, quello attivo in `settings.activeStyleProfileId` |
+| Esempi dalle correzioni (`profile.examples`, max 20) | Browser | Messi per primi nel prompt |
+| Esempi dagli schemi già fatti (`profile.uploadedExamples`) | Browser | Il backend li ricava dai file e li restituisce, senza salvarli |
+| Registro dei costi (`backend/local_data/usage.csv`) | Disco del backend | Unico file scritto dal backend; su Render gratuito si perde a ogni riavvio |
+| Chiave Gemini | Solo `backend/.env` (o variabili di Render) | Mai nel frontend né su git |
+
+**Conseguenze di questa scelta**
+- Il backend può girare su un server che cancella il disco a ogni riavvio (Render gratuito) senza perdere niente.
+- Ogni richiesta all'AI porta con sé il profilo intero: con molti schemi caricati può arrivare a 1–2 MB. Il prompt a Gemini però resta piccolo (al massimo `MAX_EXAMPLES` esempi), quindi i costi non cambiano.
+- L'unica copia dei dati è nel browser: **"Esporta questo stile"** (pagina *Il mio stile*) è la copia di riserva. Gli schemi si esportano uno per uno in Word o JSON.
+
+## 1.2 Avviare il progetto in locale
+
+**Requisiti:** Node.js **22 LTS** o superiore (Vite 8 richiede almeno la 20.19) e npm; Python **3.11+** per il backend.
+
+**Frontend** (porta 5173):
 ```bash
 git clone https://github.com/NicastroMassimo/SamsungInnovationCampus.git
 cd SamsungInnovationCampus/frontend
-npm install
+npm install          # da rifare ogni volta che cambia package.json
 npm run dev          # apri http://localhost:5173
 ```
 
-Per generare gli schemi con l'AI serve anche il backend (sezione 1.3). In sviluppo il frontend lo cerca da solo su `http://localhost:8000`. Senza backend l'app funziona lo stesso: si apre lo *schema di esempio* e i nuovi schemi si costruiscono a mano, con il testo originale accanto.
+**Backend** (porta 8000), in un secondo terminale:
+```bash
+cd backend
+python3 -m venv .venv && source .venv/bin/activate   # su Windows: python -m venv .venv && .venv\Scripts\activate
+pip install -r requirements.txt                      # da rifare ogni volta che cambia requirements.txt
+cp .env.example .env                                 # poi inserire GEMINI_API_KEY (solo in .env, mai in .env.example)
+pytest                                               # nessun test chiama l'LLM
+uvicorn app.main:app --reload --port 8000            # documentazione su http://localhost:8000/docs
+```
+
+In sviluppo il frontend cerca il backend da solo su `http://localhost:8000`; altrimenti usa `VITE_API_BASE_URL`. **Senza backend l'app funziona lo stesso:** si apre lo schema di esempio, la galleria dei tipi, e i nuovi schemi si costruiscono a mano con il testo originale accanto. Su Ubuntu/Debian il comando è `python3`: senza ambiente virtuale `pip` si rifiuta di installare (*externally-managed-environment*).
 
 | Comando (da `frontend/`) | Cosa fa |
 | :--- | :--- |
 | `npm run dev` | Server di sviluppo con aggiornamento automatico |
-| `npm test` | Test automatici (contratto dati, modifiche, disposizione sulla tela, editor di testo, salvataggio locale) |
+| `npm test` | Test automatici (contratto dati, modifiche, disposizione sulla tela, editor, formato del testo, file dello stile, salvataggio locale) |
 | `npm run build` | Controllo dei tipi TypeScript + build di produzione + service worker PWA |
 | `npm run preview` | Prova la build di produzione (anche offline e "Installa app") |
 | `npm run format` | Formatta il codice con Prettier |
 
 **Stack frontend:** React 18 + TypeScript + Vite · Tailwind CSS · Dexie.js (IndexedDB) · Zod · `@xyflow/react` · PDF.js · `docx` · `html-to-image` · vite-plugin-pwa.
-**Stack backend:** Python 3.11+ · FastAPI · Pydantic v2 · PyMuPDF · LLM (Google Gemini) con esempi reali dello studente.
+**Stack backend:** Python 3.11+ · FastAPI · Pydantic v2 · PyMuPDF · `google-genai` (Gemini) · `pyspellchecker` (correzione ortografica in locale, gratuita).
 Le motivazioni delle scelte sono in [`Architettura_App_Mappe_Concettuali_Local_First.md`](Architettura_App_Mappe_Concettuali_Local_First.md); i dettagli del codice frontend in [`frontend/README.md`](frontend/README.md).
 
-## 1.2 Schema della repository
+## 1.3 Schema della repository
 
 ```text
 SamsungInnovationCampus/
 ├── README.md                                   # Questo file
 ├── CLAUDE.md / AGENTS.md                       # Regole e contesto per gli agenti AI
+├── render.yaml                                 # Configurazione del backend su Render (Blueprint)
 ├── docs/                                       # Un documento per ogni modifica importante (parte tecnica + parte per tutti)
 ├── Specifiche.md · Architettura_*.md · Spiegazione_Modifiche_Architettura.md · RicercaDSA.md
 │
@@ -51,76 +99,93 @@ SamsungInnovationCampus/
 │       ├── domain/
 │       │   ├── study-schema.ts                 # ⚠ CONTRATTO CONDIVISO (Zod) ↔ backend/app/schemas/study_schema.py
 │       │   ├── catalog.ts                      # ⚠ tipi di schema ↔ backend/app/schemas/catalog.py
-│       │   ├── style-dna.ts                    # Profilo di stile
-│       │   └── settings.ts                     # Preferenze di accessibilità
-│       ├── data/demo/esempio-generico.json     # Schema di esempio (generico, non è lo stile di nessuno)
-│       ├── api/backend-client.ts               # Chiamate a FastAPI
+│       │   ├── style-dna.ts                    # ⚠ profilo di stile ↔ backend/app/schemas/style_dna.py
+│       │   ├── fonts.ts · settings.ts          # caratteri disponibili · preferenze di lettura
+│       ├── data/demo/                          # schema di esempio + esempi dei 17 tipi (generici, non sono lo stile di nessuno)
+│       ├── api/backend-client.ts               # Tutte le chiamate a FastAPI
 │       ├── repositories/                       # Dexie/IndexedDB dietro interfacce (Repository Pattern)
 │       ├── services/
 │       │   ├── schema-ops.ts                   # Tutte le modifiche allo schema (con annulla)
+│       │   ├── rich-text.ts                    # Formato di singole parole o lettere (grassetto, colore, carattere…)
 │       │   ├── layout.ts                       # Disposizione automatica sulla tela per ogni tipo
 │       │   ├── export.ts · text-markers.ts     # Word (.docx), PNG, JSON
+│       │   ├── profile-file.ts                 # Esporta / importa lo stile come file (controllo Zod)
 │       │   ├── correction-stats.ts             # Quante correzioni ha fatto lo studente
-│       │   ├── pdf-extractor.ts · offline-draft.ts · demo-loader.ts
+│       │   └── pdf-extractor.ts · offline-draft.ts · demo-loader.ts · text-lists.ts
 │       ├── hooks/                              # useSchemaEditor (stato, annulla, autosalvataggio), useSettings, ...
 │       └── components/
-│           ├── editors/                        # TextEditor · CanvasEditor · TableEditor · SourcePanel · SchemaView
-│           ├── style/StylePage.tsx             # "Il mio stile": caricamento schemi, 3 proposte, descrizione a parole
-│           ├── pdf/ · editor/ · library/ · settings/ · layout/ · common/
+│           ├── editors/                        # TextEditor · CanvasEditor · TableEditor · RichLine · TextFormatBar · TypeChooser
+│           ├── library/                        # Libreria + TypeGallery (galleria dei 17 tipi)
+│           ├── style/StylePage.tsx             # "Il mio stile": schemi caricati, 3 proposte, descrizione, esporta/importa
+│           ├── pdf/PdfImporter.tsx             # "Nuovo schema": PDF o testo incollato, correzione, suddivisione, generazione
+│           └── editor/ · settings/ · layout/ · common/
 │
-├── backend/                                    # FastAPI (Elio)
+├── backend/                                    # FastAPI (Elio), senza stato
 │   ├── app/
-│   │   ├── main.py · config.py · api/routes.py
+│   │   ├── main.py · config.py · usage.py · api/routes.py
 │   │   ├── schemas/                            # study_schema.py · catalog.py · style_dna.py
-│   │   ├── text/                               # parole, testo e rientri dai PDF, allineamento testo ↔ schema, Gulpease
+│   │   ├── text/                               # testo e rientri dai PDF, allineamento testo ↔ schema, ortografia, Gulpease
 │   │   ├── style/                              # examples.py (esempi dello stile) · stats.py (misure dello stile)
 │   │   ├── ai/                                 # prompt e chiamate a Gemini (anche lettura di immagini)
 │   │   └── generation/schema_builder.py        # risposta dell'LLM → StudySchema controllato
-│   ├── scripts/import_pair.py                  # testo + schema di uno studente → file di esempi da importare nell'app
+│   ├── scripts/                                # import_pair.py (testo + schema → file da importare) · usage_report.py (costi)
 │   ├── tests/                                  # pytest (nessun test chiama l'LLM né usa dati reali)
 │   ├── experiments/                            # esperimenti misurati sui dati reali
-│   └── local_data/                             # registro dei costi usage.csv (NON su git); nessun dato degli studenti
+│   └── local_data/                             # solo usage.csv (NON su git); nessun dato degli studenti
 ```
 
-## 1.3 Backend
+## 1.4 Backend
 
-Il backend riceve il testo, il **tipo di schema** scelto e il **profilo di stile** dello studente, e chiede a un LLM (Gemini) di produrre lo schema imitando i suoi esempi reali. La risposta viene controllata e convertita nello `StudySchema` (id unici, niente genitori o frecce inesistenti, provenienza "copiato/riscritto" calcolata e non dichiarata dall'LLM).
-
-```bash
-cd backend
-python -m venv .venv && source .venv/bin/activate     # su Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-cp .env.example .env                                   # poi inserire GEMINI_API_KEY
-pytest                                                 # nessun test chiama l'LLM
-uvicorn app.main:app --reload --port 8000              # documentazione su http://localhost:8000/docs
-```
+Il backend riceve il testo, il **tipo di schema** e il **profilo di stile** completo, e chiede a Gemini di produrre lo schema imitando gli esempi reali dello studente. La risposta viene controllata e convertita nello `StudySchema` (id unici, niente genitori o frecce inesistenti, provenienza "copiato/riscritto" calcolata dal codice e non dichiarata dall'LLM). Se l'AI non risponde, l'errore arriva allo studente (**503** con il motivo): nessun ripiego nascosto.
 
 | Endpoint | Cosa fa |
 | :--- | :--- |
-| `POST /api/generate-schema` | `{title, paragraphs, userKeywords, styleProfile, schemaType, mode}` → `StudySchema`. `mode: "draft"` = bozza completa; `"assist"` = solo parole suggerite nel testo. Se l'LLM non risponde: **503** con il motivo. |
-| `POST /api/learn-from-files` | `originalPdf` + `schemaFiles` (PDF con testo, PDF di immagini o foto) → esempi. **Non li salva**: il frontend li mette nel profilo (`uploadedExamples`, nel browser). |
-| `POST /api/style/analyze` | Esempi → descrizione dello stile, indicazioni e **tutti** i tipi del catalogo ordinati dal più vicino. |
+| `POST /api/generate-schema` | `{title, paragraphs, userKeywords, styleProfile, schemaType, mode}` → `StudySchema`. `mode: "draft"` = bozza completa; `"assist"` = solo parole suggerite nel testo (disattivata nell'interfaccia). |
+| `POST /api/learn-from-files` | `originalPdf` + `schemaFiles` (PDF con testo, PDF di immagini o foto) → riepilogo + `examples`. **Non li salva**: il frontend li aggiunge a `profile.uploadedExamples`. |
+| `POST /api/style/analyze` | Profilo → descrizione dello stile, indicazioni e **tutti** i tipi del catalogo ordinati dal più vicino. |
 | `POST /api/style/preview` | Anteprima di un tipo su un brano; se il brano è un suo esempio, quell'esempio non viene mostrato all'LLM e torna indietro per il confronto. |
 | `POST /api/style/from-description` | Descrizione a parole → tipo + indicazioni + 2 alternative. |
-| `POST /api/learn-from-correction` | Schema corretto → profilo con nuovi esempi, messi per primi nella generazione successiva. |
-| `GET /api/catalog` · `GET /api/health` | Tipi di schema · stato del servizio. |
-| `POST /api/correct-text` | Correzione ortografica in locale con `pyspellchecker` (dizionario italiano): nessuna AI, nessun costo. |
-| `POST /api/suggest-sections` | Testo lungo (paragrafi + titoli) → sezioni di significato (capitoli, sezioni, argomenti), con una sola chiamata all'AI. Lo studente sceglie poi di quali generare lo schema. |
-| `GET /api/usage` | Token e costo medio di ogni tipo di operazione (generazione, anteprima, analisi dello stile, descrizione, lettura di immagini). |
+| `POST /api/learn-from-correction` | Profilo + schema corretto → profilo aggiornato, con i nuovi esempi per primi. |
+| `POST /api/suggest-sections` | Testo lungo (paragrafi + titoli) → sezioni di significato, con una sola chiamata all'AI. |
+| `POST /api/correct-text` | Correzione ortografica in locale con `pyspellchecker`: nessuna AI, nessun costo. |
+| `GET /api/catalog` · `GET /api/health` | Tipi di schema · stato del servizio (modello e presenza della chiave). |
+| `GET /api/usage` | Token e costo medio di ogni tipo di operazione. |
 
 **Da sapere**
-- **Modello.** Si sceglie in `backend/.env` (`GEMINI_MODEL`). Gli esperimenti del 12/11 hanno usato `gemini-3.7-flash`.
-- **Costi.** Ogni chiamata all'AI viene registrata in `backend/local_data/usage.csv` (tipo di operazione, token in ingresso e in uscita). Con i prezzi del modello in `backend/.env` (`PRICE_INPUT_PER_MILLION`, `PRICE_OUTPUT_PER_MILLION`), `python scripts/usage_report.py` stampa il costo medio di ogni operazione.
+- **Modello.** `GEMINI_MODEL` in `backend/.env` (o nelle variabili di Render). Gli esperimenti del 12/11 hanno usato `gemini-3.7-flash`.
+- **Costi.** Ogni chiamata all'AI viene registrata in `backend/local_data/usage.csv`. Con i prezzi in `.env` (`PRICE_INPUT_PER_MILLION`, `PRICE_OUTPUT_PER_MILLION`), `python scripts/usage_report.py` stampa il costo medio di ogni operazione.
 - **Tempi.** Un capitolo lungo viene diviso in gruppi da 4.000 parole, una chiamata per gruppo: può richiedere qualche minuto.
-- **Contratto.** `study_schema.py` ↔ `study-schema.ts` e `catalog.py` ↔ `catalog.ts` vanno modificati insieme (un test controlla il catalogo).
+- **Contratto.** `study_schema.py` ↔ `study-schema.ts`, `style_dna.py` ↔ `style-dna.ts` e `catalog.py` ↔ `catalog.ts` vanno modificati insieme (un test controlla il catalogo), poi `npm test` e `pytest`.
+- **Schemi già fatti da riga di comando.** `python scripts/import_pair.py <file.json> testo.pdf schema.pdf` scrive gli esempi in un file da caricare con *Importa da file*. *Importa da file* accetta anche i vecchi archivi `local_data/examples/<id>.json` (prima del 15/11).
 - **Esperimenti.** Le misure sui dati reali sono in [`backend/experiments/`](backend/experiments/README.md).
-- **Dati degli studenti.** Il backend non li conserva: profilo ed esempi stanno nel browser e arrivano con ogni richiesta. Copia di riserva da "Il mio stile" → *Esporta questo stile* / *Importa da file*. *Importa da file* accetta anche i file scritti da `scripts/import_pair.py` e i vecchi archivi `local_data/examples/<id>.json`.
 
-## 1.4 Pubblicazione online
+## 1.5 Il percorso delle chiamate
 
-- **Frontend** su Vercel (o qualunque hosting statico): cartella `frontend`, comando `npm run build`, cartella da pubblicare `dist`. Variabile `VITE_API_BASE_URL` = indirizzo del backend (dopo averla cambiata serve una nuova build).
-- **Backend** su Render con [`render.yaml`](render.yaml): Render → *New* → *Blueprint* → questo repository. Nella dashboard si inseriscono `GEMINI_API_KEY` e `CORS_ORIGINS` (l'indirizzo esatto del frontend). Controllo: `https://<backend>.onrender.com/api/health`.
-- Il backend non ha login: chi conosce l'indirizzo può usare la chiave Gemini. Impostare un limite di spesa nella console di Google.
+Le quattro fasi dell'app, con il punto del codice dove avviene ciascun passaggio. Tutte le chiamate al backend passano da `postJson` / `request` in [`backend-client.ts`](frontend/src/api/backend-client.ts); tutte le chiamate a Gemini passano da `_call_json` in [`llm_client.py`](backend/app/ai/llm_client.py), che registra anche i costi.
+
+1. **Insegnare lo stile** — [`StylePage.tsx`](frontend/src/components/style/StylePage.tsx)
+   `UploadCard.upload` → `learnFromFiles` → `learn_from_files` ([`routes.py`](backend/app/api/routes.py)) → `examples_from_files` ([`examples.py`](backend/app/style/examples.py)): con testo `schema_layout` + `align` + `elements_from_lines`; con immagini `transcribe_images` (Gemini). Il risultato torna al browser → `mergeExamples` → `styleProfileRepository.save`.
+   Poi `analyzeStyle` → `analyze_style`, `previewStyle` → `style_preview` → `_generate`, `styleFromDescription` → `style_from_description`.
+2. **Creare uno schema** — [`PdfImporter.tsx`](frontend/src/components/pdf/PdfImporter.tsx)
+   Testo da `extractPdfText` (PDF.js, nel browser) o incollato (`correctText` → `spelling.correct_text`). Per i testi lunghi `suggestSections` → `suggest_sections`.
+   `createSchema` / `generateSections` → `generateSchema` → `_generate`: `choose_examples` (correzioni prima, poi schemi caricati, max 10) → `measure` → `generate_elements` (Gemini) → `raw_to_elements` → `build_schema` → `apply_layout_style`. Il risultato è validato con Zod e salvato con `schemaRepository.create`.
+3. **Correggere** — [`EditorPage.tsx`](frontend/src/components/editor/EditorPage.tsx)
+   Solo nel browser: `useSchemaEditor` (stato, annulla, autosalvataggio) e le operazioni di `schema-ops.ts` / `rich-text.ts`.
+4. **Imparare** — `EditorPage.learn`
+   `countCorrections` → `learnFromCorrection` → `learn_from_correction` (`examples_from_schema`, nuovi esempi in testa) → profilo aggiornato salvato nel browser → `rebaseInitial`. La generazione successiva mostra quell'esempio per primo.
+
+## 1.6 Pubblicazione online
+
+| Parte | Dove | Configurazione |
+| :--- | :--- | :--- |
+| Frontend | Vercel — https://samsunginnovationcampus.vercel.app/ | Cartella `frontend`, comando `npm run build`, uscita `dist`. Variabile `VITE_API_BASE_URL` = indirizzo del backend, senza `/` finale. Dopo averla cambiata serve un **Redeploy**: Vite la scrive nel codice durante la build. |
+| Backend | Render — https://schemi-dsa-backend.onrender.com | [`render.yaml`](render.yaml) (Render → *New* → *Blueprint*). Nella dashboard: `GEMINI_API_KEY` e `CORS_ORIGINS` (l'indirizzo esatto del frontend). |
+
+- **Controllo:** https://schemi-dsa-backend.onrender.com/api/health deve rispondere `"status":"ok"` e `"llmKeyConfigured":true`.
+- **Piano gratuito di Render:** il backend si addormenta dopo ~15 minuti senza richieste, e la prima risposta richiede circa un minuto. Prima di una demo, aprire `/api/health` per svegliarlo.
+- **Le anteprime di Vercel** (un indirizzo per ogni ramo) non sono in `CORS_ORIGINS`: l'AI funziona solo sull'indirizzo di produzione.
+- **Aggiornamenti:** frontend e backend vanno pubblicati insieme quando cambia il contratto delle API. Dopo un aggiornamento la PWA può mostrare per un momento la versione in cache: basta ricaricare la pagina.
+- **Sicurezza:** il backend non ha login, quindi chi conosce l'indirizzo può usare la chiave Gemini. Impostare un limite di spesa nella console di Google.
 
 ---
 
@@ -138,72 +203,88 @@ Un'altra studentessa, invece, fa **mappe mentali** con frasi quasi complete: lo 
 Prepararsi gli schemi a mano richiede tantissimo tempo. I programmi esistenti generano invece mappe rigide, tutte uguali e già "pronte", che lo studente non sente sue.
 
 ## La nostra soluzione
-Un'app che si usa dal browser, su PC o tablet, e che:
-1. **parte dal libro dello studente** (un PDF);
+Un'app che si apre dal browser, su PC o tablet, e che si può anche installare come una normale app. L'app:
+1. **parte dal testo dello studente**: un PDF del libro o degli appunti, oppure un testo scritto o incollato;
 2. **propone uno schema nello stile dello studente**, con l'aiuto dell'Intelligenza Artificiale;
-3. permette di **correggerlo con un clic**, senza dover scrivere richieste all'AI;
+3. permette di **correggerlo con un clic**, come in un programma di videoscrittura, senza dover scrivere richieste all'AI;
 4. **impara dalle correzioni**, così lo schema successivo è più vicino al metodo dello studente.
 
-Tutti i dati restano **sul dispositivo**: non servono account né password, e libri e appunti non finiscono su internet.
+## Dove restano i dati
+Pensiamo l'app come un **quaderno personale**: tutto quello che lo studente crea resta **sul suo dispositivo**, dentro il browser. Restano lì i suoi schemi, i suoi PDF, le sue preferenze di lettura e il suo "stile", cioè quello che l'app ha imparato su di lui. Non servono account né password.
+
+Quando lo studente chiede uno schema, l'app manda il testo e il suo stile al nostro server, che li passa all'Intelligenza Artificiale (Google Gemini) e restituisce lo schema. **Il nostro server non tiene copia di niente**: legge, risponde e dimentica.
+
+C'è però un rovescio della medaglia. Se si cancellano i dati del browser o si cambia dispositivo, quello che c'era sparisce. Per questo nella pagina **"Il mio stile"** c'è il pulsante **"Esporta questo stile"**, che salva tutto lo stile in un file. Con **"Importa da file"** lo si ritrova, anche su un altro computer o tablet. Conviene esportarlo ogni tanto, come si fa una fotocopia degli appunti importanti.
 
 ## Passo per passo
 
-### 1. La libreria
-La schermata iniziale raccoglie gli schemi e i PDF dello studente. Da qui si crea un nuovo schema o si apre lo schema di esempio (generico).
+### 1. La libreria e la galleria dei tipi
+La schermata iniziale raccoglie gli schemi dello studente. Quelli nati dallo stesso libro stanno insieme, nell'ordine dei capitoli. Da qui si crea un nuovo schema o si apre lo schema di esempio.
+
+Sotto c'è la **galleria dei 17 tipi di schema**: per ognuno un esempio disegnato su un argomento di scuola qualunque (il ciclo dell'acqua, la cellula, il Sistema solare…) e il pulsante **"Prova a modificarlo"**, per toccarlo con mano senza rovinare niente.
 
 ![Libreria](docs/images/00-libreria.png)
 
-### 2. Si carica il libro
-Si trascina il PDF nella casella. L'app lo legge direttamente sul dispositivo e conferma il caricamento proprio dentro la casella.
+> Le schermate di questa pagina vanno aggiornate: l'interfaccia è cambiata tra il 12 e il 15 novembre 2026.
 
-![Caricamento del PDF](docs/images/01-caricamento-pdf.png)
+### 2. Lo studente insegna all'app il suo stile
+Nella pagina **"Il mio stile"** carica alcuni suoi schemi già fatti, ciascuno con il testo da cui l'ha ricavato. Lo schema può essere un PDF, oppure foto o immagini se è fatto a mano o con un programma di mappe. Dopo aver caricato gli schemi:
+- l'app gli dice con parole semplici **cosa ha capito** del suo modo di fare schemi;
+- gli propone **tre tipi di schema**, ciascuno già provato su un pezzo del suo testo, con accanto il suo schema vero dello stesso pezzo per confrontarli;
+- se nessuno va bene, può chiederne altri, oppure **descrivere a parole** come lo vorrebbe, anche dettando a voce o con pulsanti come «più corto» o «con domande tra parentesi».
 
-### 3. Si sceglie cosa studiare, direttamente sul PDF
-Lo studente vede le pagine vere del suo libro e clicca sui paragrafi che gli interessano. Con **"📑 Seleziona capitolo"** sceglie un intero capitolo in un colpo solo.
+Il tipo scelto vale da lì in poi per tutti i suoi schemi; si può comunque cambiare per un singolo schema con "Cambia". Su uno stesso dispositivo possono lavorare più studenti, ognuno con il proprio stile.
+
+### 3. Si sceglie il testo da studiare
+In **"Nuovo schema"** ci sono due strade:
+- **1a. Carica un PDF.** Lo studente vede le pagine vere del suo libro e clicca sui paragrafi che gli interessano; con **"📑 Seleziona capitolo"** prende un intero capitolo in un colpo solo. Può anche evidenziare le parole importanti, come con un evidenziatore.
+- **1b. Oppure incolla il testo.** È la strada preferita da Maria. Mentre scrive, **"Correggi mentre scrivo"** sistema le parole sbagliate appena finite, con "annulla" accanto; **"✓ Correggi gli errori"** corregge tutto in una volta. La correzione è gratuita e non usa l'Intelligenza Artificiale.
 
 ![Selezione di un capitolo sul PDF](docs/images/02-selezione-capitolo.png)
 
-In modalità **"Parole chiave"** può evidenziare le parole importanti, come con un evidenziatore. Saranno le parole che restano visibili nello schema.
+**Per un libro intero**, "Consiglia suddivisione" divide il testo per capitoli e argomenti (mai a pezzi di lunghezza fissa). Lo studente sceglie di quali sezioni vuole lo schema, e ne ottiene uno per sezione.
 
-![Parole chiave evidenziate](docs/images/03-parole-chiave.png)
+### 4. Lo schema arriva nel suo stile, e si corregge come un foglio Word
+I tipi disponibili sono molti: pagina a rientri, elenchi puntati e numerati, schemi a graffe, appunti Cornell, mappe mentali e concettuali, alberi, diagrammi di flusso, lisca di pesce, cicli, processi a passi, linee del tempo, tabelle, tela libera e insiemi.
+- Chi usa la **pagina a rientri** scrive direttamente sul foglio: Invio per andare a capo, Tab per rientrare. Le righe si spostano trascinandole.
+- Chi usa una **mappa** sposta, collega, colora e ingrandisce i riquadri con le dita o il mouse. "✦ Sistema la mappa" li rimette in ordine.
+- In **ogni tipo** c'è la barra "Testo": carattere, grassetto/corsivo/sottolineato, dimensione, allineamento e colore. Vale per una riga intera o anche per una sola parola o lettera selezionata, come in Word.
+- Si possono aggiungere **immagini** dal dispositivo.
+- Il **testo originale** resta accanto, e una parte selezionata si aggiunge allo schema con un clic.
 
-> Le schermate dei passi 4–6 vanno rifatte: l'interfaccia è cambiata il 12 novembre 2026.
+Lo schema si scarica in **Word** (con tutti i formati), come **immagine** o in **PDF**. Tutto questo funziona anche senza connessione.
 
-### 4. Lo studente insegna all'app il suo stile
-Nella pagina **"Il mio stile"** carica alcuni suoi schemi già fatti, ciascuno con il testo da cui l'ha ricavato (PDF, oppure foto o immagini se lo schema è fatto a mano o con un programma di mappe). L'app gli dice con parole semplici cosa ha capito del suo modo di fare schemi e gli propone **tre tipi di schema**, ciascuno già provato su un pezzo del suo testo, con accanto il suo schema vero dello stesso pezzo per confrontarli. Se nessuno va bene può chiederne altri, oppure **descrivere a parole** come lo vorrebbe, anche dettando a voce o con pulsanti come «più corto» o «con domande tra parentesi».
+È prevista anche una seconda modalità, pensata per chi impara costruendo lo schema: l'AI non scrive lo schema ma **evidenzia nel testo le parole che le sembrano importanti**, e lo studente sceglie quali tenere e dove metterle. Per ora è disattivata: ne vogliamo discutere prima di farla provare a Maria.
 
-### 5. Lo schema arriva nel suo stile, e si corregge come un foglio Word
-I tipi disponibili sono molti: pagina a rientri, elenchi puntati e numerati, schemi a graffe, appunti Cornell, mappe mentali e concettuali, alberi, diagrammi di flusso, lisca di pesce, cicli, processi a passi, linee del tempo, tabelle, tela libera e insiemi. Chi usa la pagina a rientri scrive direttamente sul foglio (Invio per andare a capo, Tab per rientrare); chi usa una mappa sposta, collega, colora e ingrandisce i riquadri con le dita o il mouse; si possono aggiungere immagini dal dispositivo. Le righe si spostano trascinandole (anche più righe insieme) e il foglio si ingrandisce o rimpicciolisce con A−/A+. Il testo originale resta accanto, e una parte selezionata si aggiunge allo schema con un clic. Lo schema si scarica in **Word**, come **immagine** o in **PDF**.
+### 5. L'app impara dalle correzioni
+Quando ha finito di correggere, lo studente preme **"Salva e insegna al mio stile"**. Lo schema corretto diventa un nuovo esempio del suo stile, e dalla generazione successiva l'AI lo guarda per primo. L'app conta anche quante cose sono state aggiunte, tolte, cambiate o spostate: è il dato che useremo per misurare le prove con gli studenti.
 
-È prevista anche una seconda modalità, pensata per chi impara costruendo lo schema: l'AI non scrive lo schema ma **evidenzia nel testo le parole che le sembrano importanti**, e lo studente sceglie quali tenere e dove metterle. Per ora è visibile ma disattivata: ne vogliamo discutere prima di farla provare a Maria.
-
-### 6. L'app impara dalle correzioni
-Quando ha finito di correggere, lo studente preme **"Salva e insegna al mio stile"**: lo schema corretto diventa un nuovo esempio del suo stile, e dalla generazione successiva l'AI lo guarda per primo. L'app conta anche quante cose sono state aggiunte, tolte, cambiate o spostate: è il dato che useremo per misurare le prove con gli studenti.
-
-### 7. Lettura su misura
-La ricerca dice che non esiste un font "migliore per tutti" per la dislessia. Per questo lo studente sceglie da sé **carattere** (Lexend, Atkinson Hyperlegible, OpenDyslexic...), **dimensione**, **spaziatura** e **colore dello sfondo**. Non ci sono sfondi bianchi abbaglianti né corsivi, e il testo è sempre allineato a sinistra.
+### 6. Lettura su misura
+La ricerca dice che non esiste un font "migliore per tutti" per la dislessia. Per questo nella pagina **"Lettura"** lo studente sceglie da sé **carattere** (Lexend, Atkinson Hyperlegible, OpenDyslexic...), **dimensione**, **spaziatura** e **colore dello sfondo**. Non ci sono sfondi bianchi abbaglianti né corsivi, e il testo è sempre allineato a sinistra.
 
 ![Impostazioni di lettura](docs/images/09-impostazioni-lettura.png)
 
-### 8. Anche su tablet
-L'app si adatta allo schermo e si può installare sul tablet come una normale app (ad esempio su un Samsung Galaxy Tab).
+### 7. Anche su tablet, e installabile
+L'app si adatta allo schermo. Dal browser si installa come una normale app: "Installa app" in Chrome o Edge, "Aggiungi a Home" su tablet (ad esempio un Samsung Galaxy Tab).
 
 <img src="docs/images/10-tablet.png" alt="L'app su tablet in verticale" width="420">
 
-## Stato del progetto (12 novembre 2026, sera)
+## Stato del progetto (16 novembre 2026)
 
 | Parte | Stato |
 | :--- | :--- |
 | Modello dati unico per 17 tipi di schema, editor di testo / tela / tabella, immagini, download Word/PNG/PDF | ✅ Fatto e usato da Elio con i dati veri |
-| Scelta dello stile: caricamento schemi, 3 proposte con anteprima, descrizione a parole | ✅ Fatto e provato con gli schemi di Maria (lettura di schemi fatti di immagini non ancora provata su dati veri) |
+| Galleria dei tipi nella pagina iniziale, tipo scelto una volta nello stile | ✅ Fatto |
+| Scelta dello stile: caricamento schemi, 3 proposte con anteprima, descrizione a parole | ✅ Fatto e provato con gli schemi di Maria (schemi fatti di immagini non ancora provati su dati veri) |
 | Generazione nel tipo scelto ("bozza completa") e apprendimento dalle correzioni | ✅ Provato su fascicoli mai visti (6; poi 3 e 4) |
-| Modalità "Suggerimenti, costruisco io" | ⏸ Visibile ma disattivata: da discutere prima di provarla |
+| Testo incollato con correzione ortografica, formato del testo anche su singole parole | ✅ Fatto su richiesta di Maria |
+| Suddivisione di un libro in sezioni, uno schema per sezione | ✅ Fatto |
+| Prova di Maria | ✅ 13/11: le dà **9 su 10**; preferisce incollare il testo invece di caricare il PDF |
+| Dati solo nel browser, con esportazione e importazione dello stile | ✅ Fatto il 15/11 |
+| App online (frontend su Vercel, backend su Render) | ✅ Fatto |
 | Conteggio dei costi per operazione | ✅ Attivo; una giornata di prove intensa è costata 1,09 € |
-| Giudizio di Maria e prova con lei | ⏳ Schema inviato, in attesa di risposta; sessione da organizzare |
+| Modalità "Suggerimenti, costruisco io" | ⏸ Disattivata: da discutere prima di provarla |
+| Prova con gli schemi a immagini dell'amica di Valentina | ⏳ Da fare |
 | Immagini generate dall'AI | Sviluppo futuro |
 
 Cosa abbiamo fatto e scoperto, giorno per giorno, è in [`docs/`](docs/): ogni documento ha una parte per tutti e una tecnica.
-
-
-
-now running on vercel: https://samsunginnovationcampus.vercel.app/
