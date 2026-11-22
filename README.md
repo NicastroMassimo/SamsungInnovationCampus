@@ -115,6 +115,7 @@ SamsungInnovationCampus/
 │       ├── hooks/                              # useSchemaEditor (stato, annulla, autosalvataggio), useSettings, ...
 │       └── components/
 │           ├── editors/                        # TextEditor · CanvasEditor · TableEditor · RichLine · TextFormatBar · TypeChooser
+│           ├── onboarding/                     # Presentazione iniziale (4 schermate, da docs/Progetto_UI_DSA.pdf)
 │           ├── library/                        # Libreria + TypeGallery (galleria dei 17 tipi)
 │           ├── style/StylePage.tsx             # "Il mio stile": schemi caricati, 3 proposte, descrizione, esporta/importa
 │           ├── pdf/PdfImporter.tsx             # "Nuovo schema": PDF o testo incollato, correzione, suddivisione, generazione
@@ -218,6 +219,15 @@ C'è però un rovescio della medaglia. Se si cancellano i dati del browser o si 
 
 ## Passo per passo
 
+### 0. La prima volta: la presentazione
+Chi apre l'app per la prima volta viene accompagnato in quattro schermate:
+- **benvenuto**;
+- **comfort di lettura:** sfondo, carattere e spaziatura, provati subito su un testo di esempio;
+- **il tuo modo di imparare:** tutti i 17 tipi di schema, ciascuno con un esempio, per scegliere il proprio;
+- **insegna all'app il tuo stile:** si caricano una o più coppie *testo + schema già fatto*, oppure si preme **Salta per ora**.
+
+Tutto si può cambiare dopo, e la presentazione si può rivedere dalla pagina *Lettura*. Il disegno originale è in [`docs/Progetto_UI_DSA.pdf`](docs/Progetto_UI_DSA.pdf).
+
 ### 1. La libreria e la galleria dei tipi
 La schermata iniziale raccoglie gli schemi dello studente. Quelli nati dallo stesso libro stanno insieme, nell'ordine dei capitoli. Da qui si crea un nuovo schema o si apre lo schema di esempio.
 
@@ -269,7 +279,7 @@ L'app si adatta allo schermo. Dal browser si installa come una normale app: "Ins
 
 <img src="docs/images/10-tablet.png" alt="L'app su tablet in verticale" width="420">
 
-## Stato del progetto (16 novembre 2026)
+## Stato del progetto (22 novembre 2026)
 
 | Parte | Stato |
 | :--- | :--- |
@@ -282,6 +292,7 @@ L'app si adatta allo schermo. Dal browser si installa come una normale app: "Ins
 | Prova di Maria | ✅ 13/11: le dà **9 su 10**; preferisce incollare il testo invece di caricare il PDF |
 | Dati solo nel browser, con esportazione e importazione dello stile | ✅ Fatto il 15/11 |
 | App online (frontend su Vercel, backend su Render) | ✅ Fatto |
+| Presentazione iniziale per i nuovi utenti (dal progetto grafico) | ✅ Fatta il 22/11; da provare con uno studente nuovo. Nome dell'app da decidere |
 | Conteggio dei costi per operazione | ✅ Attivo; una giornata di prove intensa è costata 1,09 € |
 | Modalità "Suggerimenti, costruisco io" | ⏸ Disattivata: da discutere prima di provarla |
 | Prova con gli schemi a immagini dell'amica di Valentina | ⏳ Da fare |

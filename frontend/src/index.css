@@ -48,10 +48,12 @@
   --font-sans: var(--app-font);
 }
 
-/* Tema "Crema" (default): contrasto morbido, niente bianco accecante */
+/* Tema "Crema" (default): contrasto morbido, niente bianco accecante.
+   Sfondi di Crema, Bianco morbido e Notte dal progetto grafico (docs/Progetto_UI_DSA.pdf);
+   Azzurro tenue resta quello di prima. */
 :root,
 :root[data-theme='crema'] {
-  --paper: #f7f2e7;
+  --paper: #f3efe5;
   --surface: #fffcf4;
   --surface-2: #efe7d6;
   --ink: #2b2925;
@@ -69,7 +71,7 @@
 }
 
 :root[data-theme='chiaro'] {
-  --paper: #f3f4f6;
+  --paper: #fafafa;
   --surface: #ffffff;
   --surface-2: #e8eaee;
   --ink: #1f2328;
@@ -105,7 +107,7 @@
 }
 
 :root[data-theme='scuro'] {
-  --paper: #1d1f22;
+  --paper: #1e1e24;
   --surface: #26292d;
   --surface-2: #31353a;
   --ink: #e9e4d8;

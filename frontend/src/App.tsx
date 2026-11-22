@@ -1,20 +1,39 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { AppLayout } from './components/layout/AppLayout';
 import { EditorPage } from './components/editor/EditorPage';
 import { LibraryPage } from './components/library/LibraryPage';
+import { OnboardingPage } from './components/onboarding/OnboardingPage';
 import { PdfImporter } from './components/pdf/PdfImporter';
 import { SettingsPage } from './components/settings/SettingsPage';
 import { StylePage } from './components/style/StylePage';
-import { useHashRoute } from './hooks/useHashRoute';
+import { navigate, useHashRoute } from './hooks/useHashRoute';
+import { useSettings } from './hooks/useSettings';
+import { schemaRepository } from './repositories/schema-repository';
 import { styleProfileRepository } from './repositories/style-repository';
+import { isExistingUser } from './services/onboarding';
 
 export default function App() {
   const route = useHashRoute();
+  const { settings, loaded, updateSettings } = useSettings();
+  const [ready, setReady] = useState(false);
 
-  // Primo avvio: crea un profilo di stile vuoto se non ce n'è nessuno.
+  // Primo avvio: crea un profilo di stile vuoto se non ce n'è nessuno, e decide se
+  // mostrare la presentazione iniziale. Chi ha già schemi o uno stile allenato non la vede.
   useEffect(() => {
-    void styleProfileRepository.getActive();
-  }, []);
+    if (!loaded || ready) return;
+    void (async () => {
+      const [schemas, profile] = await Promise.all([schemaRepository.list(), styleProfileRepository.getActive()]);
+      if (!settings.onboardingDone) {
+        if (isExistingUser(schemas.length, profile)) updateSettings({ onboardingDone: true });
+        else navigate({ page: 'onboarding' });
+      }
+      setReady(true);
+    })();
+  }, [loaded, ready, settings.onboardingDone, updateSettings]);
+
+  if (!ready) return null;
+  // La presentazione occupa tutto lo schermo, senza la barra di navigazione.
+  if (route.page === 'onboarding') return <OnboardingPage />;
 
   return (
     <AppLayout route={route}>

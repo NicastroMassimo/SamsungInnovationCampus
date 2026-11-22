@@ -81,6 +81,7 @@ Un secondo caso disponibile usa **mappe mentali radiali con frasi quasi complete
 - Contratto: `src/domain/study-schema.ts`. Operazioni di modifica: `src/services/schema-ops.ts`. Disposizione automatica sulla tela: `src/services/layout.ts`.
 - Più profili di stile sullo stesso dispositivo (uno per studente), quello attivo in `settings.activeStyleProfileId`.
 - **Dati degli studenti solo nel browser (dal 15/11).** Il profilo contiene anche gli esempi dai suoi schemi già fatti (`uploadedExamples`) e viaggia con ogni richiesta; `/api/learn-from-files` restituisce gli esempi senza salvarli. Il backend non conserva dati degli studenti (su disco solo `local_data/usage.csv`), quindi può girare su un server senza disco permanente (Render, `render.yaml`). Copia di riserva: "Esporta questo stile" / "Importa da file" in `StylePage` (`services/profile-file.ts`).
+- **Presentazione iniziale** (`components/onboarding/OnboardingPage.tsx`, `#/benvenuto`, dal 22/11): lettura → tutti i 17 tipi → coppie testo + schema o "Salta per ora". Solo per chi non ha schemi né uno stile allenato (`services/onboarding.ts`); `settings.onboardingDone`. Disegno in `docs/Progetto_UI_DSA.pdf`.
 - **Rimossi:** griglia a 3 colonne, "risposta nascosta + 👁️", livelli keyword/phrase/full, bozza offline basata su liste di parole grammaticali.
 
 ### Backend (`/backend`)

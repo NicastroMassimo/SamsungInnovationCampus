@@ -5,7 +5,7 @@
 import { useEffect, useState } from 'react';
 
 export type Route =
-  { page: 'library' } | { page: 'editor'; schemaId: string } | { page: 'import'; documentId?: string } | { page: 'settings' } | { page: 'style' };
+  { page: 'library' } | { page: 'editor'; schemaId: string } | { page: 'import'; documentId?: string } | { page: 'settings' } | { page: 'style' } | { page: 'onboarding' };
 
 export function parseHash(hash: string): Route {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
@@ -18,6 +18,8 @@ export function parseHash(hash: string): Route {
       return { page: 'settings' };
     case 'style':
       return { page: 'style' };
+    case 'benvenuto':
+      return { page: 'onboarding' };
     default:
       return { page: 'library' };
   }
@@ -33,6 +35,8 @@ export function routeToHash(route: Route): string {
       return '#/settings';
     case 'style':
       return '#/style';
+    case 'onboarding':
+      return '#/benvenuto';
     default:
       return '#/';
   }

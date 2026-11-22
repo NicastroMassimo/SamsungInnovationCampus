@@ -1,0 +1,7 @@
+For now only add the onboarding.
+The onboarding needs to show all the 17 slides. 
+Do not replace the 4 colours with the 3, but implement by swapping them with the closest color from the 3, on a 1 to 1 match, meaning that
+1 original color of the app won't be mapped, but kept as is.
+
+Add thr skip for now part on uploading PDF for examples
+put the pdf in the docs folder

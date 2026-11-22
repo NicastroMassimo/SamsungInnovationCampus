@@ -23,6 +23,8 @@ export interface AppSettings {
   activeStyleProfileId?: string;
   /** Riduce animazioni e transizioni (WCAG / COGA: meno distrazioni). */
   reduceMotion: boolean;
+  /** Presentazione iniziale (benvenuto, lettura, tipo di schema, esempi) completata o saltata. */
+  onboardingDone: boolean;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -33,6 +35,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'crema',
   reduceMotion: false,
   spellcheck: true,
+  onboardingDone: false,
 };
 
 export const FONT_OPTIONS: { value: FontChoice; label: string; css: string }[] = [
@@ -62,9 +65,14 @@ export const SPACING_OPTIONS: {
   { value: 'molto_ampia', label: 'Molto ampia', letter: '0.06em', word: '0.24em', line: 1.9 },
 ];
 
-export const THEME_OPTIONS: { value: ThemeChoice; label: string }[] = [
-  { value: 'crema', label: 'Crema (contrasto morbido)' },
-  { value: 'chiaro', label: 'Chiaro' },
-  { value: 'azzurro', label: 'Azzurro tenue' },
-  { value: 'scuro', label: 'Scuro' },
+/**
+ * Sfondi. Crema, Bianco morbido e Notte vengono dal progetto grafico (docs/Progetto_UI_DSA.pdf):
+ * ciascuno ha preso il posto del colore più vicino dell'app; Azzurro tenue è rimasto com'era.
+ * I `value` non cambiano, così le preferenze già salvate restano valide.
+ */
+export const THEME_OPTIONS: { value: ThemeChoice; label: string; paper: string; ink: string }[] = [
+  { value: 'crema', label: 'Crema', paper: '#f3efe5', ink: '#2b2925' },
+  { value: 'chiaro', label: 'Bianco morbido', paper: '#fafafa', ink: '#1f2328' },
+  { value: 'azzurro', label: 'Azzurro tenue', paper: '#e6f0f5', ink: '#1f2a30' },
+  { value: 'scuro', label: 'Notte', paper: '#1e1e24', ink: '#e9e4d8' },
 ];

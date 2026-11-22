@@ -3,12 +3,14 @@
  * Al cambio di un'impostazione: salvataggio in IndexedDB + applicazione
  * immediata su <html> (tema, font, dimensione, spaziatura).
  */
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { DEFAULT_SETTINGS, FONT_OPTIONS, FONT_SIZE_OPTIONS, SPACING_OPTIONS, type AppSettings } from '../domain/settings';
 import { settingsRepository } from '../repositories/style-repository';
 
 interface SettingsContextValue {
   settings: AppSettings;
+  /** false finché le preferenze non sono lette da IndexedDB (prima ci sono i valori di default). */
+  loaded: boolean;
   updateSettings: (patch: Partial<AppSettings>) => void;
 }
 
@@ -30,22 +32,34 @@ function applyToDocument(s: AppSettings) {
 
 export function SettingsProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const [loaded, setLoaded] = useState(false);
+  // Modifiche fatte prima che le preferenze siano lette: si riapplicano sopra quelle salvate.
+  const early = useRef<Partial<AppSettings> | null>({});
+  // I salvataggi avvengono uno dopo l'altro, nell'ordine in cui sono chiesti.
+  const saving = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
-    settingsRepository.get().then(setSettings);
+    settingsRepository.get().then((saved) => {
+      setSettings({ ...saved, ...early.current });
+      early.current = null;
+      setLoaded(true);
+    });
   }, []);
 
   useEffect(() => applyToDocument(settings), [settings]);
 
   const updateSettings = useCallback((patch: Partial<AppSettings>) => {
-    setSettings((prev) => {
-      const next = { ...prev, ...patch };
-      void settingsRepository.save(next);
-      return next;
+    setSettings((prev) => ({ ...prev, ...patch }));
+    if (early.current) early.current = { ...early.current, ...patch };
+    // Si salva solo la modifica, sopra quello che c'è in IndexedDB: così non si cancellano
+    // valori scritti da altre parti dell'app (es. il profilo attivo, da styleProfileRepository).
+    saving.current = saving.current.then(async () => {
+      const current = await settingsRepository.get();
+      await settingsRepository.save({ ...current, ...patch });
     });
   }, []);
 
-  return <SettingsContext.Provider value={{ settings, updateSettings }}>{children}</SettingsContext.Provider>;
+  return <SettingsContext.Provider value={{ settings, loaded, updateSettings }}>{children}</SettingsContext.Provider>;
 }
 
 export function useSettings(): SettingsContextValue {

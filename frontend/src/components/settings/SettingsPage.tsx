@@ -4,6 +4,7 @@
  */
 import type { CSSProperties, ReactNode } from 'react';
 import { DEFAULT_SETTINGS, FONT_OPTIONS, FONT_SIZE_OPTIONS, SPACING_OPTIONS, THEME_OPTIONS, type AppSettings } from '../../domain/settings';
+import { navigate } from '../../hooks/useHashRoute';
 import { useSettings } from '../../hooks/useSettings';
 import { Button, Card } from '../common/ui';
 
@@ -96,8 +97,10 @@ export function SettingsPage() {
         </Toggle>
       </Card>
 
-      <div>
-        <Button onClick={() => updateSettings(DEFAULT_SETTINGS)}>Ripristina impostazioni iniziali</Button>
+      <div className="flex flex-wrap gap-3">
+        {/* Il ripristino riguarda la lettura: non rimanda alla presentazione iniziale. */}
+        <Button onClick={() => updateSettings({ ...DEFAULT_SETTINGS, onboardingDone: settings.onboardingDone })}>Ripristina impostazioni iniziali</Button>
+        <Button onClick={() => navigate({ page: 'onboarding' })}>Rivedi la presentazione iniziale</Button>
       </div>
     </div>
   );
