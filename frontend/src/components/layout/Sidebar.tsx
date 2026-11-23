@@ -1,7 +1,8 @@
 /**
  * BARRA LATERALE (dal progetto grafico docs/Progetto_UI_DSA-1.pdf)
  * ---------------------------------------------------------------
- * Nuovo schema · Materie (cartelle con il loro colore) · Mappe recenti · Impostazioni e stile.
+ * Nuovo schema · Materie (cartelle con il loro colore) · Mappe recenti · Conversazioni
+ * (salvate nel browser, si riaprono o si cancellano) · Impostazioni e stile.
  * È sempre uguale in tutte le pagine (prevedibilità).
  */
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -9,6 +10,7 @@ import { useState } from 'react';
 import { NO_SUBJECT, SUBJECT_COLORS, type Subject } from '../../domain/subject';
 import { navigate, type Route } from '../../hooks/useHashRoute';
 import { useChat } from '../../hooks/useChat';
+import { conversationRepository } from '../../repositories/conversation-repository';
 import { schemaRepository } from '../../repositories/schema-repository';
 import { subjectRepository } from '../../repositories/subject-repository';
 
@@ -18,11 +20,13 @@ const RECENT = 5;
 export function Sidebar({ route, onNavigate, onClose }: { route: Route; onNavigate: () => void; onClose?: () => void }) {
   const subjects = useLiveQuery(() => subjectRepository.list(), []) ?? [];
   const schemas = useLiveQuery(() => schemaRepository.list(), []) ?? [];
-  const { reset } = useChat();
+  const conversations = useLiveQuery(() => conversationRepository.list(), []) ?? [];
+  const { remove } = useChat();
+  const [allChats, setAllChats] = useState(false);
   const [adding, setAdding] = useState(false);
   const [newName, setNewName] = useState('');
   const [palette, setPalette] = useState<string | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(route.page === 'style' || route.page === 'settings');
+  const [settingsOpen, setSettingsOpen] = useState(route.page === 'style' || route.page === 'settings' || route.page === 'examples');
 
   const go = (r: Route) => {
     navigate(r);
@@ -58,10 +62,8 @@ export function Sidebar({ route, onNavigate, onClose }: { route: Route; onNaviga
 
       <button
         type="button"
-        onClick={() => {
-          reset();
-          go({ page: 'chat' });
-        }}
+        // Una conversazione nuova; le precedenti restano in "Conversazioni"
+        onClick={() => go({ page: 'chat' })}
         className="flex items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3 text-left font-semibold shadow-sm hover:bg-paper"
       >
         <span aria-hidden="true" className="text-xl">
@@ -147,6 +149,50 @@ export function Sidebar({ route, onNavigate, onClose }: { route: Route; onNaviga
         ))}
       </section>
 
+      <section aria-labelledby="chat-title" className="flex flex-col gap-1">
+        <h2 id="chat-title" className="px-2 text-xs font-semibold uppercase tracking-wide text-ink-soft">
+          Conversazioni
+        </h2>
+        {conversations.length === 0 && <p className="px-2 text-sm text-ink-soft">Ancora nessuna conversazione.</p>}
+        {(allChats ? conversations : conversations.slice(0, RECENT)).map((c) => {
+          const active = route.page === 'chat' && route.conversationId === c.id;
+          return (
+            <div key={c.id} className={`flex items-center rounded-lg ${active ? 'bg-surface' : 'hover:bg-surface'}`}>
+              <button
+                type="button"
+                onClick={() => go({ page: 'chat', conversationId: c.id })}
+                aria-current={active ? 'page' : undefined}
+                className={`flex min-w-0 flex-1 items-center gap-3 px-2 py-2 text-left text-sm ${active ? 'font-semibold' : 'text-ink-soft'}`}
+              >
+                <span aria-hidden="true" className="shrink-0">
+                  💬
+                </span>
+                <span className="truncate">{c.title}</span>
+              </button>
+              <button
+                type="button"
+                aria-label={`Cancella la conversazione «${c.title}»`}
+                title="Cancella la conversazione (gli schemi restano)"
+                onClick={async () => {
+                  if (!window.confirm(`Cancellare la conversazione «${c.title}»?\nGli schemi creati restano nelle tue materie.`)) return;
+                  await remove(c.id);
+                  // Se era aperta, si torna a una conversazione nuova
+                  if (active) go({ page: 'chat' });
+                }}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-ink-soft hover:bg-surface-2 hover:text-danger"
+              >
+                🗑
+              </button>
+            </div>
+          );
+        })}
+        {conversations.length > RECENT && (
+          <button type="button" onClick={() => setAllChats((v) => !v)} className="px-2 text-left text-sm font-semibold text-accent">
+            {allChats ? 'Mostra meno' : `Mostra tutte (${conversations.length})`}
+          </button>
+        )}
+      </section>
+
       <section className="mt-auto flex flex-col gap-1 border-t border-line pt-4">
         <button
           type="button"
@@ -162,6 +208,7 @@ export function Sidebar({ route, onNavigate, onClose }: { route: Route; onNaviga
         {settingsOpen && (
           <div className="flex flex-col gap-1 pl-6">
             <NavItem icon="🧬" label="Il mio stile" active={route.page === 'style'} onClick={() => go({ page: 'style' })} />
+            <NavItem icon="📑" label="Appunti e schemi caricati" active={route.page === 'examples'} onClick={() => go({ page: 'examples' })} />
             <NavItem icon="Aa" label="Lettura" active={route.page === 'settings'} onClick={() => go({ page: 'settings' })} />
           </div>
         )}

@@ -73,7 +73,7 @@ import type { TextMark } from '../../domain/study-schema';
 import { insertIntoRichLine, RichLine } from './RichLine';
 import { continueList, isEmptyItem, listKindOf, toggleList, type ListKind } from '../../services/text-lists';
 import { readImageFile } from './image-input';
-import { AlignIcon, ColorPicker, FontPicker, INK_COLORS, NODE_COLORS, Swatches, fontPx } from './controls';
+import { AlignIcon, ColorPicker, FontPicker, INK_COLORS, NODE_COLORS, Swatches, fontPx, stepFontSizes } from './controls';
 import { fontCss } from '../../domain/fonts';
 
 type Apply = (recipe: Recipe, options?: { history?: boolean }) => void;
@@ -532,11 +532,14 @@ function CanvasInner({ schema, apply, readOnly = false, focusedId = null, onFocu
     editingEl && textRange?.id === editingEl.id && textRange.end > textRange.start
       ? { el: editingEl, start: Math.min(textRange.start, editingEl.text.length), end: Math.min(textRange.end, editingEl.text.length) }
       : null;
-  const textLooks: Look[] = part ? selectionLooks(part.el.look, part.el.text, part.el.marks, part.start, part.end) : selectedEls.map((e) => e.look ?? {});
+  // Senza niente di selezionato la riga "Testo" vale per TUTTO lo schema (come se fosse già tutto selezionato)
+  const textEls = selectedEls.length ? selectedEls : schema.elements.filter((e) => e.kind !== 'image');
+  const textIds = textEls.map((e) => e.id);
+  const textLooks: Look[] = part ? selectionLooks(part.el.look, part.el.text, part.el.marks, part.start, part.end) : textEls.map((e) => e.look ?? {});
   const allText = (pick: (l: Look) => boolean) => textLooks.length > 0 && textLooks.every(pick);
   const format = (patch: Partial<Look>) => {
     if (!part) {
-      edit(setLookMany(selectedIds, patch));
+      edit(setLookMany(textIds, patch));
       return;
     }
     const { align, ...rest } = patch;
@@ -576,12 +579,7 @@ function CanvasInner({ schema, apply, readOnly = false, focusedId = null, onFocu
   const stepSize = (delta: 1 | -1) =>
     part
       ? format({ fontSize: Math.max(10, Math.min(72, fontPx(textLooks[0] ?? {}) + 2 * delta)) })
-      : edit((d) => {
-          for (const id of selectedIds) {
-            const el = d.elements.find((e) => e.id === id);
-            setLookMany([id], { fontSize: Math.max(10, Math.min(72, fontPx(el?.look ?? {}) + 2 * delta)) })(d);
-          }
-        });
+      : edit(stepFontSizes(textIds, delta));
   const sizeShown = textLooks.length ? fontPx(textLooks[0]) : 16;
   const sameInk = textLooks.length && textLooks.every((l) => l.textColor === textLooks[0].textColor) ? textLooks[0].textColor : undefined;
   const hasSelection = selectedIds.length > 0;
@@ -687,13 +685,13 @@ function CanvasInner({ schema, apply, readOnly = false, focusedId = null, onFocu
             </div>
           )}
 
-          {hasSelection && (
+          {textEls.length > 0 && (
             <div className="flex flex-wrap items-center gap-1">
               <span
                 className="mr-1 w-20 text-sm font-semibold text-ink-soft"
-                title={part ? 'Vale per le lettere selezionate' : 'Vale per gli elementi selezionati'}
+                title={part ? 'Vale per le lettere selezionate' : hasSelection ? 'Vale per gli elementi selezionati' : 'Niente selezionato: vale per tutto lo schema'}
               >
-                {part ? 'Lettere' : 'Testo'}
+                {part ? 'Lettere' : hasSelection ? 'Testo' : 'Tutto il testo'}
               </span>
               <FontPicker
                 value={textLooks.length && textLooks.every((l) => l.font === textLooks[0].font) ? textLooks[0].font : undefined}
@@ -708,12 +706,16 @@ function CanvasInner({ schema, apply, readOnly = false, focusedId = null, onFocu
               <Tool active={allText((l) => !!l.underline)} onClick={() => toggleLook('underline')} label="Sottolineato">
                 <u>S</u>
               </Tool>
-              <Tool active={allLists('bullet')} onClick={() => toggleLists('bullet')} label="Elenco puntato: ogni riga del testo diventa una voce">
-                • Elenco
-              </Tool>
-              <Tool active={allLists('number')} onClick={() => toggleLists('number')} label="Elenco numerato: ogni riga del testo diventa una voce">
-                1. Numerato
-              </Tool>
+              {hasSelection && (
+                <>
+                  <Tool active={allLists('bullet')} onClick={() => toggleLists('bullet')} label="Elenco puntato: ogni riga del testo diventa una voce">
+                    • Elenco
+                  </Tool>
+                  <Tool active={allLists('number')} onClick={() => toggleLists('number')} label="Elenco numerato: ogni riga del testo diventa una voce">
+                    1. Numerato
+                  </Tool>
+                </>
+              )}
               <Tool onClick={() => stepSize(-1)} label="Testo più piccolo">
                 A−
               </Tool>

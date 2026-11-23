@@ -63,3 +63,17 @@ describe('Profili e impostazioni', () => {
     expect((await settings.get()).theme).toBe(DEFAULT_SETTINGS.theme);
   });
 });
+
+describe('Preferenze salvate prima della spaziatura continua', () => {
+  it('i vecchi preset diventano il livello corrispondente', async () => {
+    const database = freshDb();
+    const repo = new DexieSettingsRepository(database);
+    // Una preferenza scritta come prima del 23/11, con il preset al posto del livello
+    const { spacingLevel: _unused, ...old } = DEFAULT_SETTINGS;
+    void _unused;
+    await database.settings.put({ ...old, spacing: 'molto_ampia' } as never);
+    const settings = await repo.get();
+    expect(settings.spacingLevel).toBe(100);
+    expect('spacing' in settings).toBe(false);
+  });
+});

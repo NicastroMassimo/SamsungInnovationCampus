@@ -1,7 +1,7 @@
 /** Repository dei profili di stile e delle preferenze di accessibilità. */
 import { db, type AppDatabase } from './db';
 import { createStyleProfile, type StyleProfile } from '../domain/style-dna';
-import { DEFAULT_SETTINGS, type AppSettings } from '../domain/settings';
+import { DEFAULT_SETTINGS, LEGACY_SPACING, type AppSettings } from '../domain/settings';
 
 export interface StyleProfileRepository {
   list(): Promise<StyleProfile[]>;
@@ -24,7 +24,13 @@ export class DexieSettingsRepository implements SettingsRepository {
   async get() {
     const saved = await this.database.settings.get('app');
     // Unione con i default: se aggiungiamo nuove preferenze, i vecchi salvataggi restano validi.
-    return { ...DEFAULT_SETTINGS, ...saved };
+    const merged: AppSettings & { spacing?: string } = { ...DEFAULT_SETTINGS, ...saved };
+    // Prima del 23/11 la spaziatura era uno di tre preset: si converte nel livello corrispondente.
+    if (saved && saved.spacingLevel === undefined && merged.spacing && merged.spacing in LEGACY_SPACING) {
+      merged.spacingLevel = LEGACY_SPACING[merged.spacing];
+    }
+    delete merged.spacing;
+    return merged;
   }
 
   async save(settings: AppSettings) {

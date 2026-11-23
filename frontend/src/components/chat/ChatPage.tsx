@@ -9,10 +9,13 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useRef, useState, type DragEvent, type RefObject } from 'react';
 import { getSchemaType } from '../../domain/catalog';
+import type { AppMessage, ChatMessage } from '../../domain/conversation';
 import type { StudySchema } from '../../domain/study-schema';
-import { useChat, type ChatMessage } from '../../hooks/useChat';
+import { useChat } from '../../hooks/useChat';
 import { navigate } from '../../hooks/useHashRoute';
 import { useSettings } from '../../hooks/useSettings';
+import { conversationRepository } from '../../repositories/conversation-repository';
+import { schemaRepository } from '../../repositories/schema-repository';
 import { styleProfileRepository } from '../../repositories/style-repository';
 import { subjectRepository } from '../../repositories/subject-repository';
 import { SAMPLE_TEXTS } from '../../services/chat-request';
@@ -21,15 +24,24 @@ import { Button } from '../common/ui';
 import { SchemaView } from '../editors/SchemaView';
 import { LazyPreview } from '../library/TypeGallery';
 
-export function ChatPage() {
-  const { messages } = useChat();
+export function ChatPage({ conversationId }: { conversationId?: string }) {
+  // La conversazione è salvata nel browser: dopo un ricaricamento si rilegge da lì.
+  // null = l'indirizzo punta a una conversazione che non c'è più (cancellata).
+  const conversation = useLiveQuery(
+    async () => (conversationId ? ((await conversationRepository.get(conversationId)) ?? null) : undefined),
+    [conversationId],
+  );
+  const messages = conversation?.messages ?? [];
   const bottom = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const [text, setText] = useState('');
 
+  // Si scorre in fondo quando arriva un messaggio o una risposta cambia stato (non a ogni avanzamento)
+  const shape = messages.map((m) => (m.role === 'app' ? m.status : 's')).join();
   useEffect(() => {
     bottom.current?.scrollIntoView?.({ block: 'end' });
-  }, [messages]);
+  }, [shape]);
+  const loading = !!conversationId && conversation === undefined;
 
   const trySample = (sample: string) => {
     setText(sample);
@@ -38,8 +50,11 @@ export function ChatPage() {
 
   return (
     <div className="mx-auto flex min-h-[calc(100vh-5.5rem)] max-w-4xl flex-col gap-6">
-      {messages.length === 0 ? (
+      {loading ? (
+        <div className="flex-1" />
+      ) : messages.length === 0 ? (
         <section className="flex flex-1 flex-col items-center justify-center gap-4 py-10 text-center">
+          {conversation === null && <p className="rounded-lg bg-surface-2 px-4 py-2 text-ink-soft">Questa conversazione è stata cancellata. Puoi iniziarne una nuova.</p>}
           <h1 className="text-3xl font-bold">Quale documento schematizziamo?</h1>
           <p className="max-w-2xl text-lg text-ink-soft">Carica una dispensa o incolla i tuoi appunti qui sotto. Genererò lo schema seguendo il tuo modello personale.</p>
           <div className="flex flex-wrap justify-center gap-3">
@@ -52,11 +67,13 @@ export function ChatPage() {
         </section>
       ) : (
         <section aria-label="Conversazione" aria-live="polite" className="flex flex-1 flex-col gap-4 pt-2">
-          <h1 className="sr-only">Nuovo schema</h1>
-          {messages.map((m) => (m.role === 'student' ? <StudentBubble key={m.id} message={m} /> : <AppReply key={m.id} message={m} />))}
+          <h1 className="sr-only">{conversation?.title ?? 'Nuovo schema'}</h1>
+          {messages.map((m) =>
+            m.role === 'student' ? <StudentBubble key={m.id} message={m} /> : <AppReply key={m.id} conversationId={conversationId!} message={m} />,
+          )}
         </section>
       )}
-      <Composer text={text} setText={setText} textarea={composer} />
+      <Composer text={text} setText={setText} textarea={composer} conversationId={conversation ? conversation.id : undefined} />
       {/* Si scorre fin qui a ogni nuovo messaggio: l'ultima risposta resta sopra la casella, non sotto */}
       <div ref={bottom} />
     </div>
@@ -77,9 +94,12 @@ function StudentBubble({ message }: { message: Extract<ChatMessage, { role: 'stu
   );
 }
 
-function AppReply({ message }: { message: Extract<ChatMessage, { role: 'app' }> }) {
+function AppReply({ conversationId, message }: { conversationId: string; message: AppMessage }) {
   const { retry, buildByHand } = useChat();
   const subject = useLiveQuery(async () => (message.request.subjectId ? subjectRepository.get(message.request.subjectId) : undefined), [message.request.subjectId]);
+  // Lo schema si legge dagli schemi salvati: l'anteprima mostra le correzioni fatte dopo.
+  // null = lo schema è stato eliminato.
+  const record = useLiveQuery(async () => (message.schemaId ? ((await schemaRepository.get(message.schemaId)) ?? null) : undefined), [message.schemaId]);
 
   if (message.status === 'working') {
     return (
@@ -96,11 +116,11 @@ function AppReply({ message }: { message: Extract<ChatMessage, { role: 'app' }> 
           <strong className="text-danger">Lo schema non è stato preparato.</strong> {message.error}
         </p>
         <div className="flex flex-wrap gap-2">
-          <Button onClick={() => retry(message.id)}>Riprova</Button>
+          <Button onClick={() => void retry(conversationId, message.id)}>Riprova</Button>
           {message.prepared && (
             <Button
               onClick={async () => {
-                const id = await buildByHand(message.id);
+                const id = await buildByHand(conversationId, message.id);
                 if (id) navigate({ page: 'editor', schemaId: id });
               }}
             >
@@ -111,7 +131,15 @@ function AppReply({ message }: { message: Extract<ChatMessage, { role: 'app' }> 
       </div>
     );
   }
-  const schema = message.schema!;
+  if (record === undefined) return null;
+  if (record === null) {
+    return (
+      <p className="max-w-[85%] rounded-2xl rounded-bl-md border border-line bg-surface px-4 py-3 text-ink-soft">
+        Lo schema creato qui è stato eliminato dalla libreria.
+      </p>
+    );
+  }
+  const schema = record.current;
   return (
     <article className="flex w-full max-w-2xl flex-col gap-3 rounded-2xl rounded-bl-md border border-line bg-surface p-4">
       <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
@@ -133,7 +161,9 @@ function AppReply({ message }: { message: Extract<ChatMessage, { role: 'app' }> 
         <Button variant="primary" onClick={() => navigate({ page: 'editor', schemaId: schema.id })}>
           Apri e modifica
         </Button>
-        <span className="text-sm text-ink-soft">È una proposta: correggila come vuoi, è già salvata{subject ? ` in ${subject.name}` : ''}.</span>
+        <span className="text-sm text-ink-soft">
+          {record.origin === 'ai' ? 'È una proposta: correggila come vuoi' : 'Da costruire a mano, con il testo accanto'}, è già salvato{subject ? ` in ${subject.name}` : ''}.
+        </span>
       </div>
     </article>
   );
@@ -158,7 +188,17 @@ function SchemaPreview({ schema }: { schema: StudySchema }) {
 // Casella per scrivere la richiesta
 // ---------------------------------------------------------------------------
 
-function Composer({ text, setText, textarea }: { text: string; setText: (t: string) => void; textarea: RefObject<HTMLTextAreaElement> }) {
+function Composer({
+  text,
+  setText,
+  textarea,
+  conversationId,
+}: {
+  text: string;
+  setText: (t: string) => void;
+  textarea: RefObject<HTMLTextAreaElement>;
+  conversationId?: string;
+}) {
   const { send } = useChat();
   const { settings, updateSettings } = useSettings();
   const profiles = useLiveQuery(() => styleProfileRepository.list(), []) ?? [];
@@ -185,9 +225,11 @@ function Composer({ text, setText, textarea }: { text: string; setText: (t: stri
   const canSend = (text.trim() !== '' || file !== null) && !!activeProfile;
   const submit = () => {
     if (!canSend || !activeProfile) return;
-    send({ text, file: file ?? undefined, subjectId: settings.lastSubjectId, styleProfileId: activeProfile });
+    const sent = send({ text, file: file ?? undefined, subjectId: settings.lastSubjectId, styleProfileId: activeProfile }, conversationId);
     setText('');
     setFile(null);
+    // Una conversazione nuova prende il suo indirizzo: così resta aperta anche dopo un ricaricamento
+    if (!conversationId) void sent.then((id) => navigate({ page: 'chat', conversationId: id }));
   };
 
   const drop = (e: DragEvent) => {

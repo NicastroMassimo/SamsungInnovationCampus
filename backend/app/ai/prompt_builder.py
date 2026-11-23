@@ -86,8 +86,12 @@ ANALYZE_RESPONSE = {
             "type": "ARRAY",
             "items": {
                 "type": "OBJECT",
-                "properties": {"tipo": {"type": "STRING"}, "motivo": {"type": "STRING"}},
-                "required": ["tipo", "motivo"],
+                "properties": {
+                    "tipo": {"type": "STRING"},
+                    "motivo": {"type": "STRING"},
+                    "somiglianza": {"type": "STRING", "enum": ["uguale", "simile", "diversa"]},
+                },
+                "required": ["tipo", "motivo", "somiglianza"],
             },
         },
     },
@@ -285,7 +289,10 @@ ANALYZE_SYSTEM = (
     "- 'descrizione': 2-4 frasi semplici, rivolte allo studente (dagli del tu), che descrivono come fa i suoi schemi;\n"
     "- 'indicazioni': 3-8 indicazioni operative e concrete per chi dovesse imitarlo (quanto scrive, come dispone, "
     "se copia o riscrive, domande, simboli, colori...). Basati solo su ciò che vedi negli esempi;\n"
-    "- 'classifica': TUTTI i tipi del catalogo, dal più vicino al meno vicino ai suoi schemi, con un motivo breve.\n"
+    "- 'classifica': TUTTI i tipi del catalogo, dal più vicino al meno vicino ai suoi schemi, con un motivo breve "
+    "e la 'somiglianza' ai suoi schemi: 'uguale' se è proprio il tipo che usa già (stessa forma sulla pagina, "
+    "anche se lui non sa come si chiama), 'simile' se gli somiglia ma cambia qualcosa di visibile, 'diversa' altrimenti. "
+    "Al massimo un tipo è 'uguale', e solo se gli esempi lo mostrano chiaramente: se nessun tipo lo è, non usarlo.\n"
     "Se ti viene detto quale tipo è stato riconosciuto nei suoi schemi originali (per esempio una mappa mentale), "
     "è un'osservazione diretta della forma: mettilo in cima e descrivi lo stile tenendone conto. Gli schemi sono "
     "scritti come elenco di elementi con il loro genitore solo per comodità: il genitore indica un ramo della mappa, "

@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StudySchema } from '../../../domain/study-schema';
 import { NO_SUBJECT } from '../../../domain/subject';
 import { ChatProvider } from '../../../hooks/useChat';
-import { parseHash, routeToHash } from '../../../hooks/useHashRoute';
+import { parseHash, routeToHash, useHashRoute } from '../../../hooks/useHashRoute';
+import { conversationRepository } from '../../../repositories/conversation-repository';
 import { SettingsProvider } from '../../../hooks/useSettings';
 import { db } from '../../../repositories/db';
 import { schemaRepository } from '../../../repositories/schema-repository';
@@ -41,19 +42,27 @@ function fakeSchema(title: string, paragraphs: string[]): StudySchema {
 }
 
 beforeEach(async () => {
-  await Promise.all([db.schemas.clear(), db.subjects.clear(), db.settings.clear(), db.styleProfiles.clear()]);
+  await Promise.all([db.schemas.clear(), db.subjects.clear(), db.settings.clear(), db.styleProfiles.clear(), db.conversations.clear()]);
+  window.location.hash = '#/';
   backend.configured = true;
   backend.generate.mockReset();
   backend.generate.mockImplementation(async (req: { title: string; paragraphs: string[] }) => fakeSchema(req.title, req.paragraphs));
 });
 afterEach(cleanup);
 
+/** Come in App: la pagina segue l'indirizzo (#/ = conversazione nuova, #/chat/<id> = salvata). */
+function RoutedChat() {
+  const route = useHashRoute();
+  const id = route.page === 'chat' ? route.conversationId : undefined;
+  return <ChatPage key={id ?? 'nuova'} conversationId={id} />;
+}
+
 async function renderChat() {
   await styleProfileRepository.getActive(); // come fa App all'avvio
   render(
     <SettingsProvider>
       <ChatProvider>
-        <ChatPage />
+        <RoutedChat />
       </ChatProvider>
     </SettingsProvider>,
   );
@@ -94,6 +103,59 @@ describe('chat', () => {
     expect(backend.generate).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Costruiscilo a mano' }));
     await waitFor(async () => expect((await schemaRepository.list())[0]?.origin).toBe('offline_draft'));
+  });
+});
+
+describe('conversazioni salvate', () => {
+  it('dopo un ricaricamento la conversazione è ancora lì, con il suo indirizzo', async () => {
+    await renderChat();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Testo da schematizzare' }), { target: { value: 'La fotosintesi\n\nLe piante usano la luce.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Crea lo schema' }));
+    await screen.findByRole('button', { name: 'Apri e modifica' });
+    const route = parseHash(window.location.hash);
+    expect(route.page).toBe('chat');
+    const id = route.page === 'chat' ? route.conversationId : undefined;
+    expect(id).toBeTruthy();
+
+    // "Ricarico la pagina": tutto si smonta e si rimonta allo stesso indirizzo
+    cleanup();
+    await renderChat();
+    await screen.findByRole('button', { name: 'Apri e modifica' });
+    expect(screen.getAllByText(/La fotosintesi/).length).toBeGreaterThan(0);
+    const saved = await conversationRepository.get(id!);
+    expect(saved?.title).toBe('La fotosintesi');
+    expect(saved?.messages.map((m) => m.role)).toEqual(['student', 'app']);
+  });
+
+  it('una richiesta interrotta dal ricaricamento diventa un errore con «Riprova»', async () => {
+    const c = await conversationRepository.create('Prova', [
+      { id: 'm1', role: 'student', text: 'Il ciclo dell’acqua.' },
+      { id: 'm2', role: 'app', status: 'working', progress: 'Preparo…', request: { text: 'Il ciclo dell’acqua.', styleProfileId: 'x' } },
+    ]);
+    window.location.hash = routeToHash({ page: 'chat', conversationId: c.id });
+    await renderChat();
+    await screen.findByText(/pagina è stata ricaricata/);
+    fireEvent.click(screen.getByRole('button', { name: 'Riprova' }));
+    await screen.findByRole('button', { name: 'Apri e modifica' });
+    expect(backend.generate).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancellare una conversazione non cancella i suoi schemi', async () => {
+    await renderChat();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Testo da schematizzare' }), { target: { value: 'Le stelle nascono nelle nebulose.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Crea lo schema' }));
+    await screen.findByRole('button', { name: 'Apri e modifica' });
+    const [conversation] = await conversationRepository.list();
+    await conversationRepository.delete(conversation.id);
+    expect(await conversationRepository.list()).toHaveLength(0);
+    expect(await schemaRepository.list()).toHaveLength(1);
+    await screen.findByText(/conversazione è stata cancellata/);
+  });
+
+  it('rotte delle conversazioni', () => {
+    expect(parseHash('#/chat/chat_1')).toEqual({ page: 'chat', conversationId: 'chat_1' });
+    expect(routeToHash({ page: 'chat' })).toBe('#/');
+    expect(parseHash('#/esempi')).toEqual({ page: 'examples' });
   });
 });
 

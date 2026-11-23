@@ -3,19 +3,20 @@
  * ---------------------------
  * Basate su RicercaDSA.md: nessun font è "universalmente migliore", quindi
  * lasciamo scegliere font, dimensione, spaziatura e sfondo allo studente.
- * La spaziatura è a preset coerenti: aumentare solo lo spazio tra le lettere
- * senza aumentare quello tra le parole può peggiorare la lettura.
+ * La spaziatura è UNA sola regolazione continua (da 0 a 100) che fa crescere insieme
+ * lettere, parole e righe: aumentare solo lo spazio tra le lettere senza aumentare
+ * quello tra le parole può peggiorare la lettura.
  */
 export type FontChoice = 'lexend' | 'atkinson' | 'opendyslexic' | 'system';
 export type FontSize = 'm' | 'l' | 'xl' | 'xxl';
-export type SpacingPreset = 'standard' | 'ampia' | 'molto_ampia';
 export type ThemeChoice = 'crema' | 'chiaro' | 'azzurro' | 'scuro';
 
 export interface AppSettings {
   id: 'app';
   font: FontChoice;
   fontSize: FontSize;
-  spacing: SpacingPreset;
+  /** Spaziatura da 0 (compatta) a 100 (molto ampia): lettere, parole e righe crescono insieme. */
+  spacingLevel: number;
   theme: ThemeChoice;
   /** Controllo ortografico (parole sottolineate e correzioni) mentre si scrive. */
   spellcheck: boolean;
@@ -33,7 +34,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   id: 'app',
   font: 'lexend',
   fontSize: 'l',
-  spacing: 'ampia',
+  spacingLevel: 50,
   theme: 'crema',
   reduceMotion: false,
   spellcheck: true,
@@ -54,18 +55,38 @@ export const FONT_SIZE_OPTIONS: { value: FontSize; label: string; px: number }[]
   { value: 'xxl', label: 'Enorme', px: 23 },
 ];
 
-/** Ogni preset aumenta insieme lettere, parole e righe (in proporzione). */
-export const SPACING_OPTIONS: {
-  value: SpacingPreset;
-  label: string;
-  letter: string;
-  word: string;
-  line: number;
-}[] = [
-  { value: 'standard', label: 'Standard', letter: '0em', word: '0em', line: 1.5 },
-  { value: 'ampia', label: 'Ampia', letter: '0.03em', word: '0.12em', line: 1.7 },
-  { value: 'molto_ampia', label: 'Molto ampia', letter: '0.06em', word: '0.24em', line: 1.9 },
+/**
+ * Gli estremi della spaziatura. Il livello 0 è la spaziatura normale, 100 quella più ampia;
+ * in mezzo i valori crescono in proporzione (50 = la vecchia "Ampia", che resta il default).
+ */
+const SPACING_MIN = { letter: 0, word: 0, line: 1.5 };
+const SPACING_MAX = { letter: 0.06, word: 0.24, line: 1.9 };
+
+/** Nomi mostrati sotto la barra, nei tre punti di riferimento (0, 50, 100). */
+export const SPACING_MARKS = [
+  { level: 0, label: 'Compatta' },
+  { level: 50, label: 'Bilanciata' },
+  { level: 100, label: 'Ampia' },
 ];
+
+/** I tre valori di un livello: spazio tra le lettere e tra le parole in em, interlinea come moltiplicatore. */
+export function spacingFor(level: number): { letter: number; word: number; line: number } {
+  const t = Math.min(100, Math.max(0, level)) / 100;
+  const mix = (a: number, b: number) => a + (b - a) * t;
+  return {
+    letter: Math.round(mix(SPACING_MIN.letter, SPACING_MAX.letter) * 1000) / 1000,
+    word: Math.round(mix(SPACING_MIN.word, SPACING_MAX.word) * 1000) / 1000,
+    line: Math.round(mix(SPACING_MIN.line, SPACING_MAX.line) * 100) / 100,
+  };
+}
+
+/** Il nome del punto di riferimento più vicino (per chi legge la barra a voce). */
+export function spacingName(level: number): string {
+  return SPACING_MARKS.reduce((best, m) => (Math.abs(m.level - level) < Math.abs(best.level - level) ? m : best)).label;
+}
+
+/** Le preferenze salvate prima del 23/11 avevano tre preset: diventano il livello corrispondente. */
+export const LEGACY_SPACING: Record<string, number> = { standard: 0, ampia: 50, molto_ampia: 100 };
 
 /**
  * Sfondi. Crema, Bianco morbido e Notte vengono dal progetto grafico (docs/Progetto_UI_DSA.pdf):

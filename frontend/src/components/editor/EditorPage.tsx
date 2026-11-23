@@ -42,6 +42,7 @@ export function EditorPage({ schemaId }: { schemaId: string }) {
   const subjectId = useLiveQuery(async () => (await schemaRepository.get(schemaId))?.subjectId, [schemaId]);
   const [toast, setToast] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [fullScreen, setFullScreen] = useFullScreen();
   const exporter = useRef<CanvasExporter | null>(null);
   const onExporterReady = useCallback((fn: CanvasExporter | null) => {
     exporter.current = fn;
@@ -187,7 +188,13 @@ export function EditorPage({ schemaId }: { schemaId: string }) {
   };
 
   return (
-    <div className="flex flex-col gap-4">
+    // A schermo intero l'editor copre tutta la finestra (niente barra laterale né intestazione)
+    <div
+      className={fullScreen ? 'fixed inset-0 z-40 flex flex-col gap-3 overflow-y-auto bg-paper p-3 sm:p-4 print:static print:overflow-visible' : 'flex flex-col gap-4'}
+      role={fullScreen ? 'dialog' : undefined}
+      aria-modal={fullScreen ? true : undefined}
+      aria-label={fullScreen ? `Schema a schermo intero: ${schema.title}` : undefined}
+    >
       <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
         <div className="min-w-0 flex-1">
           <EditableText label="Titolo dello schema" value={schema.title} onSave={(v) => v && apply(setTitle(v))} className="text-2xl font-semibold" />
@@ -195,6 +202,13 @@ export function EditorPage({ schemaId }: { schemaId: string }) {
         <span className={`text-sm ${editor.saveStatus === 'error' ? 'text-danger' : 'text-ink-soft'}`} aria-live="polite">
           {SAVE_LABEL[editor.saveStatus]}
         </span>
+        <Button
+          variant={fullScreen ? 'primary' : 'secondary'}
+          onClick={() => setFullScreen(!fullScreen)}
+          title={fullScreen ? 'Esci dallo schermo intero (Esc)' : 'Modifica lo schema su tutto lo schermo'}
+        >
+          {fullScreen ? '✕ Esci da schermo intero' : '⛶ Schermo intero'}
+        </Button>
       </div>
       <h1 className="hidden text-2xl font-semibold print:block">{schema.title}</h1>
       {/* Barra strumenti */}
@@ -241,10 +255,18 @@ export function EditorPage({ schemaId }: { schemaId: string }) {
 
       <div className={`grid gap-4 ${showSource && schema.sources.length ? 'lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]' : ''}`}>
         <div className="min-w-0">
-          <SchemaView schema={schema} apply={apply} focusedId={focusedId} onFocusChange={setFocusedId} onExporterReady={onExporterReady} />
+          <SchemaView
+            schema={schema}
+            apply={apply}
+            focusedId={focusedId}
+            onFocusChange={setFocusedId}
+            onExporterReady={onExporterReady}
+            // A schermo intero la tela prende quasi tutta l'altezza della finestra
+            canvasHeight={fullScreen ? 'calc(100vh - 12rem)' : undefined}
+          />
         </div>
         {showSource && schema.sources.length > 0 && (
-          <aside aria-label="Testo originale" className="max-h-[80vh] overflow-y-auto rounded-xl border border-line bg-surface p-4 print:hidden">
+          <aside aria-label="Testo originale" className="max-h-[80vh] overflow-y-auto lg:sticky lg:top-0 rounded-xl border border-line bg-surface p-4 print:hidden">
             <h2 className="mb-2 text-lg font-semibold">Testo originale</h2>
             <SourcePanel schema={schema} onAdd={addFromSource} />
           </aside>
@@ -283,4 +305,51 @@ function ExportMenu({ onDocx, onPng, onPrint, onJson }: { onDocx: () => void; on
       )}
     </div>
   );
+}
+
+/**
+ * Schermo intero per l'editor. Prima di tutto copre la finestra con l'editor (funziona su
+ * ogni dispositivo); dove il browser lo permette, chiede anche lo schermo intero "vero"
+ * (sparisce anche la barra del browser). Si esce con il pulsante "Esci" o con Esc.
+ */
+function useFullScreen(): [boolean, (on: boolean) => void] {
+  const [on, setOn] = useState(false);
+
+  const set = useCallback((next: boolean) => {
+    setOn(next);
+    try {
+      if (next && !document.fullscreenElement) void document.documentElement.requestFullscreen?.().catch(() => undefined);
+      if (!next && document.fullscreenElement) void document.exitFullscreen?.().catch(() => undefined);
+    } catch {
+      /* il browser non lo permette: resta la copertura della finestra, che basta */
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!on) return;
+    // Esc nel browser fa uscire dallo schermo intero "vero": usciamo anche noi
+    const onChange = () => !document.fullscreenElement && setOn(false);
+    // Senza schermo intero "vero" (es. su iPhone) Esc lo gestiamo noi
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !document.fullscreenElement && setOn(false);
+    document.addEventListener('fullscreenchange', onChange);
+    window.addEventListener('keydown', onKey);
+    // La pagina sotto non scorre mentre l'editor la copre
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.removeEventListener('fullscreenchange', onChange);
+      window.removeEventListener('keydown', onKey);
+      document.body.style.overflow = overflow;
+    };
+  }, [on]);
+
+  // Uscendo dall'editor (altra pagina) si esce anche dallo schermo intero
+  useEffect(
+    () => () => {
+      if (document.fullscreenElement) void document.exitFullscreen?.().catch(() => undefined);
+    },
+    [],
+  );
+
+  return [on, set];
 }

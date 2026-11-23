@@ -120,6 +120,7 @@ SamsungInnovationCampus/
 │           ├── onboarding/                     # Presentazione iniziale (4 schermate, da docs/Progetto_UI_DSA.pdf)
 │           ├── library/                        # Schemi di una materia o di tutte + TypeGallery (galleria dei 17 tipi)
 │           ├── style/StylePage.tsx             # "Il mio stile": schemi caricati, 3 proposte, descrizione, esporta/importa
+│           ├── style/ExamplesPage.tsx          # "Appunti e schemi caricati": le coppie, con i file, da togliere in parte o del tutto
 │           ├── pdf/PdfImporter.tsx             # "Selezione avanzata": pagine e paragrafi del PDF, parole chiave, correzione, suddivisione
 │           └── editor/ · settings/ · common/
 │
@@ -237,7 +238,8 @@ A sinistra la **barra laterale** raccoglie:
 - **Nuovo schema**;
 - le **materie**: cartelle con un colore, che si creano con «+ Nuova»;
 - le **mappe recenti**;
-- **Impostazioni e stile**.
+- le **conversazioni** con la chat: restano anche dopo aver ricaricato la pagina, si riaprono con un clic e si cancellano con 🗑 (gli schemi creati restano);
+- **Impostazioni e stile**: *Il mio stile*, *Appunti e schemi caricati* e *Lettura*.
 
 Aprendo una materia si vedono i suoi schemi; ogni schema si sposta di materia con un menu, anche dall'editor. Eliminare una materia non cancella i suoi schemi.
 
@@ -255,6 +257,8 @@ Nella pagina **"Il mio stile"** carica alcuni suoi schemi già fatti, ciascuno c
 
 Il tipo scelto vale da lì in poi per tutti i suoi schemi; si può comunque cambiare per un singolo schema con "Cambia". Su uno stesso dispositivo possono lavorare più studenti, ognuno con il proprio stile.
 
+Nella pagina **"Appunti e schemi caricati"** lo studente vede tutte le coppie che ha caricato, con i file che può riaprire. Con un solo pulsante, **«Rimuovi…»**, sceglie se togliere solo gli appunti, solo lo schema o tutta la coppia. Una coppia insegna solo quando è completa: al posto della parte tolta compare la casella per caricarne una nuova, e la coppia viene riletta.
+
 ### 3. Selezione avanzata del testo
 La chat usa sempre tutto il testo o tutto il PDF. Per scegliere con precisione cosa schematizzare c'è **«Selezione avanzata»** (dalla chat o da una materia), con due strade:
 - **1a. Carica un PDF.** Lo studente vede le pagine vere del suo libro e clicca sui paragrafi che gli interessano; con **"📑 Seleziona capitolo"** prende un intero capitolo in un colpo solo. Può anche evidenziare le parole importanti, come con un evidenziatore.
@@ -268,7 +272,8 @@ La chat usa sempre tutto il testo o tutto il PDF. Per scegliere con precisione c
 I tipi disponibili sono molti: pagina a rientri, elenchi puntati e numerati, schemi a graffe, appunti Cornell, mappe mentali e concettuali, alberi, diagrammi di flusso, lisca di pesce, cicli, processi a passi, linee del tempo, tabelle, tela libera e insiemi.
 - Chi usa la **pagina a rientri** scrive direttamente sul foglio: Invio per andare a capo, Tab per rientrare. Le righe si spostano trascinandole.
 - Chi usa una **mappa** sposta, collega, colora e ingrandisce i riquadri con le dita o il mouse. "✦ Sistema la mappa" li rimette in ordine.
-- In **ogni tipo** c'è la barra "Testo": carattere, grassetto/corsivo/sottolineato, dimensione, allineamento e colore. Vale per una riga intera o anche per una sola parola o lettera selezionata, come in Word.
+- In **ogni tipo** c'è la barra "Testo": carattere, grassetto/corsivo/sottolineato, dimensione, allineamento e colore. **Senza selezionare niente vale per tutto lo schema**; con alcune righe (o riquadri) selezionati vale per quelli; con una parola o lettera selezionata solo per quella, come in Word.
+- **⛶ Schermo intero** apre l'editor su tutto lo schermo; si esce con «✕ Esci da schermo intero» o con Esc.
 - Si possono aggiungere **immagini** dal dispositivo.
 - Il **testo originale** resta accanto, e una parte selezionata si aggiunge allo schema con un clic.
 
@@ -280,7 +285,7 @@ Lo schema si scarica in **Word** (con tutti i formati), come **immagine** o in *
 Quando ha finito di correggere, lo studente preme **"Salva e insegna al mio stile"**. Lo schema corretto diventa un nuovo esempio del suo stile, e dalla generazione successiva l'AI lo guarda per primo. L'app conta anche quante cose sono state aggiunte, tolte, cambiate o spostate: è il dato che useremo per misurare le prove con gli studenti.
 
 ### 6. Lettura su misura
-La ricerca dice che non esiste un font "migliore per tutti" per la dislessia. Per questo nella pagina **"Lettura"** lo studente sceglie da sé **carattere** (Lexend, Atkinson Hyperlegible, OpenDyslexic...), **dimensione**, **spaziatura** e **colore dello sfondo**. Non ci sono sfondi bianchi abbaglianti né corsivi, e il testo è sempre allineato a sinistra.
+La ricerca dice che non esiste un font "migliore per tutti" per la dislessia. Per questo nella pagina **"Lettura"** lo studente sceglie da sé **carattere** (Lexend, Atkinson Hyperlegible, OpenDyslexic...), **dimensione**, **spaziatura** (una barra che scorre: lettere, parole e righe si allargano insieme, in proporzione) e **colore dello sfondo**. Non ci sono sfondi bianchi abbaglianti né corsivi, e il testo è sempre allineato a sinistra.
 
 ![Impostazioni di lettura](docs/images/09-impostazioni-lettura.png)
 
@@ -304,6 +309,7 @@ L'app si adatta allo schermo. Dal browser si installa come una normale app: "Ins
 | App online (frontend su Vercel, backend su Render) | ✅ Fatto |
 | Presentazione iniziale per i nuovi utenti (dal progetto grafico) | ✅ Fatta il 22/11; da provare con uno studente nuovo. Nome dell'app da decidere |
 | Chat come pagina principale, materie (cartelle) e barra laterale | ✅ Fatte il 22/11; da provare con Maria |
+| Conversazioni salvate e cancellabili, schermo intero nell'editor, formato su tutto lo schema, spaziatura continua, pagina delle coppie caricate | ✅ Fatte il 23/11 (`docs/2026-11-23_Editor_chat_e_coppie.md`) |
 | Conteggio dei costi per operazione | ✅ Attivo; una giornata di prove intensa è costata 1,09 € |
 | Modalità "Suggerimenti, costruisco io" | ⏸ Disattivata: da discutere prima di provarla |
 | Prova con gli schemi a immagini dell'amica di Valentina | ⏳ Da fare |

@@ -11,15 +11,17 @@
  * Ogni scelta si salva subito; tutto si può cambiare dopo in "Lettura" e "Il mio stile".
  * Alla fine `settings.onboardingDone` diventa true e si va alla chat (pagina principale).
  */
-import { useEffect, useRef, useState, type DragEvent, type ReactNode, type RefObject } from 'react';
-import { isBackendConfigured, learnFromFiles } from '../../api/backend-client';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { isBackendConfigured } from '../../api/backend-client';
 import { catalogByFamily, type SchemaTypeInfo } from '../../domain/catalog';
-import { FONT_OPTIONS, SPACING_OPTIONS, THEME_OPTIONS, type FontChoice } from '../../domain/settings';
-import { mergeExamples } from '../../domain/style-dna';
+import { FONT_OPTIONS, THEME_OPTIONS, type FontChoice } from '../../domain/settings';
+import { SpacingSlider } from '../common/SpacingSlider';
 import { TYPE_EXAMPLES } from '../../data/demo/type-examples';
 import { navigate } from '../../hooks/useHashRoute';
 import { useSettings } from '../../hooks/useSettings';
+import { DropZone } from '../common/DropZone';
 import { styleProfileRepository } from '../../repositories/style-repository';
+import { createPair, readPair, setPairPart } from '../../services/example-pairs';
 import { SchemaView } from '../editors/SchemaView';
 import { LazyPreview } from '../library/TypeGallery';
 import { Button } from '../common/ui';
@@ -134,13 +136,9 @@ const FONT_HINTS: Record<FontChoice, string> = {
   opendyslexic: 'Pensato per la dislessia',
   system: 'Lineare classico',
 };
-const SPACING_NAMES = ['Compatto', 'Bilanciata', 'Ampia'];
 
 function ReadingStep({ heading, onNext }: { heading: RefObject<HTMLHeadingElement>; onNext: () => void }) {
   const { settings, updateSettings } = useSettings();
-  const spacingIndex = Math.max(0, SPACING_OPTIONS.findIndex((o) => o.value === settings.spacing));
-  const spacing = SPACING_OPTIONS[spacingIndex];
-  const letterPercent = (parseFloat(spacing.letter) * 100).toLocaleString('it-IT');
 
   return (
     <>
@@ -207,33 +205,7 @@ function ReadingStep({ heading, onNext }: { heading: RefObject<HTMLHeadingElemen
         </Panel>
 
         <Panel number="03" title="Spaziatura e interlinea" subtitle="Lascia alle parole lo spazio che serve.">
-          <div className="flex items-center justify-between gap-2">
-            <label htmlFor="spacing" className="font-semibold">
-              Ritmo di lettura
-            </label>
-            <span className="rounded-lg bg-accent-soft px-3 py-1 font-semibold">{SPACING_NAMES[spacingIndex]}</span>
-          </div>
-          <input
-            id="spacing"
-            type="range"
-            min={0}
-            max={SPACING_OPTIONS.length - 1}
-            step={1}
-            value={spacingIndex}
-            aria-valuetext={SPACING_NAMES[spacingIndex]}
-            onChange={(e) => updateSettings({ spacing: SPACING_OPTIONS[Number(e.target.value)].value })}
-            className="w-full accent-accent"
-          />
-          <div className="flex justify-between text-sm text-ink-soft" aria-hidden="true">
-            {SPACING_NAMES.map((n, i) => (
-              <span key={n} className={i === spacingIndex ? 'font-semibold text-accent' : ''}>
-                {n}
-              </span>
-            ))}
-          </div>
-          <p className="mt-auto text-sm text-ink-soft">
-            Interlinea {spacing.line.toLocaleString('it-IT')}× · Lettere +{letterPercent}%
-          </p>
+          <SpacingSlider />
         </Panel>
       </div>
 
@@ -331,6 +303,8 @@ function TypeChoice({ type, selected, onChoose }: { type: SchemaTypeInfo; select
 
 interface Pair {
   id: number;
+  /** La coppia salvata nel browser (pagina "Appunti e schemi caricati"), creata alla prima lettura. */
+  pairId?: string;
   source: File | null;
   schema: File[];
   status: 'waiting' | 'reading' | 'done' | 'error';
@@ -348,16 +322,25 @@ function ExamplesStep({ heading, onBack, onFinish }: { heading: RefObject<HTMLHe
 
   const patch = (id: number, change: Partial<Pair>) => setPairs((all) => all.map((p) => (p.id === id ? { ...p, ...change } : p)));
 
-  /** Il backend legge la coppia e restituisce gli esempi; li conserva il profilo, qui nel browser. */
+  /**
+   * Il backend legge la coppia e restituisce gli esempi; la coppia (con i file) e gli esempi
+   * restano qui nel browser. La coppia si salva una volta sola: "Riprova" o file nuovi la aggiornano.
+   */
   const read = (pair: Pair) => {
     if (!pair.source || pair.schema.length === 0) return;
     const { id, source, schema } = pair;
     patch(id, { status: 'reading', error: undefined });
     queue.current = queue.current.then(async () => {
+      let pairId = pair.pairId;
       try {
-        const summary = await learnFromFiles(source, schema);
-        const profile = await styleProfileRepository.getActive();
-        await styleProfileRepository.save({ ...profile, uploadedExamples: mergeExamples(profile.uploadedExamples ?? [], summary.examples) });
+        if (pairId) {
+          await setPairPart(pairId, 'source', [source]);
+          await setPairPart(pairId, 'schema', schema);
+        } else {
+          pairId = await createPair((await styleProfileRepository.getActive()).id, source, schema);
+          patch(id, { pairId });
+        }
+        const { summary } = await readPair(pairId);
         patch(id, { status: 'done', found: summary.esempi });
       } catch (err) {
         patch(id, { status: 'error', error: (err as Error).message });
@@ -452,79 +435,5 @@ function PairCard({
         </div>
       )}
     </section>
-  );
-}
-
-const formatSize = (bytes: number) =>
-  bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toLocaleString('it-IT', { maximumFractionDigits: 1 })} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
-const fileKind = (f: File) => (f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf') ? 'PDF' : 'Immagine');
-
-/** Casella per scegliere un file con il clic o trascinandolo dentro. */
-function DropZone({
-  label,
-  accept,
-  multiple = false,
-  files,
-  disabled,
-  onFiles,
-}: {
-  label: string;
-  accept: string;
-  multiple?: boolean;
-  files: File[];
-  disabled: boolean;
-  onFiles: (files: File[]) => void;
-}) {
-  const [over, setOver] = useState(false);
-  const drop = (e: DragEvent) => {
-    e.preventDefault();
-    setOver(false);
-    if (disabled) return;
-    const dropped = [...e.dataTransfer.files];
-    if (dropped.length) onFiles(multiple ? dropped : dropped.slice(0, 1));
-  };
-  return (
-    <div className="flex flex-col gap-1">
-      <span className="text-ink-soft">{label}</span>
-      <label
-        onDragOver={(e) => {
-          e.preventDefault();
-          if (!disabled) setOver(true);
-        }}
-        onDragLeave={() => setOver(false)}
-        onDrop={drop}
-        className={`flex min-h-32 flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed px-4 py-6 text-center ${
-          files.length ? 'border-accent bg-accent-soft' : over ? 'border-accent bg-surface-2' : 'border-line bg-paper'
-        } ${disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}
-      >
-        <input
-          type="file"
-          accept={accept}
-          multiple={multiple}
-          disabled={disabled}
-          className="sr-only"
-          onChange={(e) => {
-            const chosen = [...(e.target.files ?? [])];
-            e.target.value = '';
-            if (chosen.length) onFiles(chosen);
-          }}
-        />
-        {files.length === 0 ? (
-          <>
-            <span className="font-semibold text-accent">↑ Carica un file</span>
-            <span className="text-sm text-ink-soft">oppure trascinalo qui</span>
-          </>
-        ) : (
-          files.map((f) => (
-            <span key={f.name} className="flex flex-col">
-              <span className="font-semibold">{f.name}</span>
-              <span className="text-sm text-ink-soft">
-                {fileKind(f)} · {formatSize(f.size)}
-              </span>
-            </span>
-          ))
-        )}
-      </label>
-    </div>
   );
 }

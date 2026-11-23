@@ -13,6 +13,7 @@ import type { StudySchema } from '../domain/study-schema';
 import type { StyleProfile } from '../domain/style-dna';
 import type { AppSettings } from '../domain/settings';
 import type { Subject } from '../domain/subject';
+import type { Conversation } from '../domain/conversation';
 import type { PdfBox, PdfWord } from '../services/pdf-extractor';
 
 /** Uno schema salvato: versione corrente + versione originale proposta dall'AI. */
@@ -30,6 +31,29 @@ export interface SchemaRecord {
   origin: 'demo' | 'offline_draft' | 'ai' | 'import';
   /** Materia (cartella) in cui sta lo schema; assente = "Senza materia". Solo nel browser. */
   subjectId?: string;
+}
+
+/** Un file salvato nel browser, con il suo nome. */
+export interface StoredFile {
+  name: string;
+  size: number;
+  file: Blob;
+}
+
+/**
+ * Una coppia "appunti + schema già fatto" caricata per insegnare lo stile a un profilo.
+ * I file restano nel browser, così si può togliere una delle due parti e sostituirla.
+ * Gli esempi ricavati dalla coppia stanno nel profilo (`uploadedExamples`, con `pairId`):
+ * una coppia insegna solo quando ha ENTRAMBE le parti.
+ */
+export interface ExamplePairRecord {
+  id: string;
+  profileId: string;
+  createdAt: string;
+  /** Gli appunti (testo di partenza, PDF). */
+  source?: StoredFile;
+  /** Lo schema già fatto: un PDF o una o più immagini. Vuoto = manca. */
+  schema: StoredFile[];
 }
 
 /** Un PDF caricato dallo studente. */
@@ -63,6 +87,8 @@ export class AppDatabase extends Dexie {
   styleProfiles!: Table<StyleProfile, string>;
   settings!: Table<AppSettings, string>;
   subjects!: Table<Subject, string>;
+  conversations!: Table<Conversation, string>;
+  examplePairs!: Table<ExamplePairRecord, string>;
 
   constructor(name = 'dsa-schemi-db') {
     super(name);
@@ -98,6 +124,18 @@ export class AppDatabase extends Dexie {
       styleProfiles: 'id',
       settings: 'id',
       subjects: 'id, createdAt',
+    });
+    // Versione 4: le conversazioni della chat (restano dopo un ricaricamento) e le coppie
+    // appunti + schema caricate per lo stile, con i loro file. Nessun dato esistente viene toccato.
+    this.version(4).stores({
+      schemas: 'id, updatedAt, sourceDocumentId, subjectId',
+      documents: 'id, uploadedAt',
+      extractedTexts: 'id, documentId, [documentId+page]',
+      styleProfiles: 'id',
+      settings: 'id',
+      subjects: 'id, createdAt',
+      conversations: 'id, updatedAt',
+      examplePairs: 'id, profileId, createdAt',
     });
   }
 }

@@ -31,6 +31,7 @@ const StyleExampleSchema = z.object({
     })
     .optional(),
   savedAt: z.string().optional(),
+  pairId: z.string().optional(),
 });
 
 const CorrectionEntrySchema = z.object({

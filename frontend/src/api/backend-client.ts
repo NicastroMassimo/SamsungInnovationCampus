@@ -90,11 +90,14 @@ export async function learnFromFiles(originalPdf: File, schemaFiles: File[]): Pr
   return request<UploadSummary>('/api/learn-from-files', { method: 'POST', body: form }, 600_000);
 }
 
+export type TypeMatch = 'same' | 'similar' | 'different';
+
 export interface AnalyzeStyleResponse {
   stats: StyleStats;
   description: string;
   styleNotes: string[];
-  ranking: { schemaType: string; reason: string }[];
+  /** Tutti i tipi, dal più vicino ai suoi schemi. `match`: quanto somiglia ai suoi schemi secondo l'analisi (al massimo uno è 'same'). */
+  ranking: { schemaType: string; reason: string; match?: TypeMatch }[];
 }
 
 export const analyzeStyle = (styleProfile: StyleProfile) => postJson<AnalyzeStyleResponse>('/api/style/analyze', { styleProfile }, 180_000);

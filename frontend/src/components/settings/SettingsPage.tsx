@@ -3,9 +3,10 @@
  * Ogni scelta si applica subito (anteprima dal vivo) e viene salvata sul dispositivo.
  */
 import type { CSSProperties, ReactNode } from 'react';
-import { DEFAULT_SETTINGS, FONT_OPTIONS, FONT_SIZE_OPTIONS, SPACING_OPTIONS, THEME_OPTIONS, type AppSettings } from '../../domain/settings';
+import { DEFAULT_SETTINGS, FONT_OPTIONS, FONT_SIZE_OPTIONS, THEME_OPTIONS, type AppSettings } from '../../domain/settings';
 import { navigate } from '../../hooks/useHashRoute';
 import { useSettings } from '../../hooks/useSettings';
+import { SpacingSlider } from '../common/SpacingSlider';
 import { Button, Card } from '../common/ui';
 
 function OptionGroup<T extends string>({
@@ -70,13 +71,12 @@ export function SettingsPage() {
           onChange={set('font')}
         />
         <OptionGroup legend="Dimensione del testo" name="size" value={settings.fontSize} options={FONT_SIZE_OPTIONS} onChange={set('fontSize')} />
-        <OptionGroup
-          legend="Spaziatura (lettere, parole e righe insieme)"
-          name="spacing"
-          value={settings.spacing}
-          options={SPACING_OPTIONS}
-          onChange={set('spacing')}
-        />
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-2 text-lg font-semibold">Spaziatura (lettere, parole e righe insieme)</legend>
+          <div className="max-w-xl">
+            <SpacingSlider id="settings-spacing" label="Trascina per allargare o stringere" />
+          </div>
+        </fieldset>
         <OptionGroup legend="Sfondo" name="theme" value={settings.theme} options={THEME_OPTIONS} onChange={set('theme')} />
       </Card>
 

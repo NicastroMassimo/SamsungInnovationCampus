@@ -8,6 +8,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useState, type ReactNode } from 'react';
 import { NO_SUBJECT } from '../../domain/subject';
 import { navigate, type Route } from '../../hooks/useHashRoute';
+import { conversationRepository } from '../../repositories/conversation-repository';
 import { subjectRepository } from '../../repositories/subject-repository';
 import { Sidebar } from './Sidebar';
 
@@ -18,6 +19,7 @@ const PAGE_TITLES: Record<Route['page'], string> = {
   import: 'Selezione avanzata',
   settings: 'Lettura',
   style: 'Il mio stile',
+  examples: 'Appunti e schemi caricati',
   onboarding: 'Presentazione',
 };
 
@@ -35,7 +37,11 @@ export function AppLayout({ route, children }: { route: Route; children: ReactNo
     async () => (route.page === 'library' && route.subjectId && route.subjectId !== NO_SUBJECT ? (await subjectRepository.get(route.subjectId))?.name : undefined),
     [route],
   );
-  const title = route.page === 'library' && route.subjectId === NO_SUBJECT ? 'Senza materia' : (subjectName ?? PAGE_TITLES[route.page]);
+  const conversationTitle = useLiveQuery(
+    async () => (route.page === 'chat' && route.conversationId ? (await conversationRepository.get(route.conversationId))?.title : undefined),
+    [route],
+  );
+  const title = route.page === 'library' && route.subjectId === NO_SUBJECT ? 'Senza materia' : (subjectName ?? conversationTitle ?? PAGE_TITLES[route.page]);
 
   const toggle = () => {
     // Un solo pulsante: su schermi piccoli apre il pannello sopra, su quelli grandi nasconde la colonna

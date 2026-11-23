@@ -264,6 +264,19 @@ def test_analyze_ordina_tutti_i_tipi_del_catalogo(fake_llm, monkeypatch):
     assert ids[0] == "mind_map" and "inventato" not in ids and sorted(ids) == sorted(t.id for t in CATALOG)
 
 
+def test_analyze_dice_quale_tipo_e_uguale_ai_suoi_schemi(fake_llm, monkeypatch):
+    """La somiglianza arriva al frontend; un solo tipo può essere "uguale" (il primo così segnato)."""
+    profile = _with_uploaded([StyleExample(text="a b c", elements=elements_from_lines([("a", 0, "text")]))])
+    monkeypatch.setattr(llm_client, "analyze_style", lambda *a: {
+        "descrizione": "x", "indicazioni": [],
+        "classifica": [{"tipo": "indented_page", "motivo": "rientri", "somiglianza": "uguale"},
+                       {"tipo": "bullet_list", "motivo": "punti", "somiglianza": "uguale"},
+                       {"tipo": "mind_map", "motivo": "rami", "somiglianza": "diversa"}]})
+    ranking = client.post("/api/style/analyze", json={"styleProfile": profile}).json()["ranking"]
+    assert [r.get("match") for r in ranking[:3]] == ["same", "similar", "different"]
+    assert ranking[3].get("match") is None
+
+
 def test_learn_from_files_restituisce_gli_esempi_senza_salvare_niente():
     """Il backend non conserva dati degli studenti: gli esempi tornano al browser, che li tiene nel profilo."""
     from app import config

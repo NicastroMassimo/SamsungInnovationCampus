@@ -12,7 +12,8 @@
  *   Ctrl+B / I / U   grassetto, corsivo, sottolineato sulle lettere selezionate
  *
  * Formato: selezionando alcune lettere o parole, la barra "Testo" cambia solo quelle
- * (pezzi in `marks`); con il solo cursore nella riga, cambia la riga intera (`look`).
+ * (pezzi in `marks`); con delle righe selezionate (maniglia ⠿ o "☑ Tutte") cambia quelle righe;
+ * senza nessuna selezione cambia TUTTO lo schema (`look` di ogni riga).
  *
  * Spostare le righe: si trascina la maniglia ⠿ a sinistra della riga (mouse o dito).
  * Un clic sulla maniglia seleziona la riga; Maiusc+clic seleziona un intervallo,
@@ -32,7 +33,7 @@ import { getSchemaType } from '../../domain/catalog';
 import type { Look, SchemaElement, StudySchema } from '../../domain/study-schema';
 import { fontCss } from '../../domain/fonts';
 import { useSettings } from '../../hooks/useSettings';
-import { TextFormatBar } from './controls';
+import { stepFontSizes, TextFormatBar } from './controls';
 import {
   insertLine,
   mergeWithPrevious,
@@ -93,13 +94,25 @@ function useZoom(): [number, (delta: 1 | -1) => void] {
     });
   return [zoom, step];
 }
-const TAB_STYLE: CSSProperties = { tabSize: `${INDENT_CQW}cqw` } as CSSProperties;
+/**
+ * Il rientro più profondo non deve mai spingere il testo fuori dal foglio. Se le righe più
+ * rientrate andrebbero oltre il 60% della larghezza, il passo di TUTTA la pagina si
+ * restringe in proporzione: la disposizione (chi sta più a destra di chi) resta la stessa,
+ * cambia solo la scala. Lo stesso passo vale per i TAB tra i gruppi di parole.
+ */
+const MAX_INDENT_CQW = 60;
+export function indentStep(elements: SchemaElement[]): number {
+  const deepest = Math.max(0, ...elements.map((e) => e.indent ?? 0));
+  return deepest * INDENT_CQW > MAX_INDENT_CQW ? MAX_INDENT_CQW / deepest : INDENT_CQW;
+}
 /**
  * Aspetto del testo di una riga. La dimensione scelta (in px, base 16) diventa una misura
  * relativa (em): così la riga resta proporzionata al foglio quando lo si ingrandisce.
  */
-const lineStyle = (look: Look | undefined): CSSProperties => ({
-  ...TAB_STYLE,
+const lineStyle = (look: Look | undefined, step: number): CSSProperties => ({
+  tabSize: `${step}cqw`,
+  // Una parola più lunga dello spazio rimasto va a capo invece di uscire dal foglio
+  overflowWrap: 'anywhere',
   fontFamily: fontCss(look?.font),
   fontSize: look?.fontSize ? `${look.fontSize / 16}em` : undefined,
   color: look?.textColor,
@@ -107,7 +120,8 @@ const lineStyle = (look: Look | undefined): CSSProperties => ({
 });
 const lookClasses = (look: Look | undefined) => `${look?.bold ? 'font-semibold' : ''} ${look?.italic ? 'italic' : ''} ${look?.underline ? 'underline' : ''}`;
 
-const indentStyle = (steps: number): CSSProperties => ({ paddingLeft: `${steps * INDENT_CQW}cqw` });
+/** Rientro di `steps` passi, ma sempre lasciando al testo almeno un quarto del foglio. */
+const indentStyle = (steps: number, step: number): CSSProperties => ({ paddingLeft: `min(${(steps * step).toFixed(2)}cqw, 75cqw - 2rem)` });
 
 interface Drag {
   ids: string[];
@@ -120,6 +134,7 @@ interface Drag {
 export function TextEditor({ schema, apply, readOnly = false, focusedId = null, onFocusChange }: Props) {
   const marker = getSchemaType(schema.schemaType).marker ?? 'none';
   const markers = lineMarkers(schema);
+  const step = indentStep(schema.elements);
   const [pendingFocus, setPendingFocus] = useState<{ id: string; caret: number; end?: number } | null>(null);
   // Le lettere selezionate nella riga in cui si scrive (resta anche se si clicca sulla barra)
   const [sel, setSel] = useState<{ id: string; start: number; end: number } | null>(null);
@@ -281,17 +296,20 @@ export function TextEditor({ schema, apply, readOnly = false, focusedId = null, 
     if (box) insertIntoRichLine(box, '\t', (text, marks) => apply(updateRich(focused.id, text, marks)));
   };
 
-  // Barra "Testo": lettere selezionate in una riga, oppure righe intere
+  // Barra "Testo": lettere selezionate in una riga; altrimenti le righe scelte con la maniglia;
+  // altrimenti TUTTO lo schema (come se fosse già tutto selezionato: un nuovo carattere vale per ogni riga).
   const part =
     !selected.length && focused && sel && sel.id === focused.id && sel.end > sel.start
       ? { el: focused, start: Math.min(sel.start, focused.text.length), end: Math.min(sel.end, focused.text.length) }
       : null;
-  const formatLooks = part ? selectionLooks(part.el.look, part.el.text, part.el.marks, part.start, part.end) : listTargets.map((e) => e.look ?? {});
+  const formatTargets = elements.filter((e) => e.kind !== 'image' && (!selected.length || selected.includes(e.id)));
+  const formatScope = part ? 'letters' : selected.length ? 'lines' : 'all';
+  const formatLooks = part ? selectionLooks(part.el.look, part.el.text, part.el.marks, part.start, part.end) : formatTargets.map((e) => e.look ?? {});
   const formatChange = (patch: Partial<Look>) => {
     if (!part) {
       apply(
         setLookMany(
-          listTargets.map((e) => e.id),
+          formatTargets.map((e) => e.id),
           patch,
         ),
       );
@@ -306,6 +324,16 @@ export function TextEditor({ schema, apply, readOnly = false, focusedId = null, 
     // Dopo aver usato un menu o il colore libero, la selezione torna visibile nella riga
     setPendingFocus({ id: part.el.id, caret: part.start, end: part.end });
   };
+  /** A− / A+ su più righe: ognuna cresce dalla sua dimensione (le differenze tra righe restano). */
+  const formatStep = part
+    ? undefined
+    : (delta: 1 | -1) =>
+        apply(
+          stepFontSizes(
+            formatTargets.map((e) => e.id),
+            delta,
+          ),
+        );
   const shortcut = (el: SchemaElement, key: 'bold' | 'italic' | 'underline', start: number, end: number) => {
     if (start === end) {
       apply(setLookMany([el.id], { [key]: el.look?.[key] ? undefined : true }));
@@ -361,6 +389,14 @@ export function TextEditor({ schema, apply, readOnly = false, focusedId = null, 
         <Tool onClick={() => imageInput.current?.click()} label="Aggiungi un'immagine dal dispositivo">
           🖼 Immagine
         </Tool>
+        <Tool
+          disabled={!elements.length}
+          active={elements.length > 0 && selected.length === elements.length}
+          onClick={() => setSelected(selected.length === elements.length ? [] : elements.map((e) => e.id))}
+          label="Seleziona tutte le righe (per spostarle, eliminarle o cambiarne il formato)"
+        >
+          ☑ Tutte
+        </Tool>
         <Tool disabled={!selected.length && !focused} danger onClick={removeSelected} label="Elimina le righe selezionate">
           🗑
         </Tool>
@@ -382,9 +418,13 @@ export function TextEditor({ schema, apply, readOnly = false, focusedId = null, 
         )}
         {/* Carattere, grassetto, corsivo, sottolineato, dimensione, allineamento e colore delle righe scelte */}
         <div className="w-full border-t border-line pt-1">
-          <TextFormatBar looks={formatLooks} onChange={formatChange} />
-          <p className="mt-1 text-xs text-ink-soft">
-            {part ? 'Il formato vale per le lettere selezionate.' : 'Seleziona alcune parole per cambiare solo quelle; senza selezione cambia la riga intera.'}
+          <TextFormatBar looks={formatLooks} onChange={formatChange} onStepSize={formatStep} />
+          <p className="mt-1 text-xs text-ink-soft" aria-live="polite">
+            {formatScope === 'letters'
+              ? 'Il formato vale per le lettere selezionate.'
+              : formatScope === 'lines'
+                ? `Il formato vale per ${selected.length === 1 ? 'la riga selezionata' : `le ${selected.length} righe selezionate`}.`
+                : 'Il formato vale per tutto lo schema. Seleziona alcune parole, o delle righe con ⠿, per cambiare solo quelle.'}
           </p>
         </div>
         <input
@@ -431,7 +471,7 @@ export function TextEditor({ schema, apply, readOnly = false, focusedId = null, 
                     ⠿
                   </button>
                   <div className="min-w-0 flex-1">
-                    <Line el={el} marker={marker} prefix={markers.get(el.id) ?? ''}>
+                    <Line el={el} marker={marker} prefix={markers.get(el.id) ?? ''} step={step}>
                       {el.kind === 'image' ? (
                         <button
                           type="button"
@@ -444,6 +484,7 @@ export function TextEditor({ schema, apply, readOnly = false, focusedId = null, 
                       ) : (
                         <LineInput
                           el={el}
+                          step={step}
                           apply={apply}
                           onKeyDown={onKeyDown}
                           onFocus={() => {
@@ -477,27 +518,27 @@ function DropMarker() {
 }
 
 /** Una riga: rientro, segno davanti (pallino/numero) e, per Cornell, la colonna giusta. */
-function Line({ el, marker, prefix, children }: { el: SchemaElement; marker: string; prefix: string; children: ReactNode }) {
+function Line({ el, marker, prefix, step, children }: { el: SchemaElement; marker: string; prefix: string; step: number; children: ReactNode }) {
   const indent = el.indent ?? 0;
   if (marker === 'cornell') {
     // Rientro 0 = colonna delle parole chiave; il resto = colonna degli appunti
     return (
       <div className="grid grid-cols-[minmax(0,3fr)_minmax(0,7fr)] gap-3">
         <div className="min-w-0 border-r-2 border-line pr-2">{indent === 0 ? children : null}</div>
-        <div className="min-w-0" style={indentStyle(Math.max(0, indent - 1))}>
+        <div className="min-w-0" style={indentStyle(Math.max(0, indent - 1), step)}>
           {indent > 0 ? children : null}
         </div>
       </div>
     );
   }
   return (
-    <div className="flex min-w-0 items-start" style={marker === 'brace' ? undefined : indentStyle(indent)}>
+    <div className="flex min-w-0 items-start" style={marker === 'brace' ? undefined : indentStyle(indent, step)}>
       {marker === 'brace' &&
         Array.from({ length: indent }, (_, i) => (
           <span
             key={i}
             aria-hidden="true"
-            style={{ width: `${INDENT_CQW}cqw` }}
+            style={{ width: `${step}cqw` }}
             className="inline-block shrink-0 self-stretch rounded-l-xl border-l-2 border-accent/60"
           />
         ))}
@@ -518,6 +559,7 @@ function Line({ el, marker, prefix, children }: { el: SchemaElement; marker: str
  */
 function LineInput({
   el,
+  step,
   apply,
   onKeyDown,
   onFocus,
@@ -526,6 +568,7 @@ function LineInput({
   selected,
 }: {
   el: SchemaElement;
+  step: number;
   apply: Apply;
   onKeyDown: (e: KeyboardEvent<HTMLDivElement>, el: SchemaElement, range: { start: number; end: number }) => void;
   onFocus: () => void;
@@ -555,7 +598,7 @@ function LineInput({
       onKeyDown={(e, range) => onKeyDown(e, el, range)}
       onSelect={onSelect}
       onShortcut={onShortcut}
-      style={{ ...lineStyle(el.look), minHeight: 'calc(1em * var(--app-line-height) + 0.25rem)' }}
+      style={{ ...lineStyle(el.look, step), minHeight: 'calc(1em * var(--app-line-height) + 0.25rem)' }}
       className={`block w-full rounded-md border border-transparent bg-transparent px-1.5 py-0.5 leading-[var(--app-line-height)] hover:border-line focus:border-accent focus:bg-paper ${selected ? 'border-line' : ''} ${lookClasses(el.look)} ${lineTone(el)}`}
     />
   );
@@ -567,12 +610,13 @@ const lineTone = (el: SchemaElement) => (el.kind === 'question' ? 'text-question
 function ReadOnlyPage({ schema }: { schema: StudySchema }) {
   const marker = getSchemaType(schema.schemaType).marker ?? 'none';
   const markers = lineMarkers(schema);
+  const step = indentStep(schema.elements);
   return (
     <div style={{ ...PAGE_STYLE, background: schema.background }} className="overflow-hidden rounded-xl border border-line bg-surface px-3 py-3">
       <div style={fontStyle(1)}>
         {schema.elements.length === 0 && <p className="text-ink-soft">(vuoto)</p>}
         {schema.elements.map((el) => (
-          <Line key={el.id} el={el} marker={marker} prefix={markers.get(el.id) ?? ''}>
+          <Line key={el.id} el={el} marker={marker} prefix={markers.get(el.id) ?? ''} step={step}>
             {el.kind === 'image' ? (
               <img src={el.imageData} alt={el.text} className="max-h-40 max-w-full rounded" />
             ) : (
@@ -580,7 +624,7 @@ function ReadOnlyPage({ schema }: { schema: StudySchema }) {
                 unit="em"
                 text={el.text}
                 marks={el.marks}
-                style={lineStyle(el.look)}
+                style={lineStyle(el.look, step)}
                 className={`px-1 py-0.5 ${lookClasses(el.look)} ${lineTone(el)}`}
               />
             )}

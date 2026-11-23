@@ -4,14 +4,14 @@
  * Per tabelle di confronto e griglie per categorie. Ogni cella è un elemento
  * dello schema con la sua riga e colonna; la prima riga sono le intestazioni.
  * Si scrive direttamente nelle celle; righe e colonne si aggiungono e tolgono con i pulsanti.
- * La barra "Testo" cambia le lettere selezionate nella cella o, senza selezione, la cella intera.
+ * La barra "Testo" cambia le lettere selezionate nella cella o, senza selezione, tutta la tabella.
  */
 import { useRef, useState, type CSSProperties } from 'react';
 import { RichLine } from './RichLine';
 import { markPatch, selectionLooks, setOffsets } from '../../services/rich-text';
 import { fontCss } from '../../domain/fonts';
 import { useSettings } from '../../hooks/useSettings';
-import { TextFormatBar } from './controls';
+import { stepFontSizes, TextFormatBar } from './controls';
 import type { Cell as CellPos, Look, SchemaElement, StudySchema, TextMark } from '../../domain/study-schema';
 import { cellElement, insertTableLine, removeTableLine, setCellRich, setLookMany, styleRange, tableSize, type Recipe } from '../../services/schema-ops';
 
@@ -29,11 +29,18 @@ export function TableEditor({ schema, apply, readOnly = false }: { schema: Study
     focusedEl && sel && sel.end > sel.start
       ? { el: focusedEl, start: Math.min(sel.start, focusedEl.text.length), end: Math.min(sel.end, focusedEl.text.length) }
       : null;
-  const looks = part ? selectionLooks(part.el.look, part.el.text, part.el.marks, part.start, part.end) : focusedEl ? [focusedEl.look ?? {}] : [];
+  // Senza lettere selezionate la barra "Testo" vale per TUTTE le celle (come se fosse già tutto selezionato)
+  const cells = schema.elements.filter((e) => e.cell && e.kind !== 'image');
+  const looks = part ? selectionLooks(part.el.look, part.el.text, part.el.marks, part.start, part.end) : cells.map((e) => e.look ?? {});
   const format = (patch: Partial<Look>) => {
-    if (!apply || !focusedEl) return;
+    if (!apply) return;
     if (!part) {
-      apply(setLookMany([focusedEl.id], patch));
+      apply(
+        setLookMany(
+          cells.map((e) => e.id),
+          patch,
+        ),
+      );
       return;
     }
     const { align, ...rest } = patch;
@@ -73,12 +80,23 @@ export function TableEditor({ schema, apply, readOnly = false }: { schema: Study
             ＋ Colonna
           </button>
           <div className="w-full">
-            {/* Si attiva quando si scrive in una cella che ha già del testo */}
-            <TextFormatBar looks={looks} onChange={format} />
-            <p className="mt-1 text-xs text-ink-soft">
-              {part
-                ? 'Il formato vale per le lettere selezionate.'
-                : 'Seleziona alcune parole per cambiare solo quelle; senza selezione cambia la cella intera.'}
+            <TextFormatBar
+              looks={looks}
+              onChange={format}
+              onStepSize={
+                part
+                  ? undefined
+                  : (delta) =>
+                      apply(
+                        stepFontSizes(
+                          cells.map((e) => e.id),
+                          delta,
+                        ),
+                      )
+              }
+            />
+            <p className="mt-1 text-xs text-ink-soft" aria-live="polite">
+              {part ? 'Il formato vale per le lettere selezionate.' : 'Il formato vale per tutta la tabella. Seleziona alcune parole per cambiare solo quelle.'}
             </p>
           </div>
         </div>

@@ -32,6 +32,8 @@ export interface StyleExample {
   schemaType?: string;
   layout?: ExampleLayout;
   savedAt?: string;
+  /** La coppia appunti + schema da cui viene (pagina "Appunti e schemi caricati"); assente per gli esempi più vecchi. */
+  pairId?: string;
 }
 
 export interface StyleStats {

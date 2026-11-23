@@ -46,6 +46,7 @@ class StyleExample(BaseModel):
     schemaType: Optional[str] = None
     layout: Optional[ExampleLayout] = None
     savedAt: str = Field(default_factory=_now)
+    pairId: Optional[str] = None                      # coppia appunti + schema da cui viene (solo per il frontend)
 
 
 class StyleStats(BaseModel):
@@ -115,9 +116,13 @@ class AnalyzeStyleRequest(BaseModel):
     styleProfile: StyleProfile
 
 
+TypeMatch = Literal["same", "similar", "different"]
+
+
 class TypeProposal(BaseModel):
     schemaType: str
     reason: str = ""
+    match: Optional[TypeMatch] = None                 # quanto somiglia ai suoi schemi, secondo l'analisi
 
 
 class AnalyzeStyleResponse(BaseModel):

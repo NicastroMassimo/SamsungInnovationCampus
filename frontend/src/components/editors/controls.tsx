@@ -8,6 +8,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { SCHEMA_FONTS } from '../../domain/fonts';
 import type { Look } from '../../domain/study-schema';
+import { setLookMany, type Recipe } from '../../services/schema-ops';
 
 /** Pochi colori pronti (si sceglie in fretta); con 🎨 si può scegliere qualunque colore. */
 export const NODE_COLORS = ['#fde68a', '#fecaca', '#bbf7d0', '#bfdbfe', '#e9d5ff', '#e5e7eb'];
@@ -119,6 +120,16 @@ function FormatTool({
   );
 }
 
+/** Ogni elemento indicato cresce o cala di 2 px dalla sua dimensione (da 10 a 72 px). */
+export const stepFontSizes =
+  (ids: string[], delta: 1 | -1): Recipe =>
+  (d) => {
+    for (const id of ids) {
+      const el = d.elements.find((e) => e.id === id);
+      if (el) setLookMany([id], { fontSize: Math.max(10, Math.min(72, fontPx(el.look ?? {}) + 2 * delta)) })(d);
+    }
+  };
+
 /**
  * Barra "Testo": vale per gli elementi indicati in `looks` (riga, cella, riquadri selezionati).
  * Un pulsante è acceso se lo è per tutti; la dimensione cresce o cala di 2 px alla volta.
@@ -126,11 +137,14 @@ function FormatTool({
 export function TextFormatBar({
   looks,
   onChange,
+  onStepSize,
   showAlign = true,
   disabled = false,
 }: {
   looks: Look[];
   onChange: (patch: Partial<Look>) => void;
+  /** Se c'è, A− / A+ cambiano ogni elemento di 2 px a partire dalla SUA dimensione (titoli più grandi restano più grandi). */
+  onStepSize?: (delta: 1 | -1) => void;
   showAlign?: boolean;
   disabled?: boolean;
 }) {
@@ -152,11 +166,11 @@ export function TextFormatBar({
       <FormatTool disabled={off} active={all((l) => !!l.underline)} onClick={() => toggle('underline')} label="Sottolineato">
         <u>S</u>
       </FormatTool>
-      <FormatTool disabled={off} onClick={() => onChange({ fontSize: Math.max(10, size - 2) })} label="Testo più piccolo">
+      <FormatTool disabled={off} onClick={() => (onStepSize ? onStepSize(-1) : onChange({ fontSize: Math.max(10, size - 2) }))} label="Testo più piccolo">
         A−
       </FormatTool>
       <span className="w-12 text-center text-sm">{size} px</span>
-      <FormatTool disabled={off} onClick={() => onChange({ fontSize: Math.min(72, size + 2) })} label="Testo più grande">
+      <FormatTool disabled={off} onClick={() => (onStepSize ? onStepSize(1) : onChange({ fontSize: Math.min(72, size + 2) }))} label="Testo più grande">
         A+
       </FormatTool>
       {showAlign &&

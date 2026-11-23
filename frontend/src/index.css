@@ -162,6 +162,35 @@ i {
   border-radius: 6px;
 }
 
+/*
+ * Scheda consigliata nella scelta dello stile: compare con un leggero ingrandimento e
+ * un alone che pulsa due volte, poi resta ferma. Niente animazione con "riduci animazioni".
+ */
+@keyframes match-in {
+  from {
+    transform: scale(0.98);
+    opacity: 0.6;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+@keyframes match-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 35%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 8px color-mix(in srgb, var(--accent) 0%, transparent);
+  }
+}
+.match-glow {
+  animation:
+    match-in 450ms ease-out,
+    match-pulse 1.6s ease-in-out 450ms 2;
+}
+
 /* Modalità "riduci animazioni" (impostazioni o preferenza di sistema) */
 :root[data-reduce-motion='true'] *,
 :root[data-reduce-motion='true'] *::before,

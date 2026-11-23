@@ -15,7 +15,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   analyzeStyle,
   isBackendConfigured,
-  learnFromFiles,
   previewStyle,
   styleFromDescription,
   type AnalyzeStyleResponse,
@@ -26,6 +25,8 @@ import { getSchemaType } from '../../domain/catalog';
 import { createStyleProfile, describeStats, mergeExamples, type StyleExample, type StyleProfile } from '../../domain/style-dna';
 import type { StudySchema } from '../../domain/study-schema';
 import { styleProfileRepository } from '../../repositories/style-repository';
+import { navigate } from '../../hooks/useHashRoute';
+import { addPair, removeAllPairs } from '../../services/example-pairs';
 import { exportProfile, parseProfileFile } from '../../services/profile-file';
 import { Button, Card, Toast } from '../common/ui';
 import { SchemaView } from '../editors/SchemaView';
@@ -157,7 +158,7 @@ export function StylePage() {
       )}
 
       <CurrentStyle profile={profile} onSave={save} />
-      <UploadCard profile={profile} onSave={save} onDone={showToast} />
+      <UploadCard profile={profile} onChanged={reload} onDone={showToast} />
       <Proposals key={`p-${profile.id}`} profile={profile} onChoose={async (patch) => (await save(patch), showToast(`Ora il tuo tipo di schema è «${getSchemaType(patch.schemaType!).name}».`))} />
       <Describe key={`d-${profile.id}`} profile={profile} onChoose={async (patch) => (await save(patch), showToast('Stile aggiornato con la tua descrizione.'))} />
       <Toast message={toast} />
@@ -233,15 +234,7 @@ function CurrentStyle({ profile, onSave }: { profile: StyleProfile; onSave: (pat
 // 1. Caricare gli schemi già fatti
 // ---------------------------------------------------------------------------
 
-function UploadCard({
-  profile,
-  onSave,
-  onDone,
-}: {
-  profile: StyleProfile;
-  onSave: (patch: Partial<StyleProfile>) => Promise<void>;
-  onDone: (msg: string) => void;
-}) {
+function UploadCard({ profile, onChanged, onDone }: { profile: StyleProfile; onChanged: () => Promise<void>; onDone: (msg: string) => void }) {
   const [original, setOriginal] = useState<File | null>(null);
   const [schemaFiles, setSchemaFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
@@ -255,9 +248,9 @@ function UploadCard({
     setBusy(true);
     setError(null);
     try {
-      const summary = await learnFromFiles(original, schemaFiles);
-      // Il backend non salva niente: gli esempi entrano nel profilo, qui nel browser.
-      await onSave({ uploadedExamples: mergeExamples(profile.uploadedExamples ?? [], summary.examples) });
+      // Il backend non salva niente: la coppia (con i suoi file) e gli esempi restano qui nel browser.
+      const { summary } = await addPair(profile.id, original, schemaFiles);
+      await onChanged();
       setResults((r) => [{ name: original.name, summary }, ...r]);
       setOriginal(null);
       setSchemaFiles([]);
@@ -272,7 +265,8 @@ function UploadCard({
 
   const clear = async () => {
     if (!window.confirm('Cancellare tutti gli schemi caricati per questo stile? Restano le correzioni salvate.')) return;
-    await onSave({ uploadedExamples: [] });
+    await removeAllPairs(profile.id);
+    await onChanged();
     setResults([]);
   };
 
@@ -298,6 +292,9 @@ function UploadCard({
           {busy ? 'Sto leggendo…' : 'Carica questa coppia'}
         </Button>
         <span className="text-ink-soft">Pezzi di schema già caricati per questo stile: {count}</span>
+        <Button variant="ghost" onClick={() => navigate({ page: 'examples' })}>
+          📑 Vedi le coppie caricate
+        </Button>
         {count ? (
           <Button variant="danger" onClick={clear}>
             Cancella gli schemi caricati
@@ -348,6 +345,10 @@ function Proposals({ profile, onChoose }: { profile: StyleProfile; onChoose: (pa
   };
 
   const shown = analysis?.ranking.slice(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE) ?? [];
+  // Il tipo da evidenziare: quello che l'analisi riconosce come "uguale" ai suoi schemi;
+  // se non c'è, il primo della classifica solo se l'analisi lo trova "simile". Mai più di uno.
+  const top = analysis?.ranking[0];
+  const recommended = analysis?.ranking.find((r) => r.match === 'same') ?? (top?.match === 'similar' ? top : undefined);
   return (
     <Card className="flex flex-col gap-4">
       <h2 className="text-2xl font-semibold">2. Scegli come vuoi i tuoi schemi</h2>
@@ -378,6 +379,7 @@ function Proposals({ profile, onChoose }: { profile: StyleProfile; onChoose: (pa
                 schemaType={p.schemaType}
                 reason={p.reason}
                 notes={analysis.styleNotes}
+                highlight={recommended?.schemaType === p.schemaType ? recommended.match : recommended ? 'other' : undefined}
                 onChoose={() => onChoose({ schemaType: p.schemaType, styleNotes: analysis.styleNotes, description: analysis.description })}
               />
             ))}
@@ -399,6 +401,7 @@ function PreviewCard({
   reason,
   notes,
   sampleText,
+  highlight,
   onChoose,
 }: {
   profile: StyleProfile;
@@ -406,6 +409,11 @@ function PreviewCard({
   reason?: string;
   notes?: string[];
   sampleText?: string;
+  /**
+   * 'same' = il tipo che lo studente usa già; 'similar' = il più vicino ai suoi schemi: la scheda è
+   * evidenziata. 'other' = un'altra scheda è evidenziata (questa resta sobria). Assente = nessuna evidenza.
+   */
+  highlight?: 'same' | 'similar' | 'different' | 'other';
   onChoose: () => void;
 }) {
   const [result, setResult] = useState<PreviewResult | null>(null);
@@ -425,8 +433,17 @@ function PreviewCard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const featured = highlight === 'same' || highlight === 'similar';
   return (
-    <div className="flex flex-col gap-3 rounded-xl border border-line bg-paper p-3">
+    <div
+      className={`flex flex-col gap-3 rounded-xl p-3 ${featured ? 'match-glow border-2 border-accent bg-accent-soft/40 shadow-md' : 'border border-line bg-paper'}`}
+      aria-label={featured ? `${type.name}: ${highlight === 'same' ? 'è il tuo tipo di schema' : 'il più vicino ai tuoi schemi'}` : undefined}
+    >
+      {featured && (
+        <span className="self-start rounded-full bg-accent px-3 py-1 text-sm font-semibold text-accent-ink">
+          {highlight === 'same' ? '✓ È il tuo tipo di schema' : '★ Il più vicino ai tuoi schemi'}
+        </span>
+      )}
       <h3 className="text-xl font-semibold">
         <span aria-hidden="true">{type.icon}</span> {type.name}
       </h3>
@@ -445,8 +462,9 @@ function PreviewCard({
           {showMine ? 'Mostra la proposta' : 'Confronta con il mio schema vero'}
         </Button>
       )}
-      <Button variant="primary" onClick={onChoose} disabled={!result}>
-        Scelgo questo
+      {/* Se un'altra scheda è quella consigliata, questa ha un pulsante meno in evidenza */}
+      <Button variant={highlight === 'other' ? 'secondary' : 'primary'} onClick={onChoose} disabled={!result}>
+        {featured ? 'Scelgo questo (consigliato)' : 'Scelgo questo'}
       </Button>
     </div>
   );

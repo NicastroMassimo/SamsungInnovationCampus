@@ -4,7 +4,7 @@
  * immediata su <html> (tema, font, dimensione, spaziatura).
  */
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { DEFAULT_SETTINGS, FONT_OPTIONS, FONT_SIZE_OPTIONS, SPACING_OPTIONS, type AppSettings } from '../domain/settings';
+import { DEFAULT_SETTINGS, FONT_OPTIONS, FONT_SIZE_OPTIONS, spacingFor, type AppSettings } from '../domain/settings';
 import { settingsRepository } from '../repositories/style-repository';
 
 interface SettingsContextValue {
@@ -22,11 +22,11 @@ function applyToDocument(s: AppSettings) {
   root.dataset.reduceMotion = String(s.reduceMotion);
   const font = FONT_OPTIONS.find((f) => f.value === s.font) ?? FONT_OPTIONS[0];
   const size = FONT_SIZE_OPTIONS.find((f) => f.value === s.fontSize) ?? FONT_SIZE_OPTIONS[1];
-  const spacing = SPACING_OPTIONS.find((o) => o.value === s.spacing) ?? SPACING_OPTIONS[1];
+  const spacing = spacingFor(s.spacingLevel);
   root.style.setProperty('--app-font', font.css);
   root.style.fontSize = `${size.px}px`;
-  root.style.setProperty('--app-letter-spacing', spacing.letter);
-  root.style.setProperty('--app-word-spacing', spacing.word);
+  root.style.setProperty('--app-letter-spacing', `${spacing.letter}em`);
+  root.style.setProperty('--app-word-spacing', `${spacing.word}em`);
   root.style.setProperty('--app-line-height', String(spacing.line));
 }
 

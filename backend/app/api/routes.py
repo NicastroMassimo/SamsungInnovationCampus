@@ -162,6 +162,9 @@ async def learn_from_files(
 # Scelta dello stile
 # ---------------------------------------------------------------------------
 
+MATCH_FROM_PROMPT = {"uguale": "same", "simile": "similar", "diversa": "different"}
+
+
 @router.post("/style/analyze", response_model=AnalyzeStyleResponse)
 def analyze_style(request: AnalyzeStyleRequest) -> AnalyzeStyleResponse:
     examples = ex.all_examples(request.styleProfile)
@@ -175,11 +178,16 @@ def analyze_style(request: AnalyzeStyleRequest) -> AnalyzeStyleResponse:
     except LLMError as error:
         raise _llm_error(error) from error
     ranking, seen = [], set()
+    same_given = False
     for item in data.get("classifica", []):
         type_id = item.get("tipo")
         if type_id in BY_ID and type_id not in seen:
             seen.add(type_id)
-            ranking.append(TypeProposal(schemaType=type_id, reason=str(item.get("motivo", ""))))
+            match = MATCH_FROM_PROMPT.get(item.get("somiglianza"))
+            # Un solo tipo può essere "uguale" (il primo in classifica che l'analisi segna così)
+            if match == "same":
+                match, same_given = ("similar", same_given) if same_given else ("same", True)
+            ranking.append(TypeProposal(schemaType=type_id, reason=str(item.get("motivo", "")), match=match))
     ranking += [TypeProposal(schemaType=t.id) for t in CATALOG if t.id not in seen]     # nessun tipo resta fuori
     return AnalyzeStyleResponse(
         stats=stats, description=str(data.get("descrizione", "")), styleNotes=[str(n) for n in data.get("indicazioni", [])],
