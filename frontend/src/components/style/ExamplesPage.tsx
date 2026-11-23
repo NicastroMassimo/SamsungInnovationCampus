@@ -128,7 +128,7 @@ export function ExamplesPage() {
             · {pairs.length === 1 ? '1 coppia' : `${pairs.length} coppie`} · {profile.uploadedExamples?.length ?? 0} pezzi di schema nello stile
           </span>
           <Button variant="ghost" className="ml-auto" onClick={() => navigate({ page: 'style' })}>
-            🧬 Il mio stile
+            🧬 Torna a «Il mio stile» per analizzarli
           </Button>
         </div>
         {!backend && (

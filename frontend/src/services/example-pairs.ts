@@ -112,10 +112,3 @@ export async function removeOlderExamples(profileId: string): Promise<void> {
   const known = new Set((await listPairs(profileId)).map((p) => p.id));
   await styleProfileRepository.save({ ...profile, uploadedExamples: (profile.uploadedExamples ?? []).filter((e) => e.pairId && known.has(e.pairId)) });
 }
-
-/** Cancella tutte le coppie di un profilo (e i loro esempi, se il profilo esiste ancora). */
-export async function removeAllPairs(profileId: string): Promise<void> {
-  await db.examplePairs.where('profileId').equals(profileId).delete();
-  const profile = await styleProfileRepository.get(profileId);
-  if (profile) await styleProfileRepository.save({ ...profile, uploadedExamples: [] });
-}

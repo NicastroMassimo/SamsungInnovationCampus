@@ -167,8 +167,8 @@ Il backend riceve il testo, il **tipo di schema** e il **profilo di stile** comp
 
 Le quattro fasi dell'app, con il punto del codice dove avviene ciascun passaggio. Tutte le chiamate al backend passano da `postJson` / `request` in [`backend-client.ts`](frontend/src/api/backend-client.ts); tutte le chiamate a Gemini passano da `_call_json` in [`llm_client.py`](backend/app/ai/llm_client.py), che registra anche i costi.
 
-1. **Insegnare lo stile** — [`StylePage.tsx`](frontend/src/components/style/StylePage.tsx)
-   `UploadCard.upload` → `learnFromFiles` → `learn_from_files` ([`routes.py`](backend/app/api/routes.py)) → `examples_from_files` ([`examples.py`](backend/app/style/examples.py)): con testo `schema_layout` + `align` + `elements_from_lines`; con immagini `transcribe_images` (Gemini). Il risultato torna al browser → `mergeExamples` → `styleProfileRepository.save`.
+1. **Insegnare lo stile** — [`ExamplesPage.tsx`](frontend/src/components/style/ExamplesPage.tsx) e [`StylePage.tsx`](frontend/src/components/style/StylePage.tsx)
+   `createPair` / `readPair` ([`example-pairs.ts`](frontend/src/services/example-pairs.ts)) → `learnFromFiles` → `learn_from_files` ([`routes.py`](backend/app/api/routes.py)) → `examples_from_files` ([`examples.py`](backend/app/style/examples.py)): con testo `schema_layout` + `align` + `elements_from_lines`; con immagini `transcribe_images` (Gemini). Il risultato torna al browser → esempi con `pairId` → `mergeExamples` → `styleProfileRepository.save`.
    Poi `analyzeStyle` → `analyze_style`, `previewStyle` → `style_preview` → `_generate`, `styleFromDescription` → `style_from_description`.
 2. **Creare uno schema** — dalla chat ([`useChat.tsx`](frontend/src/hooks/useChat.tsx)): `send` → testo incollato (`paragraphsFromText`) o PDF intero (`extractPdfText`, salvato tra i documenti) → `generateSchema` → `schemaRepository.create(schema, 'ai', subjectId)`. Oppure dalla selezione avanzata ([`PdfImporter.tsx`](frontend/src/components/pdf/PdfImporter.tsx)):
    testo da `extractPdfText` (PDF.js, nel browser) o incollato (`correctText` → `spelling.correct_text`). Per i testi lunghi `suggestSections` → `suggest_sections`.
@@ -250,14 +250,14 @@ Aprendo una materia si vedono i suoi schemi; ogni schema si sposta di materia co
 > Le schermate di questa pagina vanno aggiornate: l'interfaccia è cambiata tra il 12 e il 15 novembre 2026.
 
 ### 2. Lo studente insegna all'app il suo stile
-Nella pagina **"Il mio stile"** carica alcuni suoi schemi già fatti, ciascuno con il testo da cui l'ha ricavato. Lo schema può essere un PDF, oppure foto o immagini se è fatto a mano o con un programma di mappe. Dopo aver caricato gli schemi:
+Nella pagina **"Appunti e schemi caricati"** (a cui porta anche il punto 1 di **"Il mio stile"**) carica alcuni suoi schemi già fatti, ciascuno con il testo da cui l'ha ricavato. Lo schema può essere un PDF, oppure foto o immagini se è fatto a mano o con un programma di mappe. Dopo aver caricato gli schemi:
 - l'app gli dice con parole semplici **cosa ha capito** del suo modo di fare schemi;
 - gli propone **tre tipi di schema**, ciascuno già provato su un pezzo del suo testo, con accanto il suo schema vero dello stesso pezzo per confrontarli;
 - se nessuno va bene, può chiederne altri, oppure **descrivere a parole** come lo vorrebbe, anche dettando a voce o con pulsanti come «più corto» o «con domande tra parentesi».
 
 Il tipo scelto vale da lì in poi per tutti i suoi schemi; si può comunque cambiare per un singolo schema con "Cambia". Su uno stesso dispositivo possono lavorare più studenti, ognuno con il proprio stile.
 
-Nella pagina **"Appunti e schemi caricati"** lo studente vede tutte le coppie che ha caricato, con i file che può riaprire. Con un solo pulsante, **«Rimuovi…»**, sceglie se togliere solo gli appunti, solo lo schema o tutta la coppia. Una coppia insegna solo quando è completa: al posto della parte tolta compare la casella per caricarne una nuova, e la coppia viene riletta.
+È l'unico posto dove si caricano e si tolgono le coppie: lo studente vede tutte le coppie che ha caricato, con i file che può riaprire. Con un solo pulsante, **«Rimuovi…»**, sceglie se togliere solo gli appunti, solo lo schema o tutta la coppia. Una coppia insegna solo quando è completa: al posto della parte tolta compare la casella per caricarne una nuova, e la coppia viene riletta.
 
 ### 3. Selezione avanzata del testo
 La chat usa sempre tutto il testo o tutto il PDF. Per scegliere con precisione cosa schematizzare c'è **«Selezione avanzata»** (dalla chat o da una materia), con due strade:

@@ -2,7 +2,8 @@
  * IL MIO STILE
  * ------------
  * Il percorso con cui lo studente insegna all'app come fa i suoi schemi:
- *  1. carica i suoi schemi già fatti (testo originale + schema: PDF o immagini);
+ *  1. carica i suoi schemi già fatti (testo originale + schema: PDF o immagini), nella pagina
+ *     "Appunti e schemi caricati" (ExamplesPage): qui c'è solo il riepilogo;
  *  2. l'app gli propone 3 tipi di schema, con un'anteprima sul suo testo
  *     (e, accanto, il suo schema vero dello stesso brano); può chiederne altri;
  *  3. se nessuno va bene, descrive a parole lo schema ideale (anche a voce, o
@@ -11,6 +12,7 @@
  * Il profilo, compresi gli schemi caricati, sta solo in questo browser: si salva e
  * si sposta su un altro dispositivo con "Esporta questo stile" / "Importa da file".
  */
+import { useLiveQuery } from 'dexie-react-hooks';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   analyzeStyle,
@@ -19,14 +21,13 @@ import {
   styleFromDescription,
   type AnalyzeStyleResponse,
   type PreviewResult,
-  type UploadSummary,
 } from '../../api/backend-client';
 import { getSchemaType } from '../../domain/catalog';
 import { createStyleProfile, describeStats, mergeExamples, type StyleExample, type StyleProfile } from '../../domain/style-dna';
 import type { StudySchema } from '../../domain/study-schema';
 import { styleProfileRepository } from '../../repositories/style-repository';
 import { navigate } from '../../hooks/useHashRoute';
-import { addPair, removeAllPairs } from '../../services/example-pairs';
+import { isComplete, listPairs } from '../../services/example-pairs';
 import { exportProfile, parseProfileFile } from '../../services/profile-file';
 import { Button, Card, Toast } from '../common/ui';
 import { SchemaView } from '../editors/SchemaView';
@@ -158,7 +159,7 @@ export function StylePage() {
       )}
 
       <CurrentStyle profile={profile} onSave={save} />
-      <UploadCard profile={profile} onChanged={reload} onDone={showToast} />
+      <ExamplesSummary profile={profile} />
       <Proposals key={`p-${profile.id}`} profile={profile} onChoose={async (patch) => (await save(patch), showToast(`Ora il tuo tipo di schema è «${getSchemaType(patch.schemaType!).name}».`))} />
       <Describe key={`d-${profile.id}`} profile={profile} onChoose={async (patch) => (await save(patch), showToast('Stile aggiornato con la tua descrizione.'))} />
       <Toast message={toast} />
@@ -234,87 +235,33 @@ function CurrentStyle({ profile, onSave }: { profile: StyleProfile; onSave: (pat
 // 1. Caricare gli schemi già fatti
 // ---------------------------------------------------------------------------
 
-function UploadCard({ profile, onChanged, onDone }: { profile: StyleProfile; onChanged: () => Promise<void>; onDone: (msg: string) => void }) {
-  const [original, setOriginal] = useState<File | null>(null);
-  const [schemaFiles, setSchemaFiles] = useState<File[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [results, setResults] = useState<{ name: string; summary: UploadSummary }[]>([]);
-  const [formKey, setFormKey] = useState(0);
-  const count = profile.uploadedExamples?.length ?? 0;
-
-  const upload = async () => {
-    if (!original || schemaFiles.length === 0) return;
-    setBusy(true);
-    setError(null);
-    try {
-      // Il backend non salva niente: la coppia (con i suoi file) e gli esempi restano qui nel browser.
-      const { summary } = await addPair(profile.id, original, schemaFiles);
-      await onChanged();
-      setResults((r) => [{ name: original.name, summary }, ...r]);
-      setOriginal(null);
-      setSchemaFiles([]);
-      setFormKey((k) => k + 1);
-      onDone(`Letto! ${summary.esempi} pezzi di schema collegati al testo.`);
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const clear = async () => {
-    if (!window.confirm('Cancellare tutti gli schemi caricati per questo stile? Restano le correzioni salvate.')) return;
-    await removeAllPairs(profile.id);
-    await onChanged();
-    setResults([]);
-  };
-
+/**
+ * Le coppie appunti + schema si caricano e si tolgono in UN solo posto, la pagina
+ * "Appunti e schemi caricati": qui c'è solo il riepilogo e il pulsante per andarci.
+ */
+function ExamplesSummary({ profile }: { profile: StyleProfile }) {
+  const pairs = useLiveQuery(() => listPairs(profile.id), [profile.id]);
+  const pieces = profile.uploadedExamples?.length ?? 0;
+  const complete = pairs?.filter(isComplete).length ?? 0;
   return (
     <Card className="flex flex-col gap-4">
       <h2 className="text-2xl font-semibold">1. Carica i tuoi schemi già fatti</h2>
       <p className="text-ink-soft">
-        Per ogni schema serve anche il testo da cui l’hai fatto (appunti o libro, in PDF). Lo schema può essere un PDF, un PDF di immagini o delle foto. Il server li legge
-        e non li conserva: i pezzi di schema ricavati restano in questo browser.
+        Per insegnare il tuo stile all’app carica alcune coppie: i tuoi <strong>appunti</strong> (o il libro, in PDF) e lo <strong>schema</strong> che ne hai
+        fatto (PDF, PDF di immagini o foto). Le coppie si caricano, si guardano e si tolgono tutte nella pagina «Appunti e schemi caricati».
       </p>
-      <div key={formKey} className="grid gap-3 md:grid-cols-2">
-        <label className="flex flex-col gap-1 rounded-lg border-2 border-dashed border-line p-3">
-          <span className="font-semibold">Testo originale (PDF)</span>
-          <input type="file" accept="application/pdf" onChange={(e) => setOriginal(e.target.files?.[0] ?? null)} />
-        </label>
-        <label className="flex flex-col gap-1 rounded-lg border-2 border-dashed border-line p-3">
-          <span className="font-semibold">Il tuo schema (PDF o immagini)</span>
-          <input type="file" multiple accept="application/pdf,image/*" onChange={(e) => setSchemaFiles([...(e.target.files ?? [])])} />
-        </label>
-      </div>
       <div className="flex flex-wrap items-center gap-3">
-        <Button variant="primary" onClick={upload} disabled={busy || !original || schemaFiles.length === 0 || !isBackendConfigured()}>
-          {busy ? 'Sto leggendo…' : 'Carica questa coppia'}
+        <Button variant="primary" onClick={() => navigate({ page: 'examples' })}>
+          📑 {pairs?.length || pieces ? 'Vedi, carica o togli le coppie' : 'Carica la prima coppia'} →
         </Button>
-        <span className="text-ink-soft">Pezzi di schema già caricati per questo stile: {count}</span>
-        <Button variant="ghost" onClick={() => navigate({ page: 'examples' })}>
-          📑 Vedi le coppie caricate
-        </Button>
-        {count ? (
-          <Button variant="danger" onClick={clear}>
-            Cancella gli schemi caricati
-          </Button>
-        ) : null}
+        {pairs !== undefined && (
+          <span className="text-ink-soft">
+            {pairs.length === 0 && pieces === 0
+              ? 'Nessuna coppia caricata per questo stile.'
+              : `${pairs.length === 1 ? '1 coppia' : `${pairs.length} coppie`} (${complete} complete) · ${pieces} pezzi di schema nello stile`}
+          </span>
+        )}
       </div>
-      {busy && <p className="text-ink-soft">Se lo schema è fatto di immagini, l’AI deve leggerle: può volerci qualche minuto.</p>}
-      {error && <p className="rounded-lg border border-danger px-3 py-2 text-danger">{error}</p>}
-      {results.length > 0 && (
-        <ul className="flex flex-col gap-2">
-          {results.map((r, i) => (
-            <li key={i} className="rounded-lg bg-surface-2 px-3 py-2">
-              <strong>{r.name}</strong>: {r.summary.esempi} pezzi collegati
-              {r.summary.righeSchema ? ` · ${r.summary.righeSchema} righe di schema` : ''}
-              {r.summary.paroleSchema ? ` · ritrovate nel testo ${r.summary.paroleSchemaRitrovate} parole su ${r.summary.paroleSchema}` : ''}
-              {r.summary.immaginiLette ? ` · ${r.summary.immaginiLette} immagini lette dall’AI` : ''}
-            </li>
-          ))}
-        </ul>
-      )}
     </Card>
   );
 }
