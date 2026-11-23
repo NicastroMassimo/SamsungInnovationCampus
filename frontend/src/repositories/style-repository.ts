@@ -56,8 +56,21 @@ export class DexieStyleProfileRepository implements StyleProfileRepository {
     await this.database.styleProfiles.put({ ...profile, updatedAt: new Date().toISOString() });
   }
 
+  /**
+   * Elimina lo stile e le sue coppie "testo + schema" (con i file). Gli schemi già fatti restano.
+   * Se era lo stile attivo diventa attivo un altro; se non ne resta nessuno, `getActive`
+   * ne creerà uno nuovo e vuoto (come al primo avvio).
+   */
   async delete(id: string) {
-    await this.database.styleProfiles.delete(id);
+    await this.database.transaction('rw', this.database.styleProfiles, this.database.examplePairs, async () => {
+      await this.database.examplePairs.where('profileId').equals(id).delete();
+      await this.database.styleProfiles.delete(id);
+    });
+    const settings = await this.settings.get();
+    if (settings.activeStyleProfileId === id) {
+      const next = (await this.list())[0];
+      await this.settings.save({ ...settings, activeStyleProfileId: next?.id });
+    }
   }
 
   async getActive() {

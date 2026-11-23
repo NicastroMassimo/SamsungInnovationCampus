@@ -195,24 +195,36 @@ export function EditorPage({ schemaId }: { schemaId: string }) {
       aria-modal={fullScreen ? true : undefined}
       aria-label={fullScreen ? `Schema a schermo intero: ${schema.title}` : undefined}
     >
-      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
-        <div className="min-w-0 flex-1">
-          <EditableText label="Titolo dello schema" value={schema.title} onSave={(v) => v && apply(setTitle(v))} className="text-2xl font-semibold" />
+      {/*
+        A schermo intero si vede solo la parte per modificare (barra dello schema + tela/testo):
+        titolo, tipo, sfondo, scarica e "Salva e insegna" tornano quando si esce.
+        Resta solo il pulsante per uscire, piccolo, in alto a destra.
+      */}
+      {fullScreen ? (
+        <div className="flex items-center justify-end gap-3 print:hidden">
+          <span className={`text-sm ${editor.saveStatus === 'error' ? 'text-danger' : 'text-ink-soft'}`} aria-live="polite">
+            {SAVE_LABEL[editor.saveStatus]}
+          </span>
+          <Button variant="primary" className="min-h-9 px-3 py-1" onClick={() => setFullScreen(false)} title="Esci dallo schermo intero (Esc)">
+            ✕ Esci da schermo intero
+          </Button>
         </div>
-        <span className={`text-sm ${editor.saveStatus === 'error' ? 'text-danger' : 'text-ink-soft'}`} aria-live="polite">
-          {SAVE_LABEL[editor.saveStatus]}
-        </span>
-        <Button
-          variant={fullScreen ? 'primary' : 'secondary'}
-          onClick={() => setFullScreen(!fullScreen)}
-          title={fullScreen ? 'Esci dallo schermo intero (Esc)' : 'Modifica lo schema su tutto lo schermo'}
-        >
-          {fullScreen ? '✕ Esci da schermo intero' : '⛶ Schermo intero'}
-        </Button>
-      </div>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
+          <div className="min-w-0 flex-1">
+            <EditableText label="Titolo dello schema" value={schema.title} onSave={(v) => v && apply(setTitle(v))} className="text-2xl font-semibold" />
+          </div>
+          <span className={`text-sm ${editor.saveStatus === 'error' ? 'text-danger' : 'text-ink-soft'}`} aria-live="polite">
+            {SAVE_LABEL[editor.saveStatus]}
+          </span>
+          <Button onClick={() => setFullScreen(true)} title="Modifica lo schema su tutto lo schermo">
+            ⛶ Schermo intero
+          </Button>
+        </div>
+      )}
       <h1 className="hidden text-2xl font-semibold print:block">{schema.title}</h1>
-      {/* Barra strumenti */}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-line bg-surface px-4 py-3 print:hidden">
+      {/* Barra strumenti (nascosta a schermo intero) */}
+      <div className={`${fullScreen ? 'hidden' : 'flex'} flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-line bg-surface px-4 py-3 print:hidden`}>
         <TypeChooser value={schema.schemaType} onChange={(id) => apply(setSchemaType(id))} />
         <SubjectPicker id="editor-subject" label="Materia dello schema" value={subjectId} onChange={(id) => void schemaRepository.setSubject(schemaId, id)} />
         <span className="rounded-full bg-surface-2 px-3 py-1 text-sm">
@@ -262,7 +274,8 @@ export function EditorPage({ schemaId }: { schemaId: string }) {
             onFocusChange={setFocusedId}
             onExporterReady={onExporterReady}
             // A schermo intero la tela prende quasi tutta l'altezza della finestra
-            canvasHeight={fullScreen ? 'calc(100vh - 12rem)' : undefined}
+            // (tolta la barra in alto, resta da sottrarre solo il pulsante di uscita e la barra dello schema)
+            canvasHeight={fullScreen ? 'calc(100vh - 10rem)' : undefined}
           />
         </div>
         {showSource && schema.sources.length > 0 && (

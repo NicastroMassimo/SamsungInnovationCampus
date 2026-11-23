@@ -62,6 +62,30 @@ describe('Profili e impostazioni', () => {
     const settings = new DexieSettingsRepository(database);
     expect((await settings.get()).theme).toBe(DEFAULT_SETTINGS.theme);
   });
+
+  it('eliminare uno stile toglie anche le sue coppie; se era attivo si passa a un altro, o a uno nuovo e vuoto', async () => {
+    const database = freshDb();
+    const styles = new DexieStyleProfileRepository(database);
+    const a = await styles.getActive();
+    const b = createStyleProfile('Secondo studente');
+    await styles.save(b);
+    const now = new Date().toISOString();
+    await database.examplePairs.bulkPut([
+      { id: 'p1', profileId: a.id, createdAt: now, schema: [] },
+      { id: 'p2', profileId: b.id, createdAt: now, schema: [] },
+    ]);
+
+    await styles.delete(a.id);
+    expect(await styles.get(a.id)).toBeUndefined();
+    expect((await database.examplePairs.toArray()).map((p) => p.id)).toEqual(['p2']);
+    expect((await styles.getActive()).id).toBe(b.id);
+
+    await styles.delete(b.id);
+    const fresh = await styles.getActive();
+    expect(fresh.id).not.toBe(b.id);
+    expect(fresh.uploadedExamples ?? []).toEqual([]);
+    expect(await database.examplePairs.count()).toBe(0);
+  });
 });
 
 describe('Preferenze salvate prima della spaziatura continua', () => {

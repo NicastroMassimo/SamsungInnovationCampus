@@ -158,14 +158,36 @@ function layered(tree: Tree, horizontal: boolean): Map<string, Position> {
   return out;
 }
 
-/** Mappa mentale: radice al centro, rami a raggiera in proporzione alle foglie. */
-function radial(tree: Tree): Map<string, Position> {
+/**
+ * Raggiera (mappa concettuale): il centro in mezzo, gli altri concetti su anelli intorno,
+ * in proporzione alle foglie. Gli anelli si allargano con la misura dei riquadri e con il
+ * numero di foglie, così i riquadri grandi non si sovrappongono.
+ */
+function radial(tree: Tree, sizeOf: (e: SchemaElement) => Size): Map<string, Position> {
   const out = new Map<string, Position>();
   const memo = new Map<string, number>();
-  const ring = NODE_W + GAP_X * 1.5;
+  const all: SchemaElement[] = [];
+  const collect = (e: SchemaElement) => {
+    all.push(e);
+    (tree.children.get(e.id) ?? []).forEach(collect);
+  };
+  tree.roots.forEach(collect);
+  const maxW = Math.max(NODE_W, ...all.map((e) => sizeOf(e).width));
+  const maxH = Math.max(NODE_H, ...all.map((e) => sizeOf(e).height));
+  const leaves = tree.roots.reduce((s, r) => s + leafCount(tree, r.id, memo), 0);
+  // Sull'anello più esterno ogni foglia ha almeno lo spazio di un riquadro
+  const ringX = Math.max(maxW + GAP_X * 1.5, (leaves * (maxH + 20)) / Math.PI);
+  const ringY = Math.max(maxH + GAP_Y * 1.5, ringX * 0.6);
   const place = (e: SchemaElement, depth: number, from: number, to: number) => {
     const angle = (from + to) / 2;
-    out.set(e.id, depth === 0 ? { x: 0, y: 0 } : { x: Math.cos(angle) * depth * ring, y: Math.sin(angle) * depth * ring * 0.75 });
+    const own = sizeOf(e);
+    // Le posizioni sono l'angolo in alto a sinistra: si centra il riquadro sul suo punto dell'anello
+    out.set(
+      e.id,
+      depth === 0
+        ? { x: -own.width / 2, y: -own.height / 2 }
+        : { x: Math.cos(angle) * depth * ringX - own.width / 2, y: Math.sin(angle) * depth * ringY - own.height / 2 },
+    );
     const kids = tree.children.get(e.id) ?? [];
     const total = kids.reduce((s, k) => s + leafCount(tree, k.id, memo), 0) || 1;
     let start = from;
@@ -222,6 +244,104 @@ function cycle(tree: Tree): Map<string, Position> {
       out.set(k.id, { x: x + Math.cos(angle) * (NODE_W * 0.9), y: y + Math.sin(angle) * NODE_H + (j + 1) * (NODE_H * 0.9) });
     });
   });
+  return out;
+}
+
+/**
+ * Lisca di pesce: l'effetto (la radice) a destra, le cause sopra e sotto la "spina",
+ * alternate, quelle più importanti (le prime) vicino alla testa. I dettagli di ogni causa
+ * stanno lungo la sua lisca, in diagonale verso la spina.
+ */
+function fishbone(tree: Tree, sizeOf: (e: SchemaElement) => Size): Map<string, Position> {
+  const out = new Map<string, Position>();
+  if (!tree.roots.length) return out;
+  const [head, ...otherRoots] = tree.roots;
+  const causes = [...(tree.children.get(head.id) ?? []), ...otherRoots];
+  /** Tutti i dettagli sotto una causa, in ordine (anche i livelli più profondi). */
+  const details = (id: string): SchemaElement[] => (tree.children.get(id) ?? []).flatMap((k) => [k, ...details(k.id)]);
+  const SLANT = 28;
+  const maxDetails = Math.max(0, ...causes.map((c) => details(c.id).length));
+  const colW = NODE_W + GAP_X + SLANT * maxDetails;
+  const cols = Math.ceil(causes.length / 2);
+  const headSize = sizeOf(head);
+  out.set(head.id, { x: cols * colW, y: -headSize.height / 2 });
+  causes.forEach((cause, i) => {
+    const up = i % 2 === 0;
+    const x = (cols - 1 - Math.floor(i / 2)) * colW;
+    const items = details(cause.id);
+    // Partendo dalla spina: prima i dettagli, poi (più lontano) la causa
+    let distance = GAP_Y / 2;
+    items.forEach((d, j) => {
+      const h = sizeOf(d).height;
+      out.set(d.id, { x: x + SLANT * (items.length - j), y: up ? -distance - h : distance });
+      distance += h + 10;
+    });
+    const h = sizeOf(cause).height;
+    out.set(cause.id, { x, y: up ? -distance - h - 10 : distance + 10 });
+  });
+  return out;
+}
+
+/** Diametro di un insieme del Venn: cresce con il numero di elementi che contiene. */
+export function vennDiameter(members: number): number {
+  return Math.max(320, 200 + members * 70);
+}
+
+/**
+ * Insiemi (Venn): le radici con elementi sotto sono gli insiemi, disegnati come cerchi che si
+ * sovrappongono in fila; i loro elementi stanno dentro, dal lato lontano dagli altri cerchi.
+ * Un elemento senza insieme collegato da frecce a due insiemi va nella parte comune.
+ */
+function venn(tree: Tree, elements: SchemaElement[], links: SchemaLink[], sizeOf: (e: SchemaElement) => Size): Map<string, Position> {
+  const sets = tree.roots.filter((r) => (tree.children.get(r.id) ?? []).length > 0);
+  if (!sets.length) return grid(elements);
+  const out = new Map<string, Position>();
+  const descendants = (id: string): SchemaElement[] => (tree.children.get(id) ?? []).flatMap((k) => [k, ...descendants(k.id)]);
+  const diameters = sets.map((s) => vennDiameter(descendants(s.id).length));
+  const centers: number[] = [];
+  let cx = 0;
+  sets.forEach((s, i) => {
+    if (i > 0) cx += (diameters[i - 1] + diameters[i]) / 2 - Math.min(diameters[i - 1], diameters[i]) * 0.3;
+    centers.push(cx);
+    const d = diameters[i];
+    out.set(s.id, { x: cx - d / 2, y: -d / 2 });
+    // Lato libero: a sinistra per il primo cerchio, a destra per l'ultimo, in basso per quelli in mezzo
+    const shift = sets.length === 1 ? 0 : i === 0 ? -d * 0.15 : i === sets.length - 1 ? d * 0.15 : 0;
+    const members = descendants(s.id);
+    const total = members.reduce((sum, m) => sum + sizeOf(m).height + 8, 0);
+    let y = -total / 2 + (sets.length > 2 && i > 0 && i < sets.length - 1 ? d * 0.12 : 0);
+    for (const m of members) {
+      const size = sizeOf(m);
+      out.set(m.id, { x: cx + shift - Math.min(size.width, d * 0.45) / 2, y });
+      y += size.height + 8;
+    }
+  });
+  // Elementi in comune: collegati da frecce ad almeno due insiemi
+  const setIndex = new Map(sets.map((s, i) => [s.id, i]));
+  const loose = tree.roots.filter((r) => !setIndex.has(r.id));
+  const common: Map<string, number[]> = new Map();
+  for (const r of loose) {
+    const touched = [
+      ...new Set(links.filter((l) => l.source === r.id || l.target === r.id).map((l) => setIndex.get(l.source === r.id ? l.target : l.source))),
+    ].filter((i): i is number => i !== undefined);
+    if (touched.length >= 2) common.set(r.id, touched.sort((a, b) => a - b));
+  }
+  const stacked = new Map<string, number>();
+  for (const [id, idx] of common) {
+    const key = idx.join(',');
+    const row = stacked.get(key) ?? 0;
+    stacked.set(key, row + 1);
+    const mid = idx.reduce((s, i) => s + centers[i], 0) / idx.length;
+    const size = sizeOf(elements.find((e) => e.id === id)!);
+    out.set(id, { x: mid - size.width / 2, y: -size.height / 2 + row * (size.height + 8) });
+  }
+  // Il resto (senza insieme) sotto i cerchi, in fila
+  let x = 0;
+  const bottom = Math.max(...diameters) / 2 + GAP_Y;
+  for (const r of loose.filter((r) => !common.has(r.id))) {
+    out.set(r.id, { x, y: bottom });
+    x += sizeOf(r).width + GAP_X / 2;
+  }
   return out;
 }
 
@@ -302,7 +422,7 @@ export function computeLayout(elements: SchemaElement[], layout: CanvasLayout, s
     layout === 'balanced'
       ? balanced(tree, sizeOf)
       : layout === 'radial'
-        ? radial(tree)
+        ? radial(tree, sizeOf)
         : layout === 'tree'
           ? layered(tree, false)
           : layout === 'right'
@@ -311,7 +431,11 @@ export function computeLayout(elements: SchemaElement[], layout: CanvasLayout, s
               ? timeline(tree)
               : layout === 'cycle'
                 ? cycle(tree)
-                : grid(elements);
+                : layout === 'fishbone'
+                  ? fishbone(tree, sizeOf)
+                  : layout === 'venn'
+                    ? venn(tree, elements, links, sizeOf)
+                    : grid(elements);
   const out = new Map<string, Position>();
   for (const e of elements) out.set(e.id, e.position ?? auto.get(e.id) ?? { x: 0, y: 0 });
   return out;

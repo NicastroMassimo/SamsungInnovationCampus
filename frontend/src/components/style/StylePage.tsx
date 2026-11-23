@@ -85,6 +85,21 @@ export function StylePage() {
     await styleProfileRepository.setActive(id);
     await reload();
   };
+  /** Elimina lo stile mostrato (con le sue coppie testo + schema). Utile anche per far provare l'app da zero. */
+  const deleteProfile = async () => {
+    const pairs = profile.uploadedExamples?.length ?? 0;
+    const ok = window.confirm(
+      `Eliminare lo stile «${profile.name}»?\n\n` +
+        `Si cancellano dal dispositivo le sue coppie testo + schema${pairs ? ` (${pairs} pezzi di schema imparati)` : ''}, ` +
+        `le correzioni e le indicazioni. Gli schemi già fatti restano.\n\n` +
+        `Non si può annullare: se vuoi tenerne una copia, prima usa "Esporta questo stile".`,
+    );
+    if (!ok) return;
+    const name = profile.name;
+    await styleProfileRepository.delete(profile.id);
+    await reload();
+    showToast(profiles.length > 1 ? `Stile «${name}» eliminato.` : `Stile «${name}» eliminato: ora c’è uno stile nuovo e vuoto.`);
+  };
   const newProfile = async () => {
     const name = window.prompt('Nome del nuovo stile (es. il nome dello studente):', '')?.trim();
     if (!name) return;
@@ -134,6 +149,9 @@ export function StylePage() {
           <Button onClick={() => void newProfile()}>＋ Nuovo studente</Button>
           <Button onClick={() => exportProfile(profile)}>Esporta questo stile</Button>
           <Button onClick={() => importInput.current?.click()}>Importa da file</Button>
+          <Button variant="danger" onClick={() => void deleteProfile()}>
+            Elimina questo stile
+          </Button>
           <input
             ref={importInput}
             type="file"

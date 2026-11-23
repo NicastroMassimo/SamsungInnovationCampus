@@ -45,7 +45,7 @@ import '@xyflow/react/dist/style.css';
 import { toPng } from 'html-to-image';
 import { getSchemaType } from '../../domain/catalog';
 import type { LinkLook, Look, Position, SchemaElement, StudySchema } from '../../domain/study-schema';
-import { computeLayout, NODE_H, NODE_W, tidyLayout, type Size } from '../../services/layout';
+import { computeLayout, NODE_H, NODE_W, tidyLayout, vennDiameter, type Size } from '../../services/layout';
 import {
   addChild,
   addLink,
@@ -103,7 +103,15 @@ const SIDES = [
   { id: 'l', pos: HandlePosition.Left },
 ] as const;
 
-type ElementNode = Node<{ element: SchemaElement }, 'element'>;
+/**
+ * `defaults`: aspetto normale per il tipo di schema (es. ovali nella mappa concettuale),
+ * usato solo dove lo studente non ha scelto niente. `setTitle`: cerchio di un insieme del
+ * Venn, con il nome in alto (dentro ci stanno gli elementi).
+ */
+type ElementNode = Node<{ element: SchemaElement; defaults?: Look; setTitle?: boolean }, 'element'>;
+
+/** Colori trasparenti per i cerchi del Venn: dove si sovrappongono si vede la parte comune. */
+const VENN_FILLS = ['#bfdbfe99', '#fde68a99', '#bbf7d099', '#fbcfe899'];
 
 /**
  * Restituisce la mappa intera come immagine PNG, centrata e con un po' di margine.
@@ -131,7 +139,7 @@ const CanvasContext = createContext<CanvasActions | null>(null);
 const ElementNodeView = memo(function ElementNodeView({ data, selected }: NodeProps<ElementNode>) {
   const ctx = useContext(CanvasContext);
   const el = data.element;
-  const look = el.look ?? {};
+  const look: Look = { ...data.defaults, ...el.look };
   const editing = ctx?.editingId === el.id;
   const tone = el.kind === 'question' ? 'text-question' : el.kind === 'title' ? 'font-semibold' : '';
   const textStyle = `${look.bold ? 'font-bold' : ''} ${look.italic ? 'italic' : ''} ${look.underline ? 'underline' : ''}`;
@@ -151,7 +159,7 @@ const ElementNodeView = memo(function ElementNodeView({ data, selected }: NodePr
         color: look.textColor,
         textAlign: look.align,
       }}
-      className={`group h-full w-full min-w-24 px-3 py-2 ${SHAPE_CLASS[look.shape ?? 'rect']} ${frame}`}
+      className={`group h-full w-full min-w-24 px-3 py-2 ${SHAPE_CLASS[look.shape ?? 'rect']} ${frame} ${data.setTitle ? '!items-start pt-8 font-bold' : ''}`}
     >
       {ctx && (
         <NodeResizer
@@ -234,15 +242,37 @@ function canvasLayout(schema: StudySchema) {
 
 function toNodes(schema: StudySchema): ElementNode[] {
   const layout = canvasLayout(schema);
+  const type = getSchemaType(schema.schemaType);
   const positions = computeLayout(schema.elements, layout, undefined, schema.links);
-  return schema.elements.map((element) => ({
-    id: element.id,
-    type: 'element' as const,
-    position: positions.get(element.id) ?? { x: 0, y: 0 },
-    // Riquadro ridimensionato dallo studente: la misura salvata vince su quella automatica
-    ...(element.look?.width ? { width: element.look.width, height: element.look.height } : {}),
-    data: { element },
-  }));
+  const typeLook: Look = type.shape ? { shape: type.shape } : {};
+  // Venn: le radici con elementi sotto sono gli insiemi, disegnati come cerchi grandi
+  const ids = new Set(schema.elements.map((e) => e.id));
+  const members = new Map<string, number>();
+  if (layout === 'venn') {
+    const rootOf = (e: SchemaElement): string => {
+      let cur = e;
+      for (let guard = 0; cur.parentId && ids.has(cur.parentId) && guard < 50; guard++) cur = schema.elements.find((x) => x.id === cur.parentId)!;
+      return cur.id;
+    };
+    for (const e of schema.elements) if (e.parentId && ids.has(e.parentId)) members.set(rootOf(e), (members.get(rootOf(e)) ?? 0) + 1);
+  }
+  let setIndex = 0;
+  return schema.elements.map((element) => {
+    const count = members.get(element.id);
+    const diameter = count ? vennDiameter(count) : 0;
+    const defaults: Look = count ? { shape: 'circle', color: VENN_FILLS[setIndex++ % VENN_FILLS.length], width: diameter, height: diameter } : typeLook;
+    const size = element.look?.width ? { width: element.look.width, height: element.look.height } : count ? { width: diameter, height: diameter } : {};
+    return {
+      id: element.id,
+      type: 'element' as const,
+      position: positions.get(element.id) ?? { x: 0, y: 0 },
+      // Riquadro ridimensionato dallo studente: la misura salvata vince su quella automatica
+      ...size,
+      // I cerchi del Venn stanno sotto agli elementi che contengono
+      ...(count ? { zIndex: -1 } : {}),
+      data: { element, defaults, setTitle: !!count },
+    };
+  });
 }
 
 /** Il lato di partenza e quello di arrivo: quelli che si guardano, così le linee non fanno giri. */
@@ -287,27 +317,34 @@ function edgeLook(look: LinkLook | undefined, fallback: Required<Pick<LinkLook, 
 /** Rami e frecce, calcolati dalle posizioni ATTUALI (anche mentre si trascina). */
 function toEdges(schema: StudySchema, nodes: ElementNode[]): Edge[] {
   const byId = new Map(nodes.map((n) => [n.id, n]));
-  const arrows = schema.schemaType !== 'mind_map';
-  const sides = (s: string, t: string) => {
+  // Linee del tipo di schema (catalog.ts): curve, a gomito o dritte, con o senza frecce
+  const lines = getSchemaType(schema.schemaType).lines ?? { curve: 'step', arrows: true };
+  const edgeType = { curve: 'default', step: 'smoothstep', straight: 'straight' }[lines.curve];
+  const sides = (s: string, t: string, branch = false) => {
     const a = byId.get(s);
     const b = byId.get(t);
     if (!a || !b) return {};
+    // Alberi verticali: il ramo esce dal basso del genitore ed entra dall'alto del figlio (se il figlio sta sotto)
+    if (branch && lines.down && b.position.y > a.position.y) return { sourceHandle: 'b', targetHandle: 't' };
     const [sourceHandle, targetHandle] = facingSides(a, b);
     return { sourceHandle, targetHandle };
   };
-  const tree: Edge[] = schema.elements
-    .filter((e) => e.parentId && byId.has(e.parentId))
-    .map((e) => ({
-      id: `${TREE}${e.id}`,
-      source: e.parentId!,
-      target: e.id,
-      ...sides(e.parentId!, e.id),
-      type: schema.schemaType === 'mind_map' ? 'default' : 'smoothstep',
-      interactionWidth: 28,
-      ...edgeLook(e.branchLook, { line: 'solid', arrow: arrows ? 'end' : 'none' }),
-    }));
+  const tree: Edge[] = lines.hideBranches
+    ? []
+    : schema.elements
+        .filter((e) => e.parentId && byId.has(e.parentId))
+        .map((e) => ({
+          id: `${TREE}${e.id}`,
+          source: e.parentId!,
+          target: e.id,
+          ...sides(e.parentId!, e.id, true),
+          type: edgeType,
+          interactionWidth: 28,
+          ...edgeLook(e.branchLook, { line: 'solid', arrow: lines.arrows ? 'end' : 'none' }),
+        }));
   const links: Edge[] = schema.links.map((l) => ({
     id: l.id,
+    type: edgeType,
     source: l.source,
     target: l.target,
     ...sides(l.source, l.target),
@@ -523,7 +560,10 @@ function CanvasInner({ schema, apply, readOnly = false, focusedId = null, onFocu
   };
 
   // Formato della selezione: un pulsante è "acceso" se lo è per tutti gli elementi selezionati
-  const all = (pick: (l: Look) => boolean) => selectedEls.length > 0 && selectedEls.every((e) => pick(e.look ?? {}));
+  // (la forma normale del tipo di schema conta come scelta, così i pulsanti dicono quello che si vede)
+  const typeShape = getSchemaType(schema.schemaType).shape;
+  const all = (pick: (l: Look) => boolean) =>
+    selectedEls.length > 0 && selectedEls.every((e) => pick({ ...(typeShape ? { shape: typeShape } : {}), ...e.look }));
 
   // Riga "Testo": se mentre si scrive sono selezionate alcune lettere, vale solo per quelle;
   // altrimenti per gli elementi selezionati interi.
