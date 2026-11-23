@@ -12,6 +12,7 @@ import Dexie, { type Table } from 'dexie';
 import type { StudySchema } from '../domain/study-schema';
 import type { StyleProfile } from '../domain/style-dna';
 import type { AppSettings } from '../domain/settings';
+import type { Subject } from '../domain/subject';
 import type { PdfBox, PdfWord } from '../services/pdf-extractor';
 
 /** Uno schema salvato: versione corrente + versione originale proposta dall'AI. */
@@ -27,6 +28,8 @@ export interface SchemaRecord {
   initialAiSchema: StudySchema;
   /** Da dove arriva: demo, bozza offline, backend AI, file JSON importato. */
   origin: 'demo' | 'offline_draft' | 'ai' | 'import';
+  /** Materia (cartella) in cui sta lo schema; assente = "Senza materia". Solo nel browser. */
+  subjectId?: string;
 }
 
 /** Un PDF caricato dallo studente. */
@@ -59,6 +62,7 @@ export class AppDatabase extends Dexie {
   extractedTexts!: Table<ExtractedTextRecord, string>;
   styleProfiles!: Table<StyleProfile, string>;
   settings!: Table<AppSettings, string>;
+  subjects!: Table<Subject, string>;
 
   constructor(name = 'dsa-schemi-db') {
     super(name);
@@ -85,6 +89,16 @@ export class AppDatabase extends Dexie {
         await tx.table('schemas').clear();
         await tx.table('styleProfiles').clear();
       });
+    // Versione 3: le materie (cartelle degli schemi). Si aggiungono solo una tabella e un indice:
+    // nessun dato viene toccato, gli schemi esistenti restano "Senza materia".
+    this.version(3).stores({
+      schemas: 'id, updatedAt, sourceDocumentId, subjectId',
+      documents: 'id, uploadedAt',
+      extractedTexts: 'id, documentId, [documentId+page]',
+      styleProfiles: 'id',
+      settings: 'id',
+      subjects: 'id, createdAt',
+    });
   }
 }
 

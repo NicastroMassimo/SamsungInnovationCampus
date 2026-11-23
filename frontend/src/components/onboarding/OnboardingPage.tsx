@@ -9,7 +9,7 @@
  *  3. Insegna all'app il tuo stile: una o più coppie "testo di partenza + schema" (come in
  *     "Il mio stile"), oppure "Salta per ora".
  * Ogni scelta si salva subito; tutto si può cambiare dopo in "Lettura" e "Il mio stile".
- * Alla fine `settings.onboardingDone` diventa true e si va alla libreria.
+ * Alla fine `settings.onboardingDone` diventa true e si va alla chat (pagina principale).
  */
 import { useEffect, useRef, useState, type DragEvent, type ReactNode, type RefObject } from 'react';
 import { isBackendConfigured, learnFromFiles } from '../../api/backend-client';
@@ -40,7 +40,7 @@ export function OnboardingPage() {
 
   const finish = () => {
     updateSettings({ onboardingDone: true });
-    navigate({ page: 'library' });
+    navigate({ page: 'chat' });
   };
 
   if (step === 0) return <Welcome onStart={() => setStep(1)} />;

@@ -20,6 +20,7 @@ import { schemaRepository } from '../../repositories/schema-repository';
 import { styleProfileRepository } from '../../repositories/style-repository';
 import { createManualSchema } from '../../services/offline-draft';
 import { newId } from '../../services/schema-ops';
+import { SubjectPicker } from '../common/SubjectPicker';
 import { Button, Card } from '../common/ui';
 import { TypeChooser } from '../editors/TypePicker';
 import type { SelectableParagraph, SelectionMode } from './PdfSelector';
@@ -300,7 +301,7 @@ export function PdfImporter({ documentId }: { documentId?: string }) {
           mode: aiMode,
         });
         schema.collection = { id: collectionId, title: bookTitle, index: i + 1, total: sections.length };
-        await schemaRepository.create(schema, 'ai');
+        await schemaRepository.create(schema, 'ai', settings.lastSubjectId);
         results.push({ title: sec.title, id: schema.id });
       } catch (err) {
         results.push({ title: sec.title, error: (err as Error).message });
@@ -314,7 +315,7 @@ export function PdfImporter({ documentId }: { documentId?: string }) {
   // ---------------------------------------------------------------------
   // Testo scritto o incollato: controllo ortografico e correzione con l'AI
   // ---------------------------------------------------------------------
-  const { settings } = useSettings();
+  const { settings, updateSettings } = useSettings();
   const [correcting, setCorrecting] = useState(false);
   const [correction, setCorrection] = useState<{ before: string; changes: WordChange[] } | null>(null);
   const [correctError, setCorrectError] = useState<string | null>(null);
@@ -395,7 +396,7 @@ export function PdfImporter({ documentId }: { documentId?: string }) {
         schemaType,
         mode: aiMode,
       });
-      await schemaRepository.create(schema, 'ai');
+      await schemaRepository.create(schema, 'ai', settings.lastSubjectId);
       navigate({ page: 'editor', schemaId: schema.id });
     } catch (err) {
       setNotice(null);
@@ -410,7 +411,7 @@ export function PdfImporter({ documentId }: { documentId?: string }) {
     if (!chosen.length || !schemaType) return;
     const profile = await styleProfileRepository.getActive();
     const schema = createManualSchema(chosen, { title: title.trim() || 'Nuovo schema', schemaType, sourceDocumentId: sourceId, styleProfileId: profile.id });
-    await schemaRepository.create(schema, 'offline_draft');
+    await schemaRepository.create(schema, 'offline_draft', settings.lastSubjectId);
     navigate({ page: 'editor', schemaId: schema.id });
   };
 
@@ -595,6 +596,10 @@ export function PdfImporter({ documentId }: { documentId?: string }) {
             </div>
             <div className="flex flex-wrap items-end gap-3">
               {schemaType && <TypeChooser id="new-schema-type" label="Tipo di schema" value={schemaType} onChange={setSchemaType} />}
+              <label className="flex flex-col gap-1">
+                <span className="text-sm font-semibold">Materia</span>
+                <SubjectPicker id="new-schema-subject" value={settings.lastSubjectId} onChange={(id) => updateSettings({ lastSubjectId: id })} />
+              </label>
               <div role="radiogroup" aria-label="Quanto deve fare l'AI" className="flex flex-wrap gap-2">
                 <ModeButton active={aiMode === 'draft'} onClick={() => setAiMode('draft')} icon="✨" label="Bozza completa" />
                 {/* Modalità "assistenza alla costruzione": per ora visibile ma non attiva, va discussa nel gruppo prima di provarla */}

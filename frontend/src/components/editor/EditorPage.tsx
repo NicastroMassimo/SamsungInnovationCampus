@@ -7,11 +7,13 @@
  * "Salva e insegna al mio stile" manda lo schema corretto al backend, che lo
  * trasforma in esempi del profilo: dalla generazione successiva l'AI li vede per primi.
  */
+import { useLiveQuery } from 'dexie-react-hooks';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { learnFromCorrection } from '../../api/backend-client';
 import { getSchemaType } from '../../domain/catalog';
 import { navigate } from '../../hooks/useHashRoute';
 import { useSchemaEditor, type SaveStatus } from '../../hooks/useSchemaEditor';
+import { schemaRepository } from '../../repositories/schema-repository';
 import { styleProfileRepository } from '../../repositories/style-repository';
 import { countCorrections, totalCorrections } from '../../services/correction-stats';
 import { exportDocx, exportJson } from '../../services/export';
@@ -19,6 +21,7 @@ import { addChild, insertLine, setBackground, setCellText, setSchemaType, setTit
 import { type CanvasExporter } from '../editors/CanvasEditor';
 import { BACKGROUNDS, Swatches } from '../editors/controls';
 import { EditableText } from '../common/EditableText';
+import { SubjectPicker } from '../common/SubjectPicker';
 import { Button, Toast } from '../common/ui';
 import { SchemaView } from '../editors/SchemaView';
 import { SourcePanel } from '../editors/SourcePanel';
@@ -35,6 +38,8 @@ export function EditorPage({ schemaId }: { schemaId: string }) {
   const { editor, notFound } = useSchemaEditor(schemaId);
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [showSource, setShowSource] = useState(true);
+  // La materia sta nel record salvato (non nello StudySchema): si legge e si cambia da lì
+  const subjectId = useLiveQuery(async () => (await schemaRepository.get(schemaId))?.subjectId, [schemaId]);
   const [toast, setToast] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const exporter = useRef<CanvasExporter | null>(null);
@@ -195,6 +200,7 @@ export function EditorPage({ schemaId }: { schemaId: string }) {
       {/* Barra strumenti */}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-line bg-surface px-4 py-3 print:hidden">
         <TypeChooser value={schema.schemaType} onChange={(id) => apply(setSchemaType(id))} />
+        <SubjectPicker id="editor-subject" label="Materia dello schema" value={subjectId} onChange={(id) => void schemaRepository.setSubject(schemaId, id)} />
         <span className="rounded-full bg-surface-2 px-3 py-1 text-sm">
           {schema.mode === 'assist' ? '🖍 Costruisci tu: suggerimenti nel testo' : '✨ Bozza completa dell’AI'}
         </span>

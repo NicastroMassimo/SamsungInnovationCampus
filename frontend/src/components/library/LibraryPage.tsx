@@ -1,5 +1,6 @@
 /**
- * LIBRERIA: elenco degli schemi e dei PDF salvati sul dispositivo.
+ * LIBRERIA / MATERIA: gli schemi salvati sul dispositivo, tutti o di una sola materia.
+ * "Tutte le materie" mostra anche la galleria dei tipi e i PDF caricati.
  * `useLiveQuery` (Dexie) aggiorna la lista da sola quando i dati cambiano.
  */
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -11,7 +12,11 @@ import { schemaRepository } from '../../repositories/schema-repository';
 import { installDemoSchema } from '../../services/demo-loader';
 import { newId } from '../../services/schema-ops';
 import { getSchemaType } from '../../domain/catalog';
+import { NO_SUBJECT } from '../../domain/subject';
+import { useSettings } from '../../hooks/useSettings';
 import type { SchemaRecord } from '../../repositories/db';
+import { subjectRepository } from '../../repositories/subject-repository';
+import { SubjectPicker } from '../common/SubjectPicker';
 import { Button, Card, Toast } from '../common/ui';
 import { TypeGallery } from './TypeGallery';
 
@@ -34,9 +39,20 @@ function groupCollections(records: SchemaRecord[]): [string, SchemaRecord[]][] {
 
 const formatDate = (iso: string) => new Date(iso).toLocaleString('it-IT', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
 
-export function LibraryPage() {
-  const schemas = useLiveQuery(() => schemaRepository.list(), []);
+export function LibraryPage({ subjectId }: { subjectId?: string }) {
+  const allSchemas = useLiveQuery(() => schemaRepository.list(), []);
+  const subjects = useLiveQuery(() => subjectRepository.list(), []);
   const documents = useLiveQuery(() => documentRepository.list(), []);
+  const { updateSettings } = useSettings();
+  const subject = subjects?.find((x) => x.id === subjectId);
+  const known = (id?: string) => !!id && !!subjects?.some((x) => x.id === id);
+  // Tutti, quelli di una materia, o quelli senza materia (anche se la loro materia è stata cancellata)
+  const schemas =
+    allSchemas && subjects
+      ? allSchemas.filter((r) => (!subjectId ? true : subjectId === NO_SUBJECT ? !known(r.subjectId) : r.subjectId === subjectId))
+      : undefined;
+  const inSubject = subject ? subject.id : undefined;
+  const title = subjectId === NO_SUBJECT ? 'Senza materia' : subject ? subject.name : subjectId ? 'Materia non trovata' : 'Tutte le materie';
   const fileInput = useRef<HTMLInputElement>(null);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -55,7 +71,7 @@ export function LibraryPage() {
       // Nuovo id per non sovrascrivere uno schema già presente
       const exists = await schemaRepository.get(parsed.schema.id);
       const schema = exists ? { ...parsed.schema, id: newId('schema') } : parsed.schema;
-      await schemaRepository.create(schema, 'import');
+      await schemaRepository.create(schema, 'import', inSubject);
       navigate({ page: 'editor', schemaId: schema.id });
     } catch {
       showToast('Il file non è un JSON valido.');
@@ -72,6 +88,23 @@ export function LibraryPage() {
     URL.revokeObjectURL(url);
   };
 
+  /** La chat parte con questa materia già scelta. */
+  const newInSubject = () => {
+    updateSettings({ lastSubjectId: inSubject });
+    navigate({ page: 'chat' });
+  };
+  const renameSubject = async () => {
+    if (!subject) return;
+    const name = window.prompt('Nuovo nome della materia:', subject.name)?.trim();
+    if (name) await subjectRepository.save({ ...subject, name });
+  };
+  const deleteSubject = async () => {
+    if (!subject) return;
+    if (!window.confirm(`Eliminare la materia "${subject.name}"? I suoi schemi non vengono cancellati: passano in "Senza materia".`)) return;
+    await subjectRepository.delete(subject.id);
+    navigate({ page: 'library' });
+  };
+
   const deleteSchema = async (record: SchemaRecord) => {
     if (window.confirm(`Eliminare lo schema "${record.title}"? L'operazione non si può annullare.`)) await schemaRepository.delete(record.id);
   };
@@ -79,13 +112,25 @@ export function LibraryPage() {
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-8">
       <header className="flex flex-col gap-4">
-        <h1 className="text-3xl font-semibold">I miei schemi</h1>
+        <h1 className="flex items-center gap-3 text-3xl font-semibold">
+          {subject && <span aria-hidden="true" className="h-4 w-4 rounded-full" style={{ background: subject.color }} />}
+          {title}
+        </h1>
         <div className="flex flex-wrap gap-3">
-          <Button variant="primary" onClick={() => navigate({ page: 'import' })}>
-            📄 Nuovo schema da PDF o testo
+          <Button variant="primary" onClick={newInSubject}>
+            ＋ {subject ? 'Nuovo schema in questa materia' : 'Nuovo schema'}
           </Button>
-          <Button onClick={openDemo}>⭐ Apri lo schema di esempio</Button>
+          <Button onClick={() => navigate({ page: 'import' })}>📄 Selezione avanzata da PDF</Button>
+          {!subjectId && <Button onClick={openDemo}>⭐ Apri lo schema di esempio</Button>}
           <Button onClick={() => fileInput.current?.click()}>⬆ Importa JSON</Button>
+          {subject && (
+            <>
+              <Button onClick={() => void renameSubject()}>Rinomina materia</Button>
+              <Button variant="danger" onClick={() => void deleteSubject()}>
+                Elimina materia
+              </Button>
+            </>
+          )}
           <input
             ref={fileInput}
             type="file"
@@ -108,8 +153,8 @@ export function LibraryPage() {
           <p className="text-ink-soft">Caricamento…</p>
         ) : schemas.length === 0 ? (
           <Card className="text-center">
-            <p className="mb-2 text-xl">Non hai ancora nessuno schema.</p>
-            <p className="text-ink-soft">Carica un PDF del tuo libro, oppure apri lo schema di esempio per provare l’app.</p>
+            <p className="mb-2 text-xl">{subjectId ? 'Qui non c’è ancora nessuno schema.' : 'Non hai ancora nessuno schema.'}</p>
+            <p className="text-ink-soft">Incolla un testo o allega un PDF nella chat: lo schema arriverà qui.</p>
           </Card>
         ) : (
           <div className="flex flex-col gap-4">
@@ -154,6 +199,13 @@ export function LibraryPage() {
                         {getSchemaType(s.current.schemaType).name} · {ORIGIN_LABEL[s.origin]} · {s.current.elements.length} elementi · modificato il{' '}
                         {formatDate(s.updatedAt)}
                       </p>
+                      <SubjectPicker
+                        id={`materia-${s.id}`}
+                        label={`Materia di ${s.title}`}
+                        value={s.subjectId}
+                        onChange={(id) => void schemaRepository.setSubject(s.id, id)}
+                        className="self-start text-sm"
+                      />
                       <div className="mt-auto flex flex-wrap gap-2">
                         <Button variant="primary" className="min-h-9 px-3 py-1" onClick={() => navigate({ page: 'editor', schemaId: s.id })}>
                           Apri
@@ -178,39 +230,41 @@ export function LibraryPage() {
         )}
       </section>
 
-      <TypeGallery />
+      {!subjectId && <TypeGallery />}
 
-      <section aria-labelledby="doc-title" className="flex flex-col gap-3">
-        <h2 id="doc-title" className="text-2xl font-semibold">
-          I miei PDF
-        </h2>
-        {documents && documents.length > 0 ? (
-          <ul className="flex flex-col gap-2">
-            {documents.map((d) => (
-              <li key={d.id} className="flex flex-wrap items-center gap-3 rounded-lg border border-line bg-surface px-4 py-3">
-                <span className="font-semibold">📄 {d.name}</span>
-                <span className="text-sm text-ink-soft">
-                  {d.pageCount} pagine · {(d.sizeBytes / 1024 / 1024).toFixed(1)} MB
-                </span>
-                <div className="ml-auto flex gap-2">
-                  <Button className="min-h-9 px-3 py-1" onClick={() => navigate({ page: 'import', documentId: d.id })}>
-                    Crea schema
-                  </Button>
-                  <Button
-                    variant="danger"
-                    className="min-h-9 px-3 py-1"
-                    onClick={() => window.confirm(`Eliminare "${d.name}" dal dispositivo?`) && documentRepository.delete(d.id)}
-                  >
-                    Elimina
-                  </Button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="text-ink-soft">Nessun PDF caricato.</p>
-        )}
-      </section>
+      {!subjectId && (
+        <section aria-labelledby="doc-title" className="flex flex-col gap-3">
+          <h2 id="doc-title" className="text-2xl font-semibold">
+            I miei PDF
+          </h2>
+          {documents && documents.length > 0 ? (
+            <ul className="flex flex-col gap-2">
+              {documents.map((d) => (
+                <li key={d.id} className="flex flex-wrap items-center gap-3 rounded-lg border border-line bg-surface px-4 py-3">
+                  <span className="font-semibold">📄 {d.name}</span>
+                  <span className="text-sm text-ink-soft">
+                    {d.pageCount} pagine · {(d.sizeBytes / 1024 / 1024).toFixed(1)} MB
+                  </span>
+                  <div className="ml-auto flex gap-2">
+                    <Button className="min-h-9 px-3 py-1" onClick={() => navigate({ page: 'import', documentId: d.id })}>
+                      Crea schema
+                    </Button>
+                    <Button
+                      variant="danger"
+                      className="min-h-9 px-3 py-1"
+                      onClick={() => window.confirm(`Eliminare "${d.name}" dal dispositivo?`) && documentRepository.delete(d.id)}
+                    >
+                      Elimina
+                    </Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-ink-soft">Nessun PDF caricato.</p>
+          )}
+        </section>
+      )}
       <Toast message={toast} />
     </div>
   );

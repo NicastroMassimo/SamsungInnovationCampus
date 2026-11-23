@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { ChatPage } from './components/chat/ChatPage';
 import { AppLayout } from './components/layout/AppLayout';
 import { EditorPage } from './components/editor/EditorPage';
 import { LibraryPage } from './components/library/LibraryPage';
@@ -37,7 +38,8 @@ export default function App() {
 
   return (
     <AppLayout route={route}>
-      {route.page === 'library' && <LibraryPage />}
+      {route.page === 'chat' && <ChatPage />}
+      {route.page === 'library' && <LibraryPage key={route.subjectId ?? 'tutte'} subjectId={route.subjectId} />}
       {route.page === 'editor' && <EditorPage key={route.schemaId} schemaId={route.schemaId} />}
       {route.page === 'import' && <PdfImporter key={route.documentId ?? 'new'} documentId={route.documentId} />}
       {route.page === 'settings' && <SettingsPage />}

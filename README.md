@@ -115,11 +115,13 @@ SamsungInnovationCampus/
 │       ├── hooks/                              # useSchemaEditor (stato, annulla, autosalvataggio), useSettings, ...
 │       └── components/
 │           ├── editors/                        # TextEditor · CanvasEditor · TableEditor · RichLine · TextFormatBar · TypeChooser
+│           ├── chat/ChatPage.tsx               # Pagina principale: chat che crea uno schema per richiesta (docs/Progetto_UI_DSA-1.pdf)
+│           ├── layout/                         # Barra laterale (materie, mappe recenti) + intestazione
 │           ├── onboarding/                     # Presentazione iniziale (4 schermate, da docs/Progetto_UI_DSA.pdf)
-│           ├── library/                        # Libreria + TypeGallery (galleria dei 17 tipi)
+│           ├── library/                        # Schemi di una materia o di tutte + TypeGallery (galleria dei 17 tipi)
 │           ├── style/StylePage.tsx             # "Il mio stile": schemi caricati, 3 proposte, descrizione, esporta/importa
-│           ├── pdf/PdfImporter.tsx             # "Nuovo schema": PDF o testo incollato, correzione, suddivisione, generazione
-│           └── editor/ · settings/ · layout/ · common/
+│           ├── pdf/PdfImporter.tsx             # "Selezione avanzata": pagine e paragrafi del PDF, parole chiave, correzione, suddivisione
+│           └── editor/ · settings/ · common/
 │
 ├── backend/                                    # FastAPI (Elio), senza stato
 │   ├── app/
@@ -167,8 +169,8 @@ Le quattro fasi dell'app, con il punto del codice dove avviene ciascun passaggio
 1. **Insegnare lo stile** — [`StylePage.tsx`](frontend/src/components/style/StylePage.tsx)
    `UploadCard.upload` → `learnFromFiles` → `learn_from_files` ([`routes.py`](backend/app/api/routes.py)) → `examples_from_files` ([`examples.py`](backend/app/style/examples.py)): con testo `schema_layout` + `align` + `elements_from_lines`; con immagini `transcribe_images` (Gemini). Il risultato torna al browser → `mergeExamples` → `styleProfileRepository.save`.
    Poi `analyzeStyle` → `analyze_style`, `previewStyle` → `style_preview` → `_generate`, `styleFromDescription` → `style_from_description`.
-2. **Creare uno schema** — [`PdfImporter.tsx`](frontend/src/components/pdf/PdfImporter.tsx)
-   Testo da `extractPdfText` (PDF.js, nel browser) o incollato (`correctText` → `spelling.correct_text`). Per i testi lunghi `suggestSections` → `suggest_sections`.
+2. **Creare uno schema** — dalla chat ([`useChat.tsx`](frontend/src/hooks/useChat.tsx)): `send` → testo incollato (`paragraphsFromText`) o PDF intero (`extractPdfText`, salvato tra i documenti) → `generateSchema` → `schemaRepository.create(schema, 'ai', subjectId)`. Oppure dalla selezione avanzata ([`PdfImporter.tsx`](frontend/src/components/pdf/PdfImporter.tsx)):
+   testo da `extractPdfText` (PDF.js, nel browser) o incollato (`correctText` → `spelling.correct_text`). Per i testi lunghi `suggestSections` → `suggest_sections`.
    `createSchema` / `generateSections` → `generateSchema` → `_generate`: `choose_examples` (correzioni prima, poi schemi caricati, max 10) → `measure` → `generate_elements` (Gemini) → `raw_to_elements` → `build_schema` → `apply_layout_style`. Il risultato è validato con Zod e salvato con `schemaRepository.create`.
 3. **Correggere** — [`EditorPage.tsx`](frontend/src/components/editor/EditorPage.tsx)
    Solo nel browser: `useSchemaEditor` (stato, annulla, autosalvataggio) e le operazioni di `schema-ops.ts` / `rich-text.ts`.
@@ -228,10 +230,18 @@ Chi apre l'app per la prima volta viene accompagnato in quattro schermate:
 
 Tutto si può cambiare dopo, e la presentazione si può rivedere dalla pagina *Lettura*. Il disegno originale è in [`docs/Progetto_UI_DSA.pdf`](docs/Progetto_UI_DSA.pdf).
 
-### 1. La libreria e la galleria dei tipi
-La schermata iniziale raccoglie gli schemi dello studente. Quelli nati dallo stesso libro stanno insieme, nell'ordine dei capitoli. Da qui si crea un nuovo schema o si apre lo schema di esempio.
+### 1. La chat e le materie
+La pagina principale è una **chat**: «Quale documento schematizziamo?». Lo studente **incolla un testo** o **allega un PDF**, sceglie la **materia** e il **suo modello** (il suo stile), e invia. Ogni richiesta diventa **uno schema**: nella conversazione compare un'anteprima con **«Apri e modifica»**, e lo schema si corregge nell'editor come sempre. Due pulsanti «Prova con» riempiono la casella con un testo di esempio. Se il server non risponde, l'app lo dice e propone «Riprova» o «Costruiscilo a mano». Il disegno originale è in [`docs/Progetto_UI_DSA-1.pdf`](docs/Progetto_UI_DSA-1.pdf).
 
-Sotto c'è la **galleria dei 17 tipi di schema**: per ognuno un esempio disegnato su un argomento di scuola qualunque (il ciclo dell'acqua, la cellula, il Sistema solare…) e il pulsante **"Prova a modificarlo"**, per toccarlo con mano senza rovinare niente.
+A sinistra la **barra laterale** raccoglie:
+- **Nuovo schema**;
+- le **materie**: cartelle con un colore, che si creano con «+ Nuova»;
+- le **mappe recenti**;
+- **Impostazioni e stile**.
+
+Aprendo una materia si vedono i suoi schemi; ogni schema si sposta di materia con un menu, anche dall'editor. Eliminare una materia non cancella i suoi schemi.
+
+**Tutte le materie** mostra tutti gli schemi (quelli nati dallo stesso libro stanno insieme, nell'ordine dei capitoli), lo schema di esempio, i PDF caricati e la **galleria dei 17 tipi di schema**: per ognuno un esempio disegnato su un argomento di scuola qualunque (il ciclo dell'acqua, la cellula, il Sistema solare…) e il pulsante **"Prova a modificarlo"**, per toccarlo con mano senza rovinare niente.
 
 ![Libreria](docs/images/00-libreria.png)
 
@@ -245,8 +255,8 @@ Nella pagina **"Il mio stile"** carica alcuni suoi schemi già fatti, ciascuno c
 
 Il tipo scelto vale da lì in poi per tutti i suoi schemi; si può comunque cambiare per un singolo schema con "Cambia". Su uno stesso dispositivo possono lavorare più studenti, ognuno con il proprio stile.
 
-### 3. Si sceglie il testo da studiare
-In **"Nuovo schema"** ci sono due strade:
+### 3. Selezione avanzata del testo
+La chat usa sempre tutto il testo o tutto il PDF. Per scegliere con precisione cosa schematizzare c'è **«Selezione avanzata»** (dalla chat o da una materia), con due strade:
 - **1a. Carica un PDF.** Lo studente vede le pagine vere del suo libro e clicca sui paragrafi che gli interessano; con **"📑 Seleziona capitolo"** prende un intero capitolo in un colpo solo. Può anche evidenziare le parole importanti, come con un evidenziatore.
 - **1b. Oppure incolla il testo.** È la strada preferita da Maria. Mentre scrive, **"Correggi mentre scrivo"** sistema le parole sbagliate appena finite, con "annulla" accanto; **"✓ Correggi gli errori"** corregge tutto in una volta. La correzione è gratuita e non usa l'Intelligenza Artificiale.
 
@@ -293,6 +303,7 @@ L'app si adatta allo schermo. Dal browser si installa come una normale app: "Ins
 | Dati solo nel browser, con esportazione e importazione dello stile | ✅ Fatto il 15/11 |
 | App online (frontend su Vercel, backend su Render) | ✅ Fatto |
 | Presentazione iniziale per i nuovi utenti (dal progetto grafico) | ✅ Fatta il 22/11; da provare con uno studente nuovo. Nome dell'app da decidere |
+| Chat come pagina principale, materie (cartelle) e barra laterale | ✅ Fatte il 22/11; da provare con Maria |
 | Conteggio dei costi per operazione | ✅ Attivo; una giornata di prove intensa è costata 1,09 € |
 | Modalità "Suggerimenti, costruisco io" | ⏸ Disattivata: da discutere prima di provarla |
 | Prova con gli schemi a immagini dell'amica di Valentina | ⏳ Da fare |

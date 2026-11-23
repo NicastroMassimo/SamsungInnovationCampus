@@ -10,7 +10,9 @@ export interface SchemaRepository {
   list(): Promise<SchemaRecord[]>;
   get(id: string): Promise<SchemaRecord | undefined>;
   /** Crea un nuovo record: lo schema passato diventa anche `initialAiSchema`. */
-  create(schema: StudySchema, origin: SchemaRecord['origin']): Promise<SchemaRecord>;
+  create(schema: StudySchema, origin: SchemaRecord['origin'], subjectId?: string): Promise<SchemaRecord>;
+  /** Sposta lo schema in un'altra materia (undefined = "Senza materia"). */
+  setSubject(id: string, subjectId: string | undefined): Promise<void>;
   /** Salva la versione corrente (autosalvataggio) senza toccare `initialAiSchema`. */
   saveCurrent(schema: StudySchema): Promise<void>;
   /** Dopo il "Salva e aggiorna il mio stile": la versione corrente diventa la nuova base del diff. */
@@ -29,8 +31,9 @@ export class DexieSchemaRepository implements SchemaRepository {
     return this.database.schemas.get(id);
   }
 
-  async create(schema: StudySchema, origin: SchemaRecord['origin']) {
+  async create(schema: StudySchema, origin: SchemaRecord['origin'], subjectId?: string) {
     const record: SchemaRecord = {
+      ...(subjectId ? { subjectId } : {}),
       id: schema.id,
       title: schema.title,
       createdAt: schema.createdAt,
@@ -56,6 +59,11 @@ export class DexieSchemaRepository implements SchemaRepository {
     const record = await this.database.schemas.get(id);
     if (!record) return;
     await this.database.schemas.update(id, { initialAiSchema: structuredClone(record.current) });
+  }
+
+  async setSubject(id: string, subjectId: string | undefined) {
+    // Dexie: un campo impostato a undefined viene tolto dal record
+    await this.database.schemas.update(id, { subjectId });
   }
 
   async delete(id: string) {

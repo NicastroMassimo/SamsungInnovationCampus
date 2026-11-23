@@ -25,6 +25,8 @@ export interface AppSettings {
   reduceMotion: boolean;
   /** Presentazione iniziale (benvenuto, lettura, tipo di schema, esempi) completata o saltata. */
   onboardingDone: boolean;
+  /** Ultima materia scelta per i nuovi schemi (chat e selezione avanzata). */
+  lastSubjectId?: string;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
