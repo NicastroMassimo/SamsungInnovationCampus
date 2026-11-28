@@ -6,6 +6,7 @@
  * È sempre uguale in tutte le pagine (prevedibilità).
  */
 import { useLiveQuery } from 'dexie-react-hooks';
+import { APP_NAME } from '../../domain/app-info';
 import { useState } from 'react';
 import { NO_SUBJECT, SUBJECT_COLORS, type Subject } from '../../domain/subject';
 import { navigate, type Route } from '../../hooks/useHashRoute';
@@ -14,7 +15,7 @@ import { conversationRepository } from '../../repositories/conversation-reposito
 import { schemaRepository } from '../../repositories/schema-repository';
 import { subjectRepository } from '../../repositories/subject-repository';
 
-export const APP_NAME = 'Schemi DSA';
+
 const RECENT = 5;
 
 export function Sidebar({ route, onNavigate, onClose }: { route: Route; onNavigate: () => void; onClose?: () => void }) {

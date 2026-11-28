@@ -1,7 +1,7 @@
 /** Casella di testo ricco: scrivendo, il cursore resta dopo l'ultima lettera scritta. */
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { useState } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getOffsets, setOffsets } from '../../../services/rich-text';
 import { RichLine } from '../RichLine';
 
@@ -42,6 +42,23 @@ describe('RichLine', () => {
     expect(box.textContent).toBe('NuovoEff');
     act(() => update('NuovoEff'));
     expect(getOffsets(box)).toEqual({ start: 8, end: 8 });
+  });
+
+  it('Annulla mentre si scrive riporta davvero il testo di prima (anche se è "vecchio")', () => {
+    vi.useFakeTimers();
+    try {
+      const { getByRole } = render(<LaggingBox />);
+      const box = getByRole('textbox');
+      act(() => box.focus());
+      act(() => type(box, 'NuovoE'));
+      act(() => update('NuovoE'));
+      // Annulla: torna "Nuovo", e dopo non arriva nessun testo più nuovo
+      act(() => update('Nuovo'));
+      act(() => vi.advanceTimersByTime(400));
+      expect(box.textContent).toBe('Nuovo');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('un cambio da fuori (es. Annulla) si vede subito', () => {

@@ -241,6 +241,7 @@ i {
 
 /* Esportazione delle mappe (immagine, PDF, Word): niente pallini per collegare né maniglie */
 .exporting .react-flow__handle,
-.exporting .react-flow__resize-control {
+.exporting .react-flow__resize-control,
+.exporting .canvas-plus {
   display: none !important;
 }

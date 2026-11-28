@@ -11,6 +11,10 @@
  *    senza ridisegnarla: così il cursore non salta;
  *  - quando il testo cambia da fuori (annulla, un pulsante della barra...), la casella
  *    viene ridisegnata e il cursore rimesso dov'era;
+ *  - mentre si scrive, chi usa la casella può ridisegnarla ancora con un testo "in ritardo"
+ *    (quello di una lettera fa: succede sulla tela). Quel testo non si mostra, altrimenti il
+ *    cursore tornerebbe indietro e le lettere uscirebbero al contrario; se però il testo nuovo
+ *    non arriva subito, era un cambio vero (es. Annulla) e si mostra;
  *  - incollare inserisce solo testo semplice (niente formati strani da altri programmi);
  *  - il TAB e gli "a capo" sono caratteri del testo (la casella usa `white-space: pre-wrap`).
  */
@@ -63,6 +67,19 @@ export function RichLine({
   onShortcut,
 }: Props) {
   const ref = useRef<HTMLDivElement>(null);
+  /** I testi passati da questa casella mentre si scrive, dal più vecchio (servono a riconoscere quelli in ritardo). */
+  const typed = useRef<string[]>([]);
+  const latest = useRef({ text, marks });
+  latest.current = { text, marks };
+
+  const redraw = (el: HTMLDivElement, t: string, m: TextMark[]) => {
+    const caret = document.activeElement === el ? getOffsets(el) : null;
+    el.innerHTML = toHtml(t, m, unit);
+    if (caret) setOffsets(el, Math.min(caret.start, t.length), Math.min(caret.end, t.length));
+  };
+  const remember = (t: string) => {
+    if (typed.current[typed.current.length - 1] !== t) typed.current = [...typed.current, t].slice(-50);
+  };
 
   // Ridisegna solo se la casella non mostra già questo testo con questi formati
   useLayoutEffect(() => {
@@ -70,16 +87,33 @@ export function RichLine({
     if (!el) return;
     const shown = fromDom(el);
     if (shown.text === text && sameMarks(shown.marks, marks)) return;
-    const caret = document.activeElement === el ? getOffsets(el) : null;
-    el.innerHTML = toHtml(text, marks, unit);
-    if (caret) setOffsets(el, Math.min(caret.start, text.length), Math.min(caret.end, text.length));
+    const stale =
+      document.activeElement === el && typed.current.includes(text) && typed.current.indexOf(text) < typed.current.lastIndexOf(shown.text);
+    if (!stale) {
+      redraw(el, text, marks);
+      return;
+    }
+    // Testo in ritardo: si aspetta un attimo quello nuovo; se non arriva era un cambio vero (es. Annulla)
+    const timer = setTimeout(() => {
+      const now = fromDom(el);
+      const want = latest.current;
+      if (now.text !== want.text || !sameMarks(now.marks, want.marks)) redraw(el, want.text, want.marks);
+    }, 300);
+    return () => clearTimeout(timer);
   });
 
   useLayoutEffect(() => {
-    if (autoFocus && ref.current) {
-      ref.current.focus();
-      setOffsets(ref.current, text.length);
-    }
+    const el = ref.current;
+    if (!autoFocus || !el) return;
+    const focusAtEnd = () => {
+      el.focus();
+      setOffsets(el, fromDom(el).text.length);
+    };
+    focusAtEnd();
+    // Sulla tela il clic che apre la casella fa poi prendere il fuoco al riquadro o al pulsante "+":
+    // subito dopo lo si riporta qui, così si può scrivere senza cliccare di nuovo
+    const timer = setTimeout(() => document.activeElement !== el && focusAtEnd(), 0);
+    return () => clearTimeout(timer);
     // solo all'apertura
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -100,6 +134,7 @@ export function RichLine({
     const nextMarks = adjustMarks(current.text, next, current.marks) ?? [];
     el.innerHTML = toHtml(next, nextMarks, unit);
     setOffsets(el, sel.start + insert.length);
+    remember(next);
     onChange?.(next, nextMarks);
   };
 
@@ -123,6 +158,7 @@ export function RichLine({
         if (!el) return;
         // Se il browser ha messo "a capo" con <div> o <br>, rileggendo diventano caratteri di testo
         const { text: t, marks: m } = fromDom(el);
+        remember(t);
         onChange?.(t, m);
       }}
       onPaste={(e) => {
@@ -150,7 +186,11 @@ export function RichLine({
       onKeyUp={report}
       onMouseUp={report}
       onSelect={report}
-      onFocus={onFocus}
+      onFocus={() => {
+        // Si ricomincia a contare da quello che si vede ora
+        typed.current = ref.current ? [fromDom(ref.current).text] : [];
+        onFocus?.();
+      }}
       onBlur={onBlur}
     />
   );

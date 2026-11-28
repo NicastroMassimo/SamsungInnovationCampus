@@ -14,7 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .api.routes import router
 from .config import get_settings
 
-app = FastAPI(title="Schemi DSA — backend")
+app = FastAPI(title="marIA — backend")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=get_settings().cors_origins,

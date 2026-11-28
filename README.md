@@ -1,4 +1,4 @@
-# Schemi DSA — Studio Attivo
+# marIA — I tuoi appunti, organizzati a modo tuo
 
 **Samsung Innovation Campus 2026 · Gruppo 5** — Elio Torraj, Massimo Nicastro, Valentina Mandolfo, Davide Malloggi
 Tema: *Tecnologia per l'inclusione* — apprendimento inclusivo per studenti con DSA.
@@ -224,7 +224,7 @@ C'è però un rovescio della medaglia. Se si cancellano i dati del browser o si 
 
 ### 0. La prima volta: la presentazione
 Chi apre l'app per la prima volta viene accompagnato in quattro schermate:
-- **benvenuto**;
+- **benvenuto**, con un carosello che racconta il problema e cosa fa l'app (immagini e brevi animazioni dell'app vera; si sfoglia a mano);
 - **comfort di lettura:** sfondo, carattere e spaziatura, provati subito su un testo di esempio;
 - **il tuo modo di imparare:** tutti i 17 tipi di schema, ciascuno con un esempio, per scegliere il proprio;
 - **insegna all'app il tuo stile:** si caricano una o più coppie *testo + schema già fatto*, oppure si preme **Salta per ora**.
@@ -271,8 +271,9 @@ La chat usa sempre tutto il testo o tutto il PDF. Per scegliere con precisione c
 ### 4. Lo schema arriva nel suo stile, e si corregge come un foglio Word
 I tipi disponibili sono molti: pagina a rientri, elenchi puntati e numerati, schemi a graffe, appunti Cornell, mappe mentali e concettuali, alberi, diagrammi di flusso, lisca di pesce, cicli, processi a passi, linee del tempo, tabelle, tela libera e insiemi.
 - Chi usa la **pagina a rientri** scrive direttamente sul foglio: Invio per andare a capo, Tab per rientrare. Le righe si spostano trascinandole.
-- Chi usa una **mappa** sposta, collega, colora e ingrandisce i riquadri con le dita o il mouse. "✦ Sistema la mappa" li rimette in ordine.
-- In **ogni tipo** c'è la barra "Testo": carattere, grassetto/corsivo/sottolineato, dimensione, allineamento e colore. **Senza selezionare niente vale per tutto lo schema**; con alcune righe (o riquadri) selezionati vale per quelli; con una parola o lettera selezionata solo per quella, come in Word.
+- Chi usa una **mappa** sposta, collega, colora e ingrandisce i riquadri con le dita o il mouse. I comandi compaiono **solo sul riquadro toccato**: sopra di lui una barra piccola (testo, colori, forma, ⋯) e ai lati due **"+"** per un nuovo ramo. In basso sulla tela una barra piccola con zoom, annulla, "＋ Aggiungi" e "⋯" (collega, selezione multipla, "✦ Sistema la mappa", colori per ramo).
+- Con **"⛶ Schermo intero"** lo schema prende tutto lo schermo del dispositivo: sulle mappe resta solo la tela, con i comandi sopra.
+- In **ogni tipo** c'è la barra "Testo", compatta: carattere, grassetto/corsivo/sottolineato, e in tendina dimensione, allineamento e colore. **Senza selezionare niente vale per tutto lo schema**; con alcune righe (o riquadri) selezionati vale per quelli; con una parola o lettera selezionata solo per quella, come in Word.
 - **⛶ Schermo intero** apre l'editor su tutto lo schermo; si esce con «✕ Esci da schermo intero» o con Esc.
 - Si possono aggiungere **immagini** dal dispositivo.
 - Il **testo originale** resta accanto, e una parte selezionata si aggiunge allo schema con un clic.

@@ -2,7 +2,7 @@
  * PRESENTAZIONE INIZIALE (onboarding)
  * -----------------------------------
  * Dal progetto grafico in docs/Progetto_UI_DSA.pdf. Quattro schermate:
- *  0. Benvenuto;
+ *  0. Benvenuto, con un carosello sul problema e su cosa fa l'app (`WelcomeCarousel`);
  *  1. Comfort di lettura: sfondo, carattere e spaziatura, con un testo di prova che cambia subito;
  *  2. Il tuo modo di imparare: tutti i 17 tipi di schema, ciascuno con il suo esempio disegnato
  *     dagli editor veri; la scelta diventa il tipo del profilo di stile attivo;
@@ -13,6 +13,7 @@
  */
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { isBackendConfigured } from '../../api/backend-client';
+import { APP_NAME } from '../../domain/app-info';
 import { catalogByFamily, type SchemaTypeInfo } from '../../domain/catalog';
 import { FONT_OPTIONS, THEME_OPTIONS, type FontChoice } from '../../domain/settings';
 import { SpacingSlider } from '../common/SpacingSlider';
@@ -25,8 +26,8 @@ import { createPair, readPair, setPairPart } from '../../services/example-pairs'
 import { SchemaView } from '../editors/SchemaView';
 import { LazyPreview } from '../library/TypeGallery';
 import { Button } from '../common/ui';
+import { WelcomeCarousel } from './WelcomeCarousel';
 
-const APP_NAME = 'Schemi DSA';
 const STEP_TITLES = ['Comfort di lettura', 'Il tuo modo di imparare', 'Il tuo modo di imparare'];
 
 export function OnboardingPage() {
@@ -64,9 +65,12 @@ export function OnboardingPage() {
 
 function Welcome({ onStart }: { onStart: () => void }) {
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center gap-10 bg-paper px-4 text-center text-ink">
-      <h1 className="text-5xl font-bold tracking-tight md:text-6xl">{APP_NAME}</h1>
-      <p className="w-full max-w-2xl rounded-2xl bg-surface-2/60 px-6 py-10 text-xl text-ink-soft">I tuoi appunti, organizzati a modo tuo</p>
+    <div className="flex min-h-screen flex-col items-center justify-center gap-6 bg-paper px-4 py-8 text-center text-ink">
+      <header className="flex flex-col items-center gap-2">
+        <h1 className="text-5xl font-bold tracking-tight md:text-6xl">{APP_NAME}</h1>
+        <p className="text-xl text-ink-soft">I tuoi appunti, organizzati a modo tuo</p>
+      </header>
+      <WelcomeCarousel />
       <Button variant="primary" className="min-w-52 px-10 py-3 text-lg" onClick={onStart}>
         Inizia ora
       </Button>

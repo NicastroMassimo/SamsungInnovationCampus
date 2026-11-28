@@ -64,22 +64,23 @@ export function TableEditor({ schema, apply, readOnly = false }: { schema: Study
   return (
     <div className="flex flex-col gap-3">
       {editable && (
-        <div className="flex flex-wrap gap-2 print:hidden">
+        <div role="toolbar" aria-label="Comandi della tabella" className="flex flex-wrap items-start gap-1 rounded-xl border border-line bg-surface p-2 print:hidden">
           <button
             type="button"
-            className="min-h-10 rounded-lg border border-line bg-surface px-3 font-semibold hover:bg-surface-2"
+            className="min-h-9 rounded-lg border border-line bg-surface px-2 text-sm font-semibold hover:bg-surface-2"
             onClick={() => apply(insertTableLine('row', rows))}
           >
             ＋ Riga
           </button>
           <button
             type="button"
-            className="min-h-10 rounded-lg border border-line bg-surface px-3 font-semibold hover:bg-surface-2"
+            className="min-h-9 rounded-lg border border-line bg-surface px-2 text-sm font-semibold hover:bg-surface-2"
             onClick={() => apply(insertTableLine('col', cols))}
           >
             ＋ Colonna
           </button>
-          <div className="w-full">
+          <span aria-hidden="true" className="mx-1 h-6 w-px self-center bg-line" />
+          <div className="flex flex-col gap-1">
             <TextFormatBar
               looks={looks}
               onChange={format}

@@ -19,7 +19,7 @@ import { countCorrections, totalCorrections } from '../../services/correction-st
 import { exportDocx, exportJson } from '../../services/export';
 import { addChild, insertLine, setBackground, setCellText, setSchemaType, setTitle, tableSize } from '../../services/schema-ops';
 import { type CanvasExporter } from '../editors/CanvasEditor';
-import { BACKGROUNDS, Swatches } from '../editors/controls';
+import { BACKGROUNDS, ColorMenu } from '../editors/controls';
 import { EditableText } from '../common/EditableText';
 import { SubjectPicker } from '../common/SubjectPicker';
 import { Button, Toast } from '../common/ui';
@@ -187,103 +187,135 @@ export function EditorPage({ schemaId }: { schemaId: string }) {
     a.click();
   };
 
-  return (
-    // A schermo intero l'editor copre tutta la finestra (niente barra laterale né intestazione)
-    <div
-      className={fullScreen ? 'fixed inset-0 z-40 flex flex-col gap-3 overflow-y-auto bg-paper p-3 sm:p-4 print:static print:overflow-visible' : 'flex flex-col gap-4'}
-      role={fullScreen ? 'dialog' : undefined}
-      aria-modal={fullScreen ? true : undefined}
-      aria-label={fullScreen ? `Schema a schermo intero: ${schema.title}` : undefined}
+  const history = { undo: editor.undo, redo: editor.redo, canUndo: editor.canUndo, canRedo: editor.canRedo };
+  const isCanvas = type.editor === 'canvas';
+  const sourceShown = showSource && schema.sources.length > 0;
+  const saveLabel = (
+    <span className={`text-sm ${editor.saveStatus === 'error' ? 'text-danger' : 'text-ink-soft'}`} aria-live="polite">
+      {SAVE_LABEL[editor.saveStatus]}
+    </span>
+  );
+  const exportMenu = (
+    <ExportMenu onDocx={downloadDocx} onPng={isCanvas ? downloadPng : undefined} onPrint={printSchema} onJson={() => exportJson(schema)} />
+  );
+  const sourcePanel = sourceShown && (
+    <aside
+      aria-label="Testo originale"
+      className={`overflow-y-auto rounded-xl border border-line bg-surface p-4 print:hidden ${fullScreen ? 'max-h-full' : 'max-h-[80vh] lg:sticky lg:top-0'}`}
     >
-      {/*
-        A schermo intero si vede solo la parte per modificare (barra dello schema + tela/testo):
-        titolo, tipo, sfondo, scarica e "Salva e insegna" tornano quando si esce.
-        Resta solo il pulsante per uscire, piccolo, in alto a destra.
-      */}
-      {fullScreen ? (
-        <div className="flex items-center justify-end gap-3 print:hidden">
-          <span className={`text-sm ${editor.saveStatus === 'error' ? 'text-danger' : 'text-ink-soft'}`} aria-live="polite">
-            {SAVE_LABEL[editor.saveStatus]}
-          </span>
+      <h2 className="mb-2 text-lg font-semibold">Testo originale</h2>
+      <SourcePanel schema={schema} onAdd={addFromSource} />
+    </aside>
+  );
+  const view = (
+    <SchemaView
+      schema={schema}
+      apply={apply}
+      focusedId={focusedId}
+      onFocusChange={setFocusedId}
+      onExporterReady={onExporterReady}
+      history={history}
+      // A schermo intero la tela occupa tutto lo schermo; altrimenti sta nella finestra sotto le barre,
+      // così anche la sua barra in basso si vede senza scorrere la pagina
+      canvasHeight={fullScreen ? '100%' : 'max(26rem, calc(100vh - 19rem))'}
+    />
+  );
+
+  if (fullScreen) {
+    /*
+      Schermo intero: solo lo schema. Due "pillole" in alto: a sinistra uscita + titolo, a destra
+      salvataggio, testo originale, scarica ed esci. Sulle mappe stanno sopra la tela; sulle pagine
+      e sulle tabelle stanno in una riga sopra, e la barra compatta del testo resta com'è.
+    */
+    const pills = (
+      <>
+        <div className="pointer-events-auto flex min-w-0 items-center gap-1 rounded-full border border-line bg-surface py-1 pl-1 pr-4 shadow-md">
+          <button type="button" onClick={() => setFullScreen(false)} aria-label="Esci dallo schermo intero" title="Esci dallo schermo intero (Esc)" className="flex h-9 w-9 items-center justify-center rounded-full text-lg hover:bg-surface-2">
+            ←
+          </button>
+          <span className="truncate font-semibold">{schema.title}</span>
+        </div>
+        <div className="pointer-events-auto flex items-center gap-1 rounded-full border border-line bg-surface px-2 py-1 shadow-md">
+          <span className="hidden px-1 sm:inline">{saveLabel}</span>
+          {!isCanvas && (
+            <>
+              <Button variant="ghost" className="min-h-9 px-2" onClick={editor.undo} disabled={!editor.canUndo} title="Annulla (Ctrl+Z)" aria-label="Annulla">
+                ↶
+              </Button>
+              <Button variant="ghost" className="min-h-9 px-2" onClick={editor.redo} disabled={!editor.canRedo} title="Ripristina (Ctrl+Y)" aria-label="Ripristina">
+                ↷
+              </Button>
+            </>
+          )}
+          {schema.sources.length > 0 && (
+            <Button variant="ghost" className="min-h-9 px-2" onClick={() => setShowSource((v) => !v)} aria-pressed={showSource} title={showSource ? 'Nascondi il testo originale' : 'Mostra il testo originale'}>
+              ◧
+            </Button>
+          )}
+          {exportMenu}
           <Button variant="primary" className="min-h-9 px-3 py-1" onClick={() => setFullScreen(false)} title="Esci dallo schermo intero (Esc)">
-            ✕ Esci da schermo intero
+            ✕ Esci
           </Button>
         </div>
-      ) : (
-        <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
-          <div className="min-w-0 flex-1">
-            <EditableText label="Titolo dello schema" value={schema.title} onSave={(v) => v && apply(setTitle(v))} className="text-2xl font-semibold" />
-          </div>
-          <span className={`text-sm ${editor.saveStatus === 'error' ? 'text-danger' : 'text-ink-soft'}`} aria-live="polite">
-            {SAVE_LABEL[editor.saveStatus]}
-          </span>
-          <Button onClick={() => setFullScreen(true)} title="Modifica lo schema su tutto lo schermo">
-            ⛶ Schermo intero
-          </Button>
+      </>
+    );
+    return (
+      <div className="fixed inset-0 z-40 flex flex-col bg-paper print:static" role="dialog" aria-modal="true" aria-label={`Schema a schermo intero: ${schema.title}`}>
+        {!isCanvas && <div className="flex items-center justify-between gap-2 p-3 print:hidden">{pills}</div>}
+        <div className={`relative grid min-h-0 flex-1 gap-3 ${isCanvas ? '' : 'overflow-y-auto px-3 pb-3'} ${sourceShown ? 'lg:grid-cols-[minmax(0,3fr)_minmax(0,1fr)]' : ''}`}>
+          <div className="min-h-0 min-w-0">{view}</div>
+          {sourcePanel}
+          {/* Sulle mappe le pillole stanno sopra la tela */}
+          {isCanvas && <div className="pointer-events-none absolute inset-x-3 top-3 z-20 flex items-start justify-between gap-2 print:hidden">{pills}</div>}
         </div>
-      )}
+        <Toast message={toast} />
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
+        <div className="min-w-0 flex-1">
+          <EditableText label="Titolo dello schema" value={schema.title} onSave={(v) => v && apply(setTitle(v))} className="text-2xl font-semibold" />
+        </div>
+        {saveLabel}
+        <Button onClick={() => setFullScreen(true)} title="Modifica lo schema su tutto lo schermo">
+          ⛶ Schermo intero
+        </Button>
+      </div>
       <h1 className="hidden text-2xl font-semibold print:block">{schema.title}</h1>
-      {/* Barra strumenti (nascosta a schermo intero) */}
-      <div className={`${fullScreen ? 'hidden' : 'flex'} flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border border-line bg-surface px-4 py-3 print:hidden`}>
+      {/* Barra dello schema: tipo, materia, sfondo, testo originale, scarica, insegna */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-line bg-surface px-3 py-2 print:hidden">
         <TypeChooser value={schema.schemaType} onChange={(id) => apply(setSchemaType(id))} />
         <SubjectPicker id="editor-subject" label="Materia dello schema" value={subjectId} onChange={(id) => void schemaRepository.setSubject(schemaId, id)} />
-        <span className="rounded-full bg-surface-2 px-3 py-1 text-sm">
-          {schema.mode === 'assist' ? '🖍 Costruisci tu: suggerimenti nel testo' : '✨ Bozza completa dell’AI'}
-        </span>
-        <div className="flex items-center gap-1">
-          <span className="text-sm font-semibold">Sfondo</span>
-          <Swatches colors={BACKGROUNDS} value={schema.background} onPick={(c) => apply(setBackground(c))} label="Sfondo" />
-          <button
-            type="button"
-            className="rounded-md px-2 py-1 text-sm hover:bg-surface-2"
-            onClick={() => apply(setBackground(undefined))}
-            aria-label="Sfondo normale"
-            title="Sfondo normale"
-          >
-            ✕
-          </button>
-        </div>
+        <span className="rounded-full bg-surface-2 px-3 py-1 text-sm">{schema.mode === 'assist' ? '🖍 Costruisci tu' : '✨ Bozza dell’AI'}</span>
+        <ColorMenu label="Sfondo dello schema" icon={<span className="text-sm">Sfondo</span>} colors={BACKGROUNDS} value={schema.background} onPick={(c) => apply(setBackground(c))} />
         <Button variant="ghost" onClick={() => setShowSource((v) => !v)} disabled={schema.sources.length === 0}>
           {showSource ? '◧ Nascondi testo' : '◧ Mostra testo'}
         </Button>
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          <Button variant="ghost" onClick={editor.undo} disabled={!editor.canUndo} title="Annulla (Ctrl+Z)">
-            ↶ Annulla
-          </Button>
-          <Button variant="ghost" onClick={editor.redo} disabled={!editor.canRedo} title="Ripristina (Ctrl+Y)">
-            ↷ Ripristina
-          </Button>
-          <ExportMenu
-            onDocx={downloadDocx}
-            onPng={type.editor === 'canvas' ? downloadPng : undefined}
-            onPrint={printSchema}
-            onJson={() => exportJson(schema)}
-          />
+          {/* Sulle mappe annulla/ripristina stanno nella barra in basso sulla tela */}
+          {!isCanvas && (
+            <>
+              <Button variant="ghost" onClick={editor.undo} disabled={!editor.canUndo} title="Annulla (Ctrl+Z)">
+                ↶ Annulla
+              </Button>
+              <Button variant="ghost" onClick={editor.redo} disabled={!editor.canRedo} title="Ripristina (Ctrl+Y)">
+                ↷ Ripristina
+              </Button>
+            </>
+          )}
+          {exportMenu}
           <Button variant="primary" onClick={learn} disabled={busy} title="Lo schema corretto diventa un esempio del tuo stile">
             {busy ? 'Sto imparando…' : 'Salva e insegna al mio stile'}
           </Button>
         </div>
       </div>
 
-      <div className={`grid gap-4 ${showSource && schema.sources.length ? 'lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]' : ''}`}>
-        <div className="min-w-0">
-          <SchemaView
-            schema={schema}
-            apply={apply}
-            focusedId={focusedId}
-            onFocusChange={setFocusedId}
-            onExporterReady={onExporterReady}
-            // A schermo intero la tela prende quasi tutta l'altezza della finestra
-            // (tolta la barra in alto, resta da sottrarre solo il pulsante di uscita e la barra dello schema)
-            canvasHeight={fullScreen ? 'calc(100vh - 10rem)' : undefined}
-          />
-        </div>
-        {showSource && schema.sources.length > 0 && (
-          <aside aria-label="Testo originale" className="max-h-[80vh] overflow-y-auto lg:sticky lg:top-0 rounded-xl border border-line bg-surface p-4 print:hidden">
-            <h2 className="mb-2 text-lg font-semibold">Testo originale</h2>
-            <SourcePanel schema={schema} onAdd={addFromSource} />
-          </aside>
-        )}
+      <div className={`grid gap-4 ${sourceShown ? 'lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]' : ''}`}>
+        <div className="min-w-0">{view}</div>
+        {sourcePanel}
       </div>
       <Toast message={toast} />
     </div>

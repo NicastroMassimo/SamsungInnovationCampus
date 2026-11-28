@@ -357,7 +357,7 @@ export function TextEditor({ schema, apply, readOnly = false, focusedId = null, 
         className="sticky top-0 z-20 flex flex-wrap items-center gap-1 rounded-xl border border-line bg-surface p-2 print:hidden"
       >
         <Tool onClick={addLine} label="Nuova riga">
-          ＋ Riga
+          ＋
         </Tool>
         <Tool disabled={!focused} onClick={() => focused && apply(shiftIndent(focused.id, -1))} label="Rientro a sinistra">
           ⇤
@@ -366,19 +366,19 @@ export function TextEditor({ schema, apply, readOnly = false, focusedId = null, 
           ⇥
         </Tool>
         <Tool disabled={!focused} onClick={insertGap} label="Spazio largo tra due gruppi di parole">
-          ⇹ Spazio
+          ⇹
         </Tool>
         <Tool disabled={!focused} active={focused?.kind === 'question'} onClick={() => toggleKind('question')} label="Segna come domanda">
           ( ? )
         </Tool>
         <Tool disabled={!focused} active={focused?.kind === 'title'} onClick={() => toggleKind('title')} label="Segna come titolo">
-          Titolo
+          T
         </Tool>
         <Tool disabled={!listTargets.length} active={allLines('bullet')} onClick={() => toggleLines('bullet')} label="Elenco puntato sulle righe selezionate">
-          • Elenco
+          •
         </Tool>
         <Tool disabled={!listTargets.length} active={allLines('number')} onClick={() => toggleLines('number')} label="Elenco numerato sulle righe selezionate">
-          1. Numerato
+          1.
         </Tool>
         <Tool disabled={!toMove.length} onClick={() => moveBy(-1)} label="Sposta su le righe selezionate">
           ↑
@@ -387,7 +387,7 @@ export function TextEditor({ schema, apply, readOnly = false, focusedId = null, 
           ↓
         </Tool>
         <Tool onClick={() => imageInput.current?.click()} label="Aggiungi un'immagine dal dispositivo">
-          🖼 Immagine
+          🖼
         </Tool>
         <Tool
           disabled={!elements.length}
@@ -395,11 +395,14 @@ export function TextEditor({ schema, apply, readOnly = false, focusedId = null, 
           onClick={() => setSelected(selected.length === elements.length ? [] : elements.map((e) => e.id))}
           label="Seleziona tutte le righe (per spostarle, eliminarle o cambiarne il formato)"
         >
-          ☑ Tutte
+          ☑
         </Tool>
         <Tool disabled={!selected.length && !focused} danger onClick={removeSelected} label="Elimina le righe selezionate">
           🗑
         </Tool>
+        {/* Carattere, grassetto, corsivo, sottolineato, dimensione, allineamento e colore delle righe scelte */}
+        <span aria-hidden="true" className="mx-1 h-6 w-px bg-line" />
+        <TextFormatBar looks={formatLooks} onChange={formatChange} onStepSize={formatStep} />
         <span className="ml-auto flex items-center gap-1" aria-label="Dimensione del foglio">
           <Tool onClick={() => stepZoom(-1)} label="Rimpicciolisci il foglio">
             A−
@@ -416,10 +419,8 @@ export function TextEditor({ schema, apply, readOnly = false, focusedId = null, 
             </button>
           </span>
         )}
-        {/* Carattere, grassetto, corsivo, sottolineato, dimensione, allineamento e colore delle righe scelte */}
-        <div className="w-full border-t border-line pt-1">
-          <TextFormatBar looks={formatLooks} onChange={formatChange} onStepSize={formatStep} />
-          <p className="mt-1 text-xs text-ink-soft" aria-live="polite">
+        <div className="w-full">
+          <p className="text-xs text-ink-soft" aria-live="polite">
             {formatScope === 'letters'
               ? 'Il formato vale per le lettere selezionate.'
               : formatScope === 'lines'
@@ -659,7 +660,7 @@ function Tool({
       // mousedown: il pulsante non ruba il cursore alla riga
       onMouseDown={(e) => e.preventDefault()}
       onClick={onClick}
-      className={`min-h-10 min-w-10 rounded-lg border px-3 font-semibold disabled:opacity-40 ${active ? 'border-accent bg-accent text-accent-ink' : 'border-line bg-surface hover:bg-surface-2'} ${danger ? 'text-danger' : ''}`}
+      className={`min-h-9 min-w-9 rounded-lg border px-2 font-semibold disabled:opacity-40 ${active ? 'border-accent bg-accent text-accent-ink' : 'border-line bg-surface hover:bg-surface-2'} ${danger ? 'text-danger' : ''}`}
     >
       {children}
     </button>

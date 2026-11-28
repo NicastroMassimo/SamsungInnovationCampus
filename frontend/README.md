@@ -1,4 +1,4 @@
-# Frontend — Schemi DSA (PWA Local-First)
+# Frontend — marIA (PWA Local-First)
 
 Applicazione web (PC e tablet) per creare e correggere schemi di studio nello stile del singolo studente con DSA.
 Stack: **React 18 + TypeScript + Vite + Tailwind CSS**, **Dexie.js** (IndexedDB), **Zod**, **@xyflow/react**, **PDF.js**, **docx**, **html-to-image**, **vite-plugin-pwa**.

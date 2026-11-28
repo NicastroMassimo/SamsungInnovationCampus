@@ -39,7 +39,12 @@ export function ChatPage({ conversationId }: { conversationId?: string }) {
   // Si scorre in fondo quando arriva un messaggio o una risposta cambia stato (non a ogni avanzamento)
   const shape = messages.map((m) => (m.role === 'app' ? m.status : 's')).join();
   useEffect(() => {
-    bottom.current?.scrollIntoView?.({ block: 'end' });
+    const toBottom = () => bottom.current?.scrollIntoView?.({ block: 'end' });
+    toBottom();
+    // L'anteprima dello schema si disegna un attimo dopo e allunga la scheda: si scorre di nuovo,
+    // così "Apri e modifica" non resta nascosto sotto la casella in cui si scrive
+    const timers = [400, 1200].map((ms) => setTimeout(toBottom, ms));
+    return () => timers.forEach(clearTimeout);
   }, [shape]);
   const loading = !!conversationId && conversation === undefined;
 

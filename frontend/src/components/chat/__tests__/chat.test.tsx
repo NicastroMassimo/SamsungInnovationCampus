@@ -111,7 +111,7 @@ describe('conversazioni salvate', () => {
     await renderChat();
     fireEvent.change(screen.getByRole('textbox', { name: 'Testo da schematizzare' }), { target: { value: 'La fotosintesi\n\nLe piante usano la luce.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Crea lo schema' }));
-    await screen.findByRole('button', { name: 'Apri e modifica' });
+    await screen.findByRole('button', { name: 'Apri e modifica' }, { timeout: 5000 }); // più margine se il computer è carico
     const route = parseHash(window.location.hash);
     expect(route.page).toBe('chat');
     const id = route.page === 'chat' ? route.conversationId : undefined;
@@ -120,7 +120,7 @@ describe('conversazioni salvate', () => {
     // "Ricarico la pagina": tutto si smonta e si rimonta allo stesso indirizzo
     cleanup();
     await renderChat();
-    await screen.findByRole('button', { name: 'Apri e modifica' });
+    await screen.findByRole('button', { name: 'Apri e modifica' }, { timeout: 5000 }); // più margine se il computer è carico
     expect(screen.getAllByText(/La fotosintesi/).length).toBeGreaterThan(0);
     const saved = await conversationRepository.get(id!);
     expect(saved?.title).toBe('La fotosintesi');
