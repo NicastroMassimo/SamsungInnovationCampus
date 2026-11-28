@@ -47,28 +47,27 @@ export const WELCOME_SLIDES: WelcomeSlide[] = [
     section: 'problema',
     title: 'Fare lo schema è già studiare',
     text:
-      'Prepararlo a mano richiede molto tempo; riceverlo già fatto toglie la parte in cui si impara. ' +
-      'In uno dei casi che abbiamo studiato, lo schema tiene poche parole del testo, scelte con cura e quasi mai riscritte.',
-    // Solo testo (scelta del gruppo, 28/11)
+      'Prepararlo da zero richiede molto tempo; riceverlo generico e già pronto toglie la parte in cui si impara. ' +
+      'Lo schema migliore rispecchia le parole, la lunghezza e la struttura con cui studi davvero.',
+  },
+  {
+    id: 'stile',
+    section: 'app',
+    title: 'Lo stile è il cuore di marIA',
+    text: 'Carica 3–5 schemi che hai già fatto, insieme agli appunti da cui li hai ricavati: marIA impara quante parole tieni, come le disponi e che struttura preferisci.',
+    media: { kind: 'image', src: 'benvenuto/insegna-lo-stile.webp', alt: 'La schermata per caricare le coppie: fonte di partenza e schema associato.' },
   },
   {
     id: 'chat',
     section: 'app',
-    title: 'Dal testo allo schema, in una chat',
-    text: 'Incolla i tuoi appunti o allega un PDF, scegli la materia e invia: marIA prepara una proposta di schema nel tuo stile e la salva nella cartella giusta.',
+    title: 'Dal testo allo schema, in un attimo',
+    text: 'Incolla i tuoi appunti o allega un PDF: marIA riconosce la materia, prepara una proposta nel tuo stile e la salva subito sul tuo dispositivo.',
     media: {
       kind: 'animation',
       src: 'benvenuto/chat-allo-schema.webp',
       still: 'benvenuto/chat-allo-schema-fermo.webp',
       alt: 'Nella chat si incolla un testo sulla fotosintesi; dopo pochi secondi compare la mappa mentale, salvata nella materia Biologia.',
     },
-  },
-  {
-    id: 'stile',
-    section: 'app',
-    title: 'Impara dai tuoi schemi',
-    text: 'Carica qualche schema che hai già fatto, insieme al testo da cui l’hai ricavato: marIA impara quanto scrivi, come disponi le parole e che tipo di schema usi.',
-    media: { kind: 'image', src: 'benvenuto/insegna-lo-stile.webp', alt: 'La schermata per caricare le coppie: fonte di partenza e schema associato.' },
   },
   {
     id: 'modifica',

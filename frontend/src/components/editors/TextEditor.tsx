@@ -28,7 +28,8 @@
  */
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { insertIntoRichLine, RichLine } from './RichLine';
-import { markPatch, selectionLooks, setOffsets } from '../../services/rich-text';
+import { adjustMarks, applyStyle, markPatch, selectionLooks, setOffsets } from '../../services/rich-text';
+import { IconImage, IconTrash } from '../common/Icons';
 import { getSchemaType } from '../../domain/catalog';
 import type { Look, SchemaElement, StudySchema } from '../../domain/study-schema';
 import { fontCss } from '../../domain/fonts';
@@ -290,6 +291,35 @@ export function TextEditor({ schema, apply, readOnly = false, focusedId = null, 
     apply(insertLine(focused?.id ?? elements[elements.length - 1]?.id ?? null, { kind: 'image', imageData, text: file.name }));
   };
   const toggleKind = (kind: 'question' | 'title') => focused && apply(updateElement(focused.id, { kind: focused.kind === kind ? 'text' : kind }));
+  /**
+   * Pulsante "(?)": se lo studente ha selezionato una parola o una frase col mouse,
+   * trasforma SOLO quella parte in "(parola?)" colorata come domanda (o la riporta normale).
+   * Senza selezione, segna l'intera riga come domanda.
+   */
+  const toggleQuestion = () => {
+    if (!focused) return;
+    if (!part) {
+      toggleKind('question');
+      return;
+    }
+    const raw = part.el.text.slice(part.start, part.end);
+    const trimmed = raw.trim();
+    if (!trimmed) return;
+    const leadLen = raw.indexOf(trimmed);
+    const lead = raw.slice(0, leadLen);
+    const trail = raw.slice(leadLen + trimmed.length);
+    const isWrapped = trimmed.startsWith('(') && trimmed.endsWith(')');
+    const replacement = isWrapped
+      ? trimmed.slice(1, -1).replace(/\?$/, '').trim()
+      : `(${trimmed.endsWith('?') ? trimmed : `${trimmed}?`})`;
+    const nextText = part.el.text.slice(0, part.start) + lead + replacement + trail + part.el.text.slice(part.end);
+    const nextStart = part.start + lead.length;
+    const nextEnd = nextStart + replacement.length;
+    const adjusted = adjustMarks(part.el.text, nextText, part.el.marks);
+    const nextMarks = applyStyle(nextText, adjusted, nextStart, nextEnd, { textColor: isWrapped ? undefined : '#8a5300' });
+    apply(updateRich(part.el.id, nextText, nextMarks));
+    setPendingFocus({ id: part.el.id, caret: nextStart, end: nextEnd });
+  };
   const insertGap = () => {
     if (!focused) return;
     const box = container.current?.querySelector<HTMLElement>(`[role="textbox"][data-id="${focused.id}"]`);
@@ -368,7 +398,12 @@ export function TextEditor({ schema, apply, readOnly = false, focusedId = null, 
         <Tool disabled={!focused} onClick={insertGap} label="Spazio largo tra due gruppi di parole">
           ⇹
         </Tool>
-        <Tool disabled={!focused} active={focused?.kind === 'question'} onClick={() => toggleKind('question')} label="Segna come domanda">
+        <Tool
+          disabled={!focused}
+          active={!part && focused?.kind === 'question'}
+          onClick={toggleQuestion}
+          label={part ? 'Trasforma in domanda solo la parte selezionata' : 'Segna come domanda'}
+        >
           ( ? )
         </Tool>
         <Tool disabled={!focused} active={focused?.kind === 'title'} onClick={() => toggleKind('title')} label="Segna come titolo">
@@ -387,7 +422,7 @@ export function TextEditor({ schema, apply, readOnly = false, focusedId = null, 
           ↓
         </Tool>
         <Tool onClick={() => imageInput.current?.click()} label="Aggiungi un'immagine dal dispositivo">
-          🖼
+          <IconImage size={16} className="mx-auto" />
         </Tool>
         <Tool
           disabled={!elements.length}
@@ -398,7 +433,7 @@ export function TextEditor({ schema, apply, readOnly = false, focusedId = null, 
           ☑
         </Tool>
         <Tool disabled={!selected.length && !focused} danger onClick={removeSelected} label="Elimina le righe selezionate">
-          🗑
+          <IconTrash size={16} className="mx-auto" />
         </Tool>
         {/* Carattere, grassetto, corsivo, sottolineato, dimensione, allineamento e colore delle righe scelte */}
         <span aria-hidden="true" className="mx-1 h-6 w-px bg-line" />

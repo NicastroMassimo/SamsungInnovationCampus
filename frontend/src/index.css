@@ -1,15 +1,8 @@
 /*
- * STILI GLOBALI E TEMI DSA
- * ------------------------
- * I colori sono "token" (variabili CSS) che cambiano in base al tema scelto
- * nelle Impostazioni (attributo data-theme su <html>). Nei componenti usiamo
- * le classi Tailwind generate da questi token: bg-paper, text-ink, border-line...
- * Per cambiare un colore basta modificarlo qui, in un solo posto.
- *
- * Linee guida seguite (RicercaDSA.md / British Dyslexia Association):
- *  - sfondo uniforme, mai bianco puro abbagliante nel tema di default;
- *  - testo quasi-nero morbido, allineato a sinistra, niente corsivo;
- *  - grassetto per i concetti chiave; spaziatura configurabile.
+ * STILI GLOBALI, TEMI DSA E VARIANTI UI (A · B · C)
+ * -------------------------------------------------
+ * I colori sono token CSS che cambiano in base al tema (`data-theme`) e alla
+ * tonalità della barra icone (`data-rail-tone="light" | "dark"`).
  */
 @import 'tailwindcss';
 @import '@fontsource/lexend/400.css';
@@ -19,11 +12,6 @@
 @import '@fontsource/opendyslexic/400.css';
 @import '@fontsource/opendyslexic/700.css';
 
-/*
- * Alcuni font (es. Lexend) non hanno i simboli logici di Maria (≠, →, ↔...).
- * Questo font "di ripiego" si attiva SOLO per quei caratteri (unicode-range)
- * e usa un font di sistema che li contiene.
- */
 @font-face {
   font-family: 'SimboliLogici';
   src: local('Roboto'), local('Noto Sans Math'), local('Noto Sans'), local('Segoe UI'), local('DejaVu Sans'), local('Arial');
@@ -45,13 +33,73 @@
   --color-target: var(--target);
   --color-question: var(--question);
   --color-danger: var(--danger);
+  --color-rail: var(--rail-bg);
+  --color-rail-ink: var(--rail-ink);
+  --color-rail-muted: var(--rail-muted);
+  --color-rail-active: var(--rail-active);
+  --color-rail-line: var(--rail-line);
   --font-sans: var(--app-font);
 }
 
-/* Tema "Crema" (default): contrasto morbido, niente bianco accecante.
-   Sfondi di Crema, Bianco morbido e Notte dal progetto grafico (docs/Progetto_UI_DSA.pdf);
-   Azzurro tenue resta quello di prima. */
+/* Proposta A — Perla azzurra + Blu indaco (Nordic Light) */
 :root,
+:root[data-theme='perla'] {
+  --paper: #f3f6fa;
+  --surface: #ffffff;
+  --surface-2: #e7edf6;
+  --ink: #1a2438;
+  --ink-soft: #5a667e;
+  --line: #dce4f0;
+  --accent: #3456c6;
+  --accent-ink: #ffffff;
+  --accent-soft: #e9eefd;
+  --anchor: #e5edfc;
+  --anchor-ink: #243f99;
+  --target: #fff7df;
+  --question: #7b5100;
+  --danger: #b53838;
+  color-scheme: light;
+}
+
+/* Proposta B — Pietra neutra + Viola indaco (Obsidian Focus) */
+:root[data-theme='pietra'] {
+  --paper: #f2f3f5;
+  --surface: #ffffff;
+  --surface-2: #e8eaef;
+  --ink: #18191e;
+  --ink-soft: #606370;
+  --line: #e1e3ea;
+  --accent: #5847c4;
+  --accent-ink: #ffffff;
+  --accent-soft: #efedfb;
+  --anchor: #ebe8fa;
+  --anchor-ink: #403299;
+  --target: #fef4e0;
+  --question: #7c4f00;
+  --danger: #b63b3b;
+  color-scheme: light;
+}
+
+/* Proposta C — Perla ghiaccio + Blu ardesia (Focus Full-Screen) */
+:root[data-theme='ghiaccio'] {
+  --paper: #f4f7fb;
+  --surface: #ffffff;
+  --surface-2: #e6edf7;
+  --ink: #182235;
+  --ink-soft: #59667e;
+  --line: #dae3f0;
+  --accent: #2952b3;
+  --accent-ink: #ffffff;
+  --accent-soft: #e8effd;
+  --anchor: #e2ecfc;
+  --anchor-ink: #1f3e8c;
+  --target: #fff7df;
+  --question: #7c5200;
+  --danger: #b23a3a;
+  color-scheme: light;
+}
+
+/* Temi classici DSA mantenuti per piena compatibilità */
 :root[data-theme='crema'] {
   --paper: #f3efe5;
   --surface: #fffcf4;
@@ -124,12 +172,30 @@
   color-scheme: dark;
 }
 
-/* Valori impostati dinamicamente da SettingsProvider */
+/* Tonalità della Icon Rail (sempre commutabile Chiara ↔ Scura) */
+:root,
+:root[data-rail-tone='light'] {
+  --rail-bg: var(--surface);
+  --rail-ink: var(--accent);
+  --rail-muted: var(--ink-soft);
+  --rail-active: var(--accent-soft);
+  --rail-line: var(--line);
+}
+
+:root[data-rail-tone='dark'] {
+  --rail-bg: #1a1b22;
+  --rail-ink: #ffffff;
+  --rail-muted: #9a9dac;
+  --rail-active: #2e303c;
+  --rail-line: #2d2f3a;
+}
+
 :root {
   --app-font: 'SimboliLogici', 'Lexend', system-ui, sans-serif;
-  --app-letter-spacing: 0.03em;
-  --app-word-spacing: 0.12em;
-  --app-line-height: 1.7;
+  --app-heading-font: var(--app-font);
+  --app-letter-spacing: 0.02em;
+  --app-word-spacing: 0.08em;
+  --app-line-height: 1.65;
 }
 
 html {
@@ -148,6 +214,12 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+h1,
+h2,
+h3 {
+  font-family: var(--app-heading-font);
+}
+
 /* Nessun corsivo nell'app (difficile da leggere per molti studenti DSA) */
 em,
 i {
@@ -162,10 +234,6 @@ i {
   border-radius: 6px;
 }
 
-/*
- * Scheda consigliata nella scelta dello stile: compare con un leggero ingrandimento e
- * un alone che pulsa due volte, poi resta ferma. Niente animazione con "riduci animazioni".
- */
 @keyframes match-in {
   from {
     transform: scale(0.98);
@@ -191,7 +259,6 @@ i {
     match-pulse 1.6s ease-in-out 450ms 2;
 }
 
-/* Modalità "riduci animazioni" (impostazioni o preferenza di sistema) */
 :root[data-reduce-motion='true'] *,
 :root[data-reduce-motion='true'] *::before,
 :root[data-reduce-motion='true'] *::after {
@@ -206,7 +273,6 @@ i {
   }
 }
 
-/* React Flow: adattiamo i colori ai nostri temi */
 .react-flow {
   --xy-background-color: var(--paper);
   --xy-edge-stroke: var(--ink-soft);
@@ -219,7 +285,6 @@ i {
   --xy-controls-button-background-color-hover: var(--surface-2);
   --xy-attribution-background-color: transparent;
 }
-/* Pulsanti di zoom della mappa più grandi (bersagli facili da toccare su tablet) */
 .graph-controls .react-flow__controls-button {
   width: 36px;
   height: 36px;
@@ -239,7 +304,6 @@ i {
   border: 2px solid var(--surface);
 }
 
-/* Esportazione delle mappe (immagine, PDF, Word): niente pallini per collegare né maniglie */
 .exporting .react-flow__handle,
 .exporting .react-flow__resize-control,
 .exporting .canvas-plus {

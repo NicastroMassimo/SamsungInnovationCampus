@@ -8,6 +8,7 @@ import { PdfImporter } from './components/pdf/PdfImporter';
 import { SettingsPage } from './components/settings/SettingsPage';
 import { ExamplesPage } from './components/style/ExamplesPage';
 import { StylePage } from './components/style/StylePage';
+import { TrashPage } from './components/trash/TrashPage';
 import { navigate, useHashRoute } from './hooks/useHashRoute';
 import { useSettings } from './hooks/useSettings';
 import { schemaRepository } from './repositories/schema-repository';
@@ -19,8 +20,6 @@ export default function App() {
   const { settings, loaded, updateSettings } = useSettings();
   const [ready, setReady] = useState(false);
 
-  // Primo avvio: crea un profilo di stile vuoto se non ce n'è nessuno, e decide se
-  // mostrare la presentazione iniziale. Chi ha già schemi o uno stile allenato non la vede.
   useEffect(() => {
     if (!loaded || ready) return;
     void (async () => {
@@ -34,7 +33,6 @@ export default function App() {
   }, [loaded, ready, settings.onboardingDone, updateSettings]);
 
   if (!ready) return null;
-  // La presentazione occupa tutto lo schermo, senza la barra di navigazione.
   if (route.page === 'onboarding') return <OnboardingPage />;
 
   return (
@@ -46,6 +44,7 @@ export default function App() {
       {route.page === 'settings' && <SettingsPage />}
       {route.page === 'style' && <StylePage />}
       {route.page === 'examples' && <ExamplesPage />}
+      {route.page === 'trash' && <TrashPage />}
     </AppLayout>
   );
 }

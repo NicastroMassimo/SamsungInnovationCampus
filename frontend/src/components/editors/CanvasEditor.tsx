@@ -26,6 +26,7 @@
  *     un ramo o aggiungere un elemento non sposta mai gli altri.
  */
 import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { IconImage } from '../common/Icons';
 import {
   ConnectionMode,
   Handle,
@@ -956,7 +957,11 @@ function CanvasInner({ schema, apply, readOnly = false, focusedId = null, onFocu
               <div className="flex w-52 flex-col">
                 <MenuItem onClick={() => (addNew(null), close())}>▭ Riquadro</MenuItem>
                 <MenuItem onClick={() => (addNew(null, true), close())}>T Testo libero</MenuItem>
-                <MenuItem onClick={() => (imageInput.current?.click(), close())}>🖼 Immagine</MenuItem>
+                <MenuItem onClick={() => (imageInput.current?.click(), close())}>
+                  <span className="inline-flex items-center gap-2">
+                    <IconImage size={15} /> Immagine
+                  </span>
+                </MenuItem>
               </div>
             )}
           </Dropdown>

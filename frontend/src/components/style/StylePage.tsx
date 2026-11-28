@@ -1,60 +1,66 @@
 /**
- * IL MIO STILE
- * ------------
- * Il percorso con cui lo studente insegna all'app come fa i suoi schemi:
- *  1. carica i suoi schemi già fatti (testo originale + schema: PDF o immagini), nella pagina
- *     "Appunti e schemi caricati" (ExamplesPage): qui c'è solo il riepilogo;
- *  2. l'app gli propone 3 tipi di schema, con un'anteprima sul suo testo
- *     (e, accanto, il suo schema vero dello stesso brano); può chiederne altri;
- *  3. se nessuno va bene, descrive a parole lo schema ideale (anche a voce, o
- *     con i pulsanti rapidi) e vede subito il risultato.
- * La scelta (tipo + indicazioni) finisce nel profilo ed entra in ogni generazione.
- * Il profilo, compresi gli schemi caricati, sta solo in questo browser: si salva e
- * si sposta su un altro dispositivo con "Esporta questo stile" / "Importa da file".
+ * IL MIO STILE — 3 LAYOUT DISTINTI (A · B · C) E ZERO PAPIRO DI TESTO
+ * -------------------------------------------------------------------
+ * - L'analisi AI parte direttamente da "Appunti e schemi caricati" (con un discreto
+ *   "Rianalizza" nel menu "Gestisci stili" se serve in seguito).
+ * - Quando arriva il risultato dell'analisi: mostra 1 SOLA ANTEPRIMA GRANDE della scelta
+ *   migliore + pillole compatte per provare le alternative (niente 3 colonne strette illeggibili,
+ *   niente papiro di testo — i dettagli restano chiusi in un pannello a richiesta).
+ * - Tre layout visivi diversi per A, B e C così lo studente può confrontarli dal vivo:
+ *     A · Visual Card centrata (essenziale, un cassetto chiuso per descrivere a parole)
+ *     B · Studio compatto a 2 colonne (anteprima a sinistra, chip + prompt rapido a destra)
+ *     C · Minimal Focus Showcase (anteprima ampia al centro + 2 sole azioni + modale su richiesta)
  */
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  analyzeStyle,
   isBackendConfigured,
   previewStyle,
   styleFromDescription,
   type AnalyzeStyleResponse,
   type PreviewResult,
 } from '../../api/backend-client';
+import { TYPE_EXAMPLES } from '../../data/demo/type-examples';
 import { getSchemaType } from '../../domain/catalog';
-import { createStyleProfile, describeStats, mergeExamples, type StyleExample, type StyleProfile } from '../../domain/style-dna';
+import { createStyleProfile, getStyleReadiness, mergeExamples, type StyleExample, type StyleProfile } from '../../domain/style-dna';
 import type { StudySchema } from '../../domain/study-schema';
-import { styleProfileRepository } from '../../repositories/style-repository';
 import { navigate } from '../../hooks/useHashRoute';
+import { useSettings } from '../../hooks/useSettings';
+import { useStyleAnalysis } from '../../hooks/useStyleAnalysis';
+import { styleProfileRepository } from '../../repositories/style-repository';
 import { isComplete, listPairs } from '../../services/example-pairs';
 import { exportProfile, parseProfileFile } from '../../services/profile-file';
-import { Button, Card, Toast } from '../common/ui';
+import { EditableText } from '../common/EditableText';
+import { IconBook, IconChevronDown, IconEdit, IconSpark } from '../common/Icons';
+import { Button, Card, Modal, Toast } from '../common/ui';
 import { SchemaView } from '../editors/SchemaView';
 import { TypePicker } from '../editors/TypePicker';
+import { LazyPreview } from '../library/TypeGallery';
 
-/** Brano neutro per le anteprime quando lo studente non ha ancora caricato nulla (non è lo schema di nessuno). */
 const SAMPLE_TEXT =
   "La fotosintesi è il processo con cui le piante verdi producono il proprio nutrimento. Nelle foglie la clorofilla cattura la luce del Sole; " +
   "con questa energia la pianta trasforma l'acqua assorbita dalle radici e l'anidride carbonica presa dall'aria in glucosio, uno zucchero. " +
   "Come prodotto di scarto la pianta libera ossigeno, indispensabile alla respirazione degli animali.";
 
 const QUICK_ASKS = [
-  'più corto, solo parole chiave',
+  'solo parole chiave',
   'frasi più complete',
-  'con domande tra parentesi',
-  'parole copiate dal testo',
-  'più rientri e sottolivelli',
-  'più a mappa, con frecce',
-  'con colori diversi per argomento',
+  'domande tra parentesi',
+  'più rientri',
+  'a mappa con frecce',
+  'un colore per ramo',
 ];
 
-const PAGE_SIZE = 3;
+type Choice = Pick<StyleProfile, 'schemaType'> & Partial<Pick<StyleProfile, 'styleNotes' | 'description'>>;
 
 export function StylePage() {
+  const { uiVariant } = useSettings();
+  const { job, startAnalysis, markRead, clearJob } = useStyleAnalysis();
   const [profiles, setProfiles] = useState<StyleProfile[]>([]);
   const [profile, setProfile] = useState<StyleProfile | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [describeOpen, setDescribeOpen] = useState(false);
   const importInput = useRef<HTMLInputElement>(null);
 
   const reload = useCallback(async () => {
@@ -62,9 +68,16 @@ export function StylePage() {
     setProfile(active);
     setProfiles(await styleProfileRepository.list());
   }, []);
+
   useEffect(() => {
     void reload();
   }, [reload]);
+
+  useEffect(() => {
+    if (job?.status === 'done' && job.unread) markRead();
+  }, [job, markRead]);
+
+  const pairs = useLiveQuery(async () => (profile ? listPairs(profile.id) : []), [profile?.id]) ?? [];
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -81,34 +94,37 @@ export function StylePage() {
 
   if (!profile) return <p className="py-16 text-center text-ink-soft">Caricamento…</p>;
 
+  const completePairs = pairs.filter(isComplete).length;
+  const pieces = profile.uploadedExamples?.length ?? 0;
+  const readiness = getStyleReadiness(profile);
+  const activeAnalysis = job?.profileId === profile.id && job.status === 'done' ? job.result : undefined;
+  const isAnalyzing = job?.profileId === profile.id && job.status === 'analyzing';
+
   const switchProfile = async (id: string) => {
     await styleProfileRepository.setActive(id);
     await reload();
+    setMenuOpen(false);
   };
-  /** Elimina lo stile mostrato (con le sue coppie testo + schema). Utile anche per far provare l'app da zero. */
+
   const deleteProfile = async () => {
-    const pairs = profile.uploadedExamples?.length ?? 0;
-    const ok = window.confirm(
-      `Eliminare lo stile «${profile.name}»?\n\n` +
-        `Si cancellano dal dispositivo le sue coppie testo + schema${pairs ? ` (${pairs} pezzi di schema imparati)` : ''}, ` +
-        `le correzioni e le indicazioni. Gli schemi già fatti restano.\n\n` +
-        `Non si può annullare: se vuoi tenerne una copia, prima usa "Esporta questo stile".`,
-    );
+    setMenuOpen(false);
+    const ok = window.confirm(`Eliminare lo stile «${profile.name}»? Gli schemi già creati restano nelle tue materie.`);
     if (!ok) return;
     const name = profile.name;
     await styleProfileRepository.delete(profile.id);
     await reload();
-    showToast(profiles.length > 1 ? `Stile «${name}» eliminato.` : `Stile «${name}» eliminato: ora c’è uno stile nuovo e vuoto.`);
+    showToast(`Stile «${name}» eliminato.`);
   };
+
   const newProfile = async () => {
-    const name = window.prompt('Nome del nuovo stile (es. il nome dello studente):', '')?.trim();
+    setMenuOpen(false);
+    const name = window.prompt('Nome del nuovo stile:', '')?.trim();
     if (!name) return;
     const created = createStyleProfile(name);
     await styleProfileRepository.save(created);
     await switchProfile(created.id);
   };
 
-  /** Un profilo intero diventa uno stile (e quello attivo); un elenco di esempi si aggiunge allo stile attivo. */
   const importFile = async (file: File) => {
     try {
       const parsed = parseProfileFile(await file.text());
@@ -116,192 +132,519 @@ export function StylePage() {
         const known = profile.uploadedExamples ?? [];
         const merged = mergeExamples(known, parsed.examples);
         await save({ uploadedExamples: merged });
-        showToast(`Aggiunti ${merged.length - known.length} pezzi di schema allo stile «${profile.name}».`);
+        showToast(`Aggiunti ${merged.length - known.length} pezzi allo stile «${profile.name}».`);
         return;
       }
-      const existing = await styleProfileRepository.get(parsed.profile.id);
-      if (existing && !window.confirm(`Lo stile «${existing.name}» c’è già su questo dispositivo. Sostituirlo con quello del file?`)) return;
       await styleProfileRepository.save(parsed.profile);
       await switchProfile(parsed.profile.id);
       showToast(`Stile «${parsed.profile.name}» importato.`);
     } catch (err) {
-      showToast(`Non ho potuto importare il file: ${(err as Error).message}`);
+      showToast(`Importazione non riuscita: ${(err as Error).message}`);
     }
   };
 
+  const applyChoice = async (patch: Choice, msg: string) => {
+    await save(patch);
+    clearJob();
+    showToast(msg);
+  };
+
+  const header = (
+    <header className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center gap-2.5">
+        <h1 className="text-3xl font-bold">Il mio stile</h1>
+        <div className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1">
+          <EditableText label="Nome dello stile" value={profile.name} onSave={(v) => v && void save({ name: v })} className="text-sm font-semibold" />
+          <IconEdit size={13} className="text-ink-soft" />
+        </div>
+        <StatusBadge readiness={readiness} completePairs={completePairs} />
+      </div>
+
+      <div className="relative">
+        <Button onClick={() => setMenuOpen((v) => !v)} aria-expanded={menuOpen}>
+          Gestisci stili <IconChevronDown size={15} />
+        </Button>
+        {menuOpen && (
+          <>
+            <div className="fixed inset-0 z-20" onClick={() => setMenuOpen(false)} />
+            <div className="absolute right-0 z-30 mt-2 flex w-64 flex-col gap-1 rounded-2xl border border-line bg-surface p-2 shadow-xl">
+              {profiles.length > 1 && (
+                <div className="border-b border-line pb-1.5">
+                  <p className="px-3 py-1 text-xs font-semibold uppercase tracking-wider text-ink-soft">Cambia stile</p>
+                  {profiles.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => void switchProfile(p.id)}
+                      className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm ${
+                        p.id === profile.id ? 'bg-accent-soft font-semibold text-accent' : 'hover:bg-surface-2'
+                      }`}
+                    >
+                      <span className="truncate">{p.name}</span>
+                      {p.id === profile.id && <span>✓</span>}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {pieces > 0 && isBackendConfigured() && (
+                <button
+                  type="button"
+                  className="w-full rounded-lg px-3 py-2 text-left text-sm font-medium text-accent hover:bg-surface-2"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    void startAnalysis(profile);
+                  }}
+                >
+                  ✦ Rianalizza coppie caricate
+                </button>
+              )}
+              <button type="button" className="w-full rounded-lg px-3 py-2 text-left text-sm font-medium hover:bg-surface-2" onClick={() => void newProfile()}>
+                + Nuovo stile
+              </button>
+              <button
+                type="button"
+                className="w-full rounded-lg px-3 py-2 text-left text-sm font-medium hover:bg-surface-2"
+                onClick={() => {
+                  setMenuOpen(false);
+                  exportProfile(profile);
+                }}
+              >
+                Esporta (.json)
+              </button>
+              <button
+                type="button"
+                className="w-full rounded-lg px-3 py-2 text-left text-sm font-medium hover:bg-surface-2"
+                onClick={() => {
+                  setMenuOpen(false);
+                  importInput.current?.click();
+                }}
+              >
+                Importa da file (.json)
+              </button>
+              <div className="my-0.5 h-px bg-line" />
+              <button type="button" className="w-full rounded-lg px-3 py-2 text-left text-sm font-medium text-danger hover:bg-surface-2" onClick={() => void deleteProfile()}>
+                Elimina stile
+              </button>
+            </div>
+          </>
+        )}
+        <input
+          ref={importInput}
+          type="file"
+          accept="application/json,.json"
+          className="hidden"
+          aria-label="File dello stile da importare"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            if (file) void importFile(file);
+          }}
+        />
+      </div>
+    </header>
+  );
+
+  // Stato analisi in corso o errore
+  const analysisBanner = isAnalyzing ? (
+    <div className="flex items-center gap-3 rounded-2xl border border-accent/40 bg-accent-soft px-5 py-4">
+      <span aria-hidden="true" className="h-3 w-3 animate-pulse rounded-full bg-accent" />
+      <span className="font-semibold text-accent">Sto analizzando i tuoi schemi…</span>
+    </div>
+  ) : job?.profileId === profile.id && job.status === 'error' ? (
+    <p className="rounded-xl border border-danger px-4 py-3 text-sm text-danger">Analisi non riuscita: {job.error}</p>
+  ) : null;
+
+  // Risultato dell'analisi (ZERO papiro, 1 SOLA anteprima grande + pillole alternative compatte!)
+  const analysisResultView = activeAnalysis ? (
+    <SingleWinnerAnalysis
+      profile={profile}
+      analysis={activeAnalysis}
+      onChoose={(patch) => void applyChoice(patch, `Stile aggiornato: «${getSchemaType(patch.schemaType).name}».`)}
+      onDismiss={clearJob}
+    />
+  ) : null;
+
+  // =========================================================================
+  // VARIANTE A — VISUAL CARD CENTRATA (quasi zero testo, un cassetto chiuso)
+  // =========================================================================
+  if (uiVariant === 'a') {
+    const type = getSchemaType(profile.schemaType);
+    const example = TYPE_EXAMPLES[profile.schemaType];
+    return (
+      <div className="mx-auto flex max-w-3xl flex-col gap-5">
+        {header}
+        {analysisBanner}
+        {analysisResultView}
+
+        <Card className="flex flex-col gap-5 rounded-3xl p-6 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-2xl font-bold">{type.name}</h2>
+            <TypePicker id="style-a-type" value={profile.schemaType} onChange={(schemaType) => void save({ schemaType })} />
+          </div>
+
+          {example && (
+            <div className="overflow-hidden rounded-2xl border border-line bg-paper p-3">
+              <LazyPreview label={`Anteprima ${type.name}`}>
+                {type.editor === 'table' ? (
+                  <div style={{ width: '160%', transform: 'scale(0.625)', transformOrigin: 'top left' }}>
+                    <SchemaView schema={example} readOnly />
+                  </div>
+                ) : (
+                  <SchemaView schema={example} readOnly canvasHeight={250} />
+                )}
+              </LazyPreview>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <Button variant="primary" onClick={() => navigate({ page: 'examples' })}>
+              <IconBook size={17} /> {completePairs > 0 ? `Le tue coppie (${completePairs})` : 'Carica 3–5 schemi →'}
+            </Button>
+            <button
+              type="button"
+              onClick={() => setDescribeOpen((v) => !v)}
+              className="rounded-xl px-3 py-2 text-sm font-semibold text-accent hover:bg-accent-soft"
+            >
+              {describeOpen ? 'Chiudi personalizzazione ▴' : 'Personalizza a parole ▾'}
+            </button>
+          </div>
+
+          {describeOpen && (
+            <div className="border-t border-line pt-4">
+              <CompactDescribe
+                profile={profile}
+                onChoose={(patch) => {
+                  setDescribeOpen(false);
+                  void applyChoice(patch, 'Stile aggiornato.');
+                }}
+              />
+            </div>
+          )}
+        </Card>
+        <Toast message={toast} />
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // VARIANTE B — STUDIO COMPATTO A 2 COLONNE (anteprima SX + chip & prompt DX)
+  // =========================================================================
+  if (uiVariant === 'b') {
+    const type = getSchemaType(profile.schemaType);
+    const example = TYPE_EXAMPLES[profile.schemaType];
+    return (
+      <div className="mx-auto flex max-w-5xl flex-col gap-5">
+        {header}
+        {analysisBanner}
+        {analysisResultView}
+
+        <div className="grid gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+          <Card className="flex flex-col gap-4 rounded-2xl p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-xl font-bold">{type.name}</h2>
+              <TypePicker id="style-b-type" value={profile.schemaType} onChange={(schemaType) => void save({ schemaType })} />
+            </div>
+            {example && (
+              <div className="overflow-hidden rounded-xl border border-line bg-paper p-2.5">
+                <LazyPreview label={`Anteprima ${type.name}`}>
+                  {type.editor === 'table' ? (
+                    <div style={{ width: '160%', transform: 'scale(0.625)', transformOrigin: 'top left' }}>
+                      <SchemaView schema={example} readOnly />
+                    </div>
+                  ) : (
+                    <SchemaView schema={example} readOnly canvasHeight={260} />
+                  )}
+                </LazyPreview>
+              </div>
+            )}
+          </Card>
+
+          <div className="flex flex-col gap-4">
+            <Card className="flex flex-col gap-3 rounded-2xl p-5">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-bold">Esempi caricati</span>
+                <span className="rounded-full bg-accent-soft px-2.5 py-0.5 text-xs font-bold text-accent">
+                  {completePairs} {completePairs === 1 ? 'coppia' : 'coppie'} · {pieces} pezzi
+                </span>
+              </div>
+              <Button variant="primary" className="w-full" onClick={() => navigate({ page: 'examples' })}>
+                <IconBook size={16} /> {completePairs > 0 ? 'Apri coppie e analisi →' : 'Carica 3–5 schemi →'}
+              </Button>
+            </Card>
+
+            <Card className="flex flex-col gap-3 rounded-2xl p-5">
+              <span className="text-sm font-bold">Chiedi una modifica allo stile</span>
+              <CompactDescribe
+                profile={profile}
+                onChoose={(patch) => void applyChoice(patch, 'Stile aggiornato.')}
+              />
+            </Card>
+          </div>
+        </div>
+        <Toast message={toast} />
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // VARIANTE C — MINIMAL FOCUS SHOWCASE (anteprima ampia + 2 sole azioni + modale)
+  // =========================================================================
+  const type = getSchemaType(profile.schemaType);
+  const example = TYPE_EXAMPLES[profile.schemaType];
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-6">
-      <header className="flex flex-col gap-3">
-        <h1 className="text-3xl font-semibold">Il mio stile</h1>
-        <p className="text-ink-soft">Ogni studente fa gli schemi a modo suo. Qui insegni all’app il tuo modo, così le proposte ti somigliano.</p>
-        <div className="flex flex-wrap items-center gap-2">
-          <label htmlFor="profile" className="font-semibold">
-            Stile di
-          </label>
-          <select id="profile" value={profile.id} onChange={(e) => void switchProfile(e.target.value)} className="min-h-11 rounded-lg border border-line bg-surface px-3 font-semibold">
-            {profiles.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-          <Button onClick={() => void save({ name: window.prompt('Nuovo nome:', profile.name)?.trim() || profile.name })}>Rinomina</Button>
-          <Button onClick={() => void newProfile()}>＋ Nuovo studente</Button>
-          <Button onClick={() => exportProfile(profile)}>Esporta questo stile</Button>
-          <Button onClick={() => importInput.current?.click()}>Importa da file</Button>
-          <Button variant="danger" onClick={() => void deleteProfile()}>
-            Elimina questo stile
+    <div className="mx-auto flex max-w-4xl flex-col gap-5">
+      {header}
+      {analysisBanner}
+      {analysisResultView}
+
+      <Card className="flex flex-col items-center gap-6 rounded-3xl p-6 text-center shadow-sm sm:p-8">
+        <h2 className="text-2xl font-bold">{type.name}</h2>
+
+        {example && (
+          <div className="w-full overflow-hidden rounded-2xl border border-line bg-paper p-3 text-left">
+            <LazyPreview label={`Anteprima ${type.name}`}>
+              {type.editor === 'table' ? (
+                <div style={{ width: '160%', transform: 'scale(0.625)', transformOrigin: 'top left' }}>
+                  <SchemaView schema={example} readOnly />
+                </div>
+              ) : (
+                <SchemaView schema={example} readOnly canvasHeight={280} />
+              )}
+            </LazyPreview>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          <Button variant="primary" className="px-6" onClick={() => navigate({ page: 'examples' })}>
+            <IconBook size={16} /> {completePairs > 0 ? `Gestisci coppie (${completePairs})` : 'Carica 3–5 schemi →'}
           </Button>
-          <input
-            ref={importInput}
-            type="file"
-            accept="application/json,.json"
-            className="hidden"
-            aria-label="File dello stile da importare"
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              e.target.value = '';
-              if (file) void importFile(file);
+          <TypePicker id="style-c-type" value={profile.schemaType} onChange={(schemaType) => void save({ schemaType })} />
+          <Button variant="ghost" onClick={() => setDescribeOpen(true)}>
+            <IconSpark size={15} /> Descrivi a parole
+          </Button>
+        </div>
+      </Card>
+
+      {describeOpen && (
+        <Modal title="Descrivi come vuoi i tuoi schemi" onClose={() => setDescribeOpen(false)}>
+          <CompactDescribe
+            profile={profile}
+            onChoose={(patch) => {
+              setDescribeOpen(false);
+              void applyChoice(patch, 'Stile aggiornato.');
             }}
           />
-        </div>
-        <p className="text-sm text-ink-soft">
-          Lo stile e gli schemi caricati restano solo in questo browser. Esportalo ogni tanto: se cancelli i dati del sito o cambi dispositivo, lo recuperi con «Importa da file».
-        </p>
-      </header>
-
-      {!isBackendConfigured() && (
-        <p className="rounded-lg border border-line bg-target px-4 py-3">
-          <strong>Backend non collegato:</strong> per caricare i tuoi schemi e ricevere proposte serve il backend con l’AI. Puoi comunque scegliere un tipo a mano qui sotto.
-        </p>
+        </Modal>
       )}
-
-      <CurrentStyle profile={profile} onSave={save} />
-      <ExamplesSummary profile={profile} />
-      <Proposals key={`p-${profile.id}`} profile={profile} onChoose={async (patch) => (await save(patch), showToast(`Ora il tuo tipo di schema è «${getSchemaType(patch.schemaType!).name}».`))} />
-      <Describe key={`d-${profile.id}`} profile={profile} onChoose={async (patch) => (await save(patch), showToast('Stile aggiornato con la tua descrizione.'))} />
       <Toast message={toast} />
     </div>
   );
 }
 
-// ---------------------------------------------------------------------------
-// Stile attuale
-// ---------------------------------------------------------------------------
-
-function CurrentStyle({ profile, onSave }: { profile: StyleProfile; onSave: (patch: Partial<StyleProfile>) => Promise<void> }) {
-  const [newNote, setNewNote] = useState('');
-  const facts = describeStats(profile.stats);
-  return (
-    <Card className="flex flex-col gap-4">
-      <h2 className="text-2xl font-semibold">Il tuo stile adesso</h2>
-      <div className="flex flex-wrap items-center gap-3">
-        <label htmlFor="current-type" className="font-semibold">
-          Tipo di schema
-        </label>
-        <TypePicker id="current-type" value={profile.schemaType} onChange={(schemaType) => void onSave({ schemaType })} />
-      </div>
-      {profile.description && <p className="text-lg">{profile.description}</p>}
-      <div>
-        <h3 className="mb-1 font-semibold">Indicazioni che l’AI segue</h3>
-        {profile.styleNotes.length === 0 && <p className="text-ink-soft">Nessuna ancora: arriveranno dall’analisi dei tuoi schemi o dalla tua descrizione.</p>}
-        <ul className="flex flex-col gap-1">
-          {profile.styleNotes.map((note, i) => (
-            <li key={i} className="flex items-start gap-2">
-              <span className="flex-1">• {note}</span>
-              <button
-                type="button"
-                className="text-sm text-danger"
-                aria-label={`Togli l'indicazione: ${note}`}
-                onClick={() => void onSave({ styleNotes: profile.styleNotes.filter((_, j) => j !== i) })}
-              >
-                togli
-              </button>
-            </li>
-          ))}
-        </ul>
-        <form
-          className="mt-2 flex gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (newNote.trim()) void onSave({ styleNotes: [...profile.styleNotes, newNote.trim()] });
-            setNewNote('');
-          }}
-        >
-          <input value={newNote} onChange={(e) => setNewNote(e.target.value)} placeholder="Aggiungi un’indicazione, es. «una o due parole per riga»" className="min-h-11 flex-1 rounded-lg border border-line bg-paper px-3" />
-          <Button type="submit">Aggiungi</Button>
-        </form>
-      </div>
-      {facts.length > 0 && (
-        <div>
-          <h3 className="mb-1 font-semibold">Misurato sui tuoi schemi</h3>
-          <ul className="list-inside list-disc text-ink-soft">
-            {facts.map((f) => (
-              <li key={f}>{f}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-      <p className="text-sm text-ink-soft">
-        Correzioni salvate: {profile.corrections.length} · esempi dalle correzioni: {profile.examples.length}
-      </p>
-    </Card>
-  );
+function StatusBadge({ readiness, completePairs }: { readiness: 'empty' | 'needs_analysis' | 'ready'; completePairs: number }) {
+  if (readiness === 'ready') {
+    return (
+      <span className="rounded-full bg-accent-soft px-3 py-1 text-xs font-semibold text-accent">
+        ✓ Pronto{completePairs > 0 ? ` · ${completePairs} coppie` : ''}
+      </span>
+    );
+  }
+  if (readiness === 'needs_analysis') {
+    return <span className="rounded-full bg-target px-3 py-1 text-xs font-semibold text-question">Da analizzare</span>;
+  }
+  return <span className="rounded-full bg-surface-2 px-3 py-1 text-xs font-semibold text-ink-soft">Non ancora allenato</span>;
 }
 
-// ---------------------------------------------------------------------------
-// 1. Caricare gli schemi già fatti
-// ---------------------------------------------------------------------------
-
 /**
- * Le coppie appunti + schema si caricano e si tolgono in UN solo posto, la pagina
- * "Appunti e schemi caricati": qui c'è solo il riepilogo e il pulsante per andarci.
+ * RISULTATO DELL'ANALISI — PATTERN "1 VINCITORE GRANDE + ALTERNATIVE COMPATTE"
+ * ----------------------------------------------------------------------------
+ * Sostituisce il papiro di testo e le 3 colonne strette illeggibili:
+ *  - mostra SUBITO solo la proposta migliore, larga e respirabile;
+ *  - toggle pulito "Proposta AI | Il mio schema vero";
+ *  - altre proposte accessibili con 1 clic da pillole compatte (che sostituiscono l'anteprima grande);
+ *  - il testo esplicativo dell'AI resta chiuso di default dentro "Dettagli analisi ▾".
  */
-function ExamplesSummary({ profile }: { profile: StyleProfile }) {
-  const pairs = useLiveQuery(() => listPairs(profile.id), [profile.id]);
-  const pieces = profile.uploadedExamples?.length ?? 0;
-  const complete = pairs?.filter(isComplete).length ?? 0;
+function SingleWinnerAnalysis({
+  profile,
+  analysis,
+  onChoose,
+  onDismiss,
+}: {
+  profile: StyleProfile;
+  analysis: AnalyzeStyleResponse;
+  onChoose: (patch: Choice) => void;
+  onDismiss: () => void;
+}) {
+  const best = analysis.ranking.find((r) => r.match === 'same') ?? analysis.ranking[0];
+  const [selectedType, setSelectedType] = useState(best?.schemaType ?? profile.schemaType);
+  const [showAllOptions, setShowAllOptions] = useState(false);
+  const [showDetails, setShowDetails] = useState(false);
+  const [showMine, setShowMine] = useState(false);
+  const [cache, setCache] = useState<Record<string, PreviewResult>>({});
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (cache[selectedType]) return;
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    previewStyle({ styleProfile: profile, schemaType: selectedType, styleNotes: analysis.styleNotes })
+      .then((r) => {
+        if (!cancelled) setCache((prev) => ({ ...prev, [selectedType]: r }));
+      })
+      .catch((err) => {
+        if (!cancelled) setError((err as Error).message);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedType, profile, analysis.styleNotes, cache]);
+
+  const currentType = getSchemaType(selectedType);
+  const currentPreview = cache[selectedType];
+  const isRecommended = selectedType === best?.schemaType;
+  const visibleOptions = showAllOptions ? analysis.ranking.slice(0, 6) : analysis.ranking.slice(0, 3);
+
   return (
-    <Card className="flex flex-col gap-4">
-      <h2 className="text-2xl font-semibold">1. Carica i tuoi schemi già fatti</h2>
-      <p className="text-ink-soft">
-        Per insegnare il tuo stile all’app carica alcune coppie: i tuoi <strong>appunti</strong> (o il libro, in PDF) e lo <strong>schema</strong> che ne hai
-        fatto (PDF, PDF di immagini o foto). Le coppie si caricano, si guardano e si tolgono tutte nella pagina «Appunti e schemi caricati».
-      </p>
-      <div className="flex flex-wrap items-center gap-3">
-        <Button variant="primary" onClick={() => navigate({ page: 'examples' })}>
-          📑 {pairs?.length || pieces ? 'Vedi, carica o togli le coppie' : 'Carica la prima coppia'} →
-        </Button>
-        {pairs !== undefined && (
-          <span className="text-ink-soft">
-            {pairs.length === 0 && pieces === 0
-              ? 'Nessuna coppia caricata per questo stile.'
-              : `${pairs.length === 1 ? '1 coppia' : `${pairs.length} coppie`} (${complete} complete) · ${pieces} pezzi di schema nello stile`}
+    <Card className="flex flex-col gap-4 rounded-3xl border-2 border-accent bg-surface p-6 shadow-md">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span className="rounded-full bg-accent px-3 py-1 text-xs font-bold text-accent-ink">
+            {isRecommended ? '✓ Consigliato per te' : 'Alternativa'}
           </span>
+          <h2 className="text-2xl font-bold">{currentType.name}</h2>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {currentPreview?.studentExample && (
+            <div role="tablist" className="inline-flex rounded-full bg-paper p-0.5 text-xs font-semibold">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={!showMine}
+                onClick={() => setShowMine(false)}
+                className={`rounded-full px-3 py-1 ${!showMine ? 'bg-surface text-ink shadow-sm' : 'text-ink-soft'}`}
+              >
+                Proposta AI
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={showMine}
+                onClick={() => setShowMine(true)}
+                className={`rounded-full px-3 py-1 ${showMine ? 'bg-surface text-ink shadow-sm' : 'text-ink-soft'}`}
+              >
+                Il mio schema
+              </button>
+            </div>
+          )}
+          <button type="button" onClick={onDismiss} className="rounded-lg px-2 py-1 text-sm text-ink-soft hover:bg-surface-2">
+            Chiudi
+          </button>
+        </div>
+      </div>
+
+      {/* UN'UNICA ANTEPRIMA GRANDE E LEGGIBILE */}
+      <div className="overflow-hidden rounded-2xl border border-line bg-paper p-3">
+        {error ? (
+          <p className="p-4 text-sm text-danger">{error}</p>
+        ) : loading || !currentPreview ? (
+          <p className="py-12 text-center text-sm text-ink-soft">Sto preparando l’anteprima sul tuo testo…</p>
+        ) : showMine && currentPreview.studentExample ? (
+          <SchemaView schema={exampleAsSchema(currentPreview.studentExample)} readOnly canvasHeight={320} />
+        ) : (
+          <SchemaView schema={currentPreview.schema} readOnly canvasHeight={320} />
+        )}
+      </div>
+
+      {/* 1 CTA chiara + Alternative compatte a pillola */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-semibold uppercase tracking-wider text-ink-soft">Altre opzioni:</span>
+          {visibleOptions.map((opt) => {
+            const t = getSchemaType(opt.schemaType);
+            const active = opt.schemaType === selectedType;
+            return (
+              <button
+                key={opt.schemaType}
+                type="button"
+                onClick={() => {
+                  setSelectedType(opt.schemaType);
+                  setShowMine(false);
+                }}
+                className={`rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
+                  active ? 'border-accent bg-accent-soft text-accent' : 'border-line bg-paper text-ink-soft hover:text-ink'
+                }`}
+              >
+                {t.name}
+              </button>
+            );
+          })}
+          {!showAllOptions && analysis.ranking.length > 3 && (
+            <button type="button" onClick={() => setShowAllOptions(true)} className="text-xs font-semibold text-accent hover:underline">
+              Altri…
+            </button>
+          )}
+        </div>
+
+        <Button
+          variant="primary"
+          disabled={!currentPreview}
+          onClick={() => onChoose({ schemaType: selectedType, styleNotes: analysis.styleNotes, description: analysis.description })}
+        >
+          Usa «{currentType.name}» ✓
+        </Button>
+      </div>
+
+      {/* Il dettaglio testuale dell'AI resta chiuso di default (niente papiro!) */}
+      <div className="border-t border-line/70 pt-2">
+        <button type="button" onClick={() => setShowDetails((v) => !v)} className="text-xs font-semibold text-ink-soft hover:text-accent">
+          {showDetails ? 'Nascondi dettagli analisi ▴' : 'Dettagli analisi ▾'}
+        </button>
+        {showDetails && (
+          <div className="mt-2 rounded-xl bg-paper p-3 text-sm text-ink-soft">
+            <p className="mb-2 text-ink">{analysis.description}</p>
+            {analysis.styleNotes.length > 0 && (
+              <ul className="list-inside list-disc space-y-1 text-xs">
+                {analysis.styleNotes.map((n) => (
+                  <li key={n}>{n}</li>
+                ))}
+              </ul>
+            )}
+          </div>
         )}
       </div>
     </Card>
   );
 }
 
-// ---------------------------------------------------------------------------
-// 2. Tre proposte (e poi altre)
-// ---------------------------------------------------------------------------
-
-type Choice = Pick<StyleProfile, 'schemaType'> & Partial<Pick<StyleProfile, 'styleNotes' | 'description'>>;
-
-function Proposals({ profile, onChoose }: { profile: StyleProfile; onChoose: (patch: Choice) => Promise<void> }) {
-  const [analysis, setAnalysis] = useState<AnalyzeStyleResponse | null>(null);
-  const [page, setPage] = useState(0);
+/** Descrizione compatta a parole: poche righe, zero sovrastimolazione. */
+function CompactDescribe({ profile, onChoose }: { profile: StyleProfile; onChoose: (patch: Choice) => void }) {
+  const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [answer, setAnswer] = useState<{ schemaType: string; styleNotes: string[] } | null>(null);
+  const [preview, setPreview] = useState<PreviewResult | null>(null);
 
-  const analyze = async () => {
+  const tryIt = async () => {
+    if (!text.trim()) return;
     setBusy(true);
     setError(null);
+    setPreview(null);
     try {
-      setAnalysis(await analyzeStyle(profile));
-      setPage(0);
+      const res = await styleFromDescription(text, profile);
+      setAnswer(res);
+      const prev = await previewStyle({
+        styleProfile: profile,
+        schemaType: res.schemaType,
+        styleNotes: res.styleNotes,
+        sampleText: profile.stats?.examples ? undefined : SAMPLE_TEXT,
+      });
+      setPreview(prev);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -309,133 +652,52 @@ function Proposals({ profile, onChoose }: { profile: StyleProfile; onChoose: (pa
     }
   };
 
-  const shown = analysis?.ranking.slice(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE) ?? [];
-  // Il tipo da evidenziare: quello che l'analisi riconosce come "uguale" ai suoi schemi;
-  // se non c'è, il primo della classifica solo se l'analisi lo trova "simile". Mai più di uno.
-  const top = analysis?.ranking[0];
-  const recommended = analysis?.ranking.find((r) => r.match === 'same') ?? (top?.match === 'similar' ? top : undefined);
   return (
-    <Card className="flex flex-col gap-4">
-      <h2 className="text-2xl font-semibold">2. Scegli come vuoi i tuoi schemi</h2>
-      <p className="text-ink-soft">L’AI guarda i tuoi schemi, ti dice cosa ha capito e ti propone tre tipi, ciascuno provato su un pezzo del tuo testo.</p>
-      <div>
-        <Button variant="primary" onClick={analyze} disabled={busy || !isBackendConfigured()}>
-          {busy ? 'Sto guardando i tuoi schemi…' : analysis ? 'Analizza di nuovo' : 'Analizza i miei schemi'}
+    <div className="flex flex-col gap-3">
+      <div className="flex gap-2">
+        <input
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && void tryIt()}
+          placeholder="Es. «mappa con poche parole e frecce»"
+          className="min-h-11 flex-1 rounded-xl border border-line bg-paper px-3 text-sm"
+        />
+        <Button variant="primary" className="min-h-11 px-4 text-sm" onClick={() => void tryIt()} disabled={busy || !text.trim() || !isBackendConfigured()}>
+          {busy ? '…' : 'Prova'}
         </Button>
       </div>
-      {error && <p className="rounded-lg border border-danger px-3 py-2 text-danger">{error}</p>}
-      {analysis && (
-        <>
-          <div className="rounded-lg bg-accent-soft p-4">
-            <p className="text-lg">{analysis.description}</p>
-            {analysis.styleNotes.length > 0 && (
-              <ul className="mt-2 list-inside list-disc">
-                {analysis.styleNotes.map((n) => (
-                  <li key={n}>{n}</li>
-                ))}
-              </ul>
-            )}
+      <div className="flex flex-wrap gap-1.5">
+        {QUICK_ASKS.map((q) => (
+          <button
+            key={q}
+            type="button"
+            onClick={() => setText((t) => (t ? `${t}, ${q}` : q))}
+            className="rounded-full border border-line bg-paper px-2.5 py-1 text-xs text-ink-soft hover:bg-surface-2 hover:text-ink"
+          >
+            + {q}
+          </button>
+        ))}
+      </div>
+      {error && <p className="text-sm text-danger">{error}</p>}
+      {answer && preview && (
+        <div className="flex flex-col gap-3 rounded-2xl border border-accent/50 bg-paper p-3">
+          <div className="flex items-center justify-between">
+            <span className="text-sm font-bold">{getSchemaType(answer.schemaType).name}</span>
+            <Button
+              variant="primary"
+              className="min-h-9 px-3.5 py-1 text-xs"
+              onClick={() => onChoose({ schemaType: answer.schemaType, styleNotes: answer.styleNotes, description: `Descritto da te: «${text.trim()}»` })}
+            >
+              Usa questo ✓
+            </Button>
           </div>
-          <div className="grid gap-4 lg:grid-cols-3">
-            {shown.map((p) => (
-              <PreviewCard
-                key={`${p.schemaType}-${page}`}
-                profile={profile}
-                schemaType={p.schemaType}
-                reason={p.reason}
-                notes={analysis.styleNotes}
-                highlight={recommended?.schemaType === p.schemaType ? recommended.match : recommended ? 'other' : undefined}
-                onChoose={() => onChoose({ schemaType: p.schemaType, styleNotes: analysis.styleNotes, description: analysis.description })}
-              />
-            ))}
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {page > 0 && <Button onClick={() => setPage((n) => n - 1)}>← Proposte precedenti</Button>}
-            {(page + 1) * PAGE_SIZE < analysis.ranking.length && <Button onClick={() => setPage((n) => n + 1)}>Mostrami altre proposte →</Button>}
-          </div>
-        </>
+          <SchemaView schema={preview.schema} readOnly canvasHeight={240} />
+        </div>
       )}
-    </Card>
-  );
-}
-
-/** Un tipo provato sul testo dello studente, con accanto (se c'è) il suo schema vero dello stesso brano. */
-function PreviewCard({
-  profile,
-  schemaType,
-  reason,
-  notes,
-  sampleText,
-  highlight,
-  onChoose,
-}: {
-  profile: StyleProfile;
-  schemaType: string;
-  reason?: string;
-  notes?: string[];
-  sampleText?: string;
-  /**
-   * 'same' = il tipo che lo studente usa già; 'similar' = il più vicino ai suoi schemi: la scheda è
-   * evidenziata. 'other' = un'altra scheda è evidenziata (questa resta sobria). Assente = nessuna evidenza.
-   */
-  highlight?: 'same' | 'similar' | 'different' | 'other';
-  onChoose: () => void;
-}) {
-  const [result, setResult] = useState<PreviewResult | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [showMine, setShowMine] = useState(false);
-  const type = getSchemaType(schemaType);
-
-  useEffect(() => {
-    let cancelled = false;
-    previewStyle({ styleProfile: profile, schemaType, styleNotes: notes, sampleText })
-      .then((r) => !cancelled && setResult(r))
-      .catch((err) => !cancelled && setError((err as Error).message));
-    return () => {
-      cancelled = true;
-    };
-    // L'anteprima si chiede una volta sola per scheda
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const featured = highlight === 'same' || highlight === 'similar';
-  return (
-    <div
-      className={`flex flex-col gap-3 rounded-xl p-3 ${featured ? 'match-glow border-2 border-accent bg-accent-soft/40 shadow-md' : 'border border-line bg-paper'}`}
-      aria-label={featured ? `${type.name}: ${highlight === 'same' ? 'è il tuo tipo di schema' : 'il più vicino ai tuoi schemi'}` : undefined}
-    >
-      {featured && (
-        <span className="self-start rounded-full bg-accent px-3 py-1 text-sm font-semibold text-accent-ink">
-          {highlight === 'same' ? '✓ È il tuo tipo di schema' : '★ Il più vicino ai tuoi schemi'}
-        </span>
-      )}
-      <h3 className="text-xl font-semibold">
-        <span aria-hidden="true">{type.icon}</span> {type.name}
-      </h3>
-      {reason && <p className="text-sm text-ink-soft">{reason}</p>}
-      {error ? (
-        <p className="text-danger">{error}</p>
-      ) : !result ? (
-        <p className="py-8 text-center text-ink-soft">Sto preparando l’anteprima…</p>
-      ) : showMine && result.studentExample ? (
-        <SchemaView schema={exampleAsSchema(result.studentExample)} readOnly canvasHeight={300} />
-      ) : (
-        <SchemaView schema={result.schema} readOnly canvasHeight={300} />
-      )}
-      {result?.studentExample && (
-        <Button variant="ghost" onClick={() => setShowMine((v) => !v)}>
-          {showMine ? 'Mostra la proposta' : 'Confronta con il mio schema vero'}
-        </Button>
-      )}
-      {/* Se un'altra scheda è quella consigliata, questa ha un pulsante meno in evidenza */}
-      <Button variant={highlight === 'other' ? 'secondary' : 'primary'} onClick={onChoose} disabled={!result}>
-        {featured ? 'Scelgo questo (consigliato)' : 'Scelgo questo'}
-      </Button>
     </div>
   );
 }
 
-/** Uno schema vero dello studente, mostrato con lo stesso visualizzatore. */
 function exampleAsSchema(example: StyleExample): StudySchema {
   const now = new Date().toISOString();
   const hasIndent = example.elements.some((e) => e.indent !== undefined);
@@ -451,112 +713,4 @@ function exampleAsSchema(example: StyleExample): StudySchema {
     elements: example.elements,
     links: example.links ?? [],
   };
-}
-
-// ---------------------------------------------------------------------------
-// 3. Descrivere a parole
-// ---------------------------------------------------------------------------
-
-type SpeechCtor = new () => {
-  lang: string;
-  interimResults: boolean;
-  onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
-  onend: () => void;
-  start: () => void;
-};
-
-function Describe({ profile, onChoose }: { profile: StyleProfile; onChoose: (patch: Choice) => Promise<void> }) {
-  const [text, setText] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [listening, setListening] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [answer, setAnswer] = useState<{ schemaType: string; styleNotes: string[]; alternatives: string[] } | null>(null);
-  const [round, setRound] = useState(0);
-  const [sample, setSample] = useState('');
-  const Speech = (window as unknown as { SpeechRecognition?: SpeechCtor; webkitSpeechRecognition?: SpeechCtor }).SpeechRecognition ??
-    (window as unknown as { webkitSpeechRecognition?: SpeechCtor }).webkitSpeechRecognition;
-
-  const dictate = () => {
-    if (!Speech) return;
-    const rec = new Speech();
-    rec.lang = 'it-IT';
-    rec.interimResults = false;
-    rec.onresult = (e) => setText((t) => `${t} ${e.results[0][0].transcript}`.trim());
-    rec.onend = () => setListening(false);
-    setListening(true);
-    rec.start();
-  };
-
-  const tryIt = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      setAnswer(await styleFromDescription(text, profile));
-      setRound((r) => r + 1);
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const hasOwnText = profile.stats?.examples;
-  return (
-    <Card className="flex flex-col gap-4">
-      <h2 className="text-2xl font-semibold">3. Nessuna va bene? Descrivi il tuo schema ideale</h2>
-      <p className="text-ink-soft">Scrivi o detta come lo vorresti, anche poche parole. Puoi usare i pulsanti per aggiungere richieste veloci.</p>
-      <textarea
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        rows={3}
-        placeholder="Es. «una o due parole per riga, rientrate quando dipendono dalla riga sopra, ogni tanto una domanda tra parentesi»"
-        className="rounded-lg border border-line bg-paper p-3"
-      />
-      <div className="flex flex-wrap gap-2">
-        {QUICK_ASKS.map((q) => (
-          <button key={q} type="button" onClick={() => setText((t) => (t ? `${t}; ${q}` : q))} className="rounded-full border border-line bg-surface px-3 py-1.5 hover:bg-surface-2">
-            ＋ {q}
-          </button>
-        ))}
-      </div>
-      {!hasOwnText && (
-        <label className="flex flex-col gap-1">
-          <span className="font-semibold">Testo su cui provare (facoltativo)</span>
-          <textarea value={sample} onChange={(e) => setSample(e.target.value)} rows={2} placeholder="Incolla un paragrafo dei tuoi appunti, o lascia vuoto per usare un testo di prova." className="rounded-lg border border-line bg-paper p-2" />
-        </label>
-      )}
-      <div className="flex flex-wrap gap-2">
-        <Button variant="primary" onClick={tryIt} disabled={busy || !text.trim() || !isBackendConfigured()}>
-          {busy ? 'Ci penso…' : 'Prova così'}
-        </Button>
-        {Speech && (
-          <Button onClick={dictate} disabled={listening}>
-            {listening ? '🎙 Ti ascolto…' : '🎙 Detta'}
-          </Button>
-        )}
-      </div>
-      {error && <p className="rounded-lg border border-danger px-3 py-2 text-danger">{error}</p>}
-      {answer && (
-        <>
-          <ul className="list-inside list-disc rounded-lg bg-accent-soft p-4">
-            {answer.styleNotes.map((n) => (
-              <li key={n}>{n}</li>
-            ))}
-          </ul>
-          <div className="grid gap-4 lg:grid-cols-3">
-            {[answer.schemaType, ...answer.alternatives].map((t) => (
-              <PreviewCard
-                key={`${t}-${round}`}
-                profile={profile}
-                schemaType={t}
-                notes={answer.styleNotes}
-                sampleText={hasOwnText ? undefined : sample.trim() || SAMPLE_TEXT}
-                onChoose={() => onChoose({ schemaType: t, styleNotes: answer.styleNotes, description: `Descritto da te: «${text.trim()}»` })}
-              />
-            ))}
-          </div>
-        </>
-      )}
-    </Card>
-  );
 }

@@ -1,21 +1,18 @@
 /**
- * CAROSELLO DELLA PAGINA DI BENVENUTO
- * -----------------------------------
- * Il problema e cosa fa l'app, una slide alla volta (testi e immagini in `data/welcome-slides.ts`).
- *
- * Si muove SOLO a mano (frecce, pallini, tasti ← →, scorrimento col dito): per chi ha DSA un
- * testo che cambia da solo è difficile da seguire. Le animazioni hanno "pausa" e restano ferme
- * se è attivo "Riduci le animazioni" (nell'app o nel sistema). I video partono solo con un clic.
+ * CAROSELLO AMPIO DELLA PAGINA DI BENVENUTO (PC & TABLET)
+ * -------------------------------------------------------
+ * Sfrutta bene lo schermo su PC e tablet senza sovrastimolare.
+ * Si muove SOLO a mano (frecce, indicatori, tasti ← →, swipe).
+ * Nella Variante B adotta uno stile split geometrico; nelle Varianti A e C una card spaziale ampia.
  */
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { WELCOME_SLIDES, type SlideMedia, type WelcomeSlide } from '../../data/welcome-slides';
 import { APP_NAME } from '../../domain/app-info';
+import { UI_VARIANTS } from '../../domain/settings';
 import { useSettings } from '../../hooks/useSettings';
 
-/** I file in `public/` si trovano sotto l'indirizzo di base dell'app. */
 const asset = (path: string) => `${import.meta.env.BASE_URL}${path}`;
 
-/** "Riduci le animazioni" scelto nell'app o nelle impostazioni del sistema. */
 function useReducedMotion(): boolean {
   const { settings } = useSettings();
   const [system, setSystem] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
@@ -30,6 +27,8 @@ function useReducedMotion(): boolean {
 }
 
 export function WelcomeCarousel({ slides = WELCOME_SLIDES }: { slides?: WelcomeSlide[] }) {
+  const { uiVariant } = useSettings();
+  const isSplit = UI_VARIANTS[uiVariant].welcomeLayout === 'split';
   const [index, setIndex] = useState(0);
   const swipeStart = useRef<number | null>(null);
   const slide = slides[index];
@@ -44,7 +43,6 @@ export function WelcomeCarousel({ slides = WELCOME_SLIDES }: { slides?: WelcomeS
       go(index - 1);
     }
   };
-  // Scorrimento col dito: almeno 50 px in orizzontale
   const onPointerDown = (e: PointerEvent) => {
     if (e.pointerType !== 'mouse') swipeStart.current = e.clientX;
   };
@@ -56,38 +54,70 @@ export function WelcomeCarousel({ slides = WELCOME_SLIDES }: { slides?: WelcomeS
   };
 
   return (
-    <section aria-roledescription="carosello" aria-label={`Il problema e cosa fa ${APP_NAME}`} onKeyDown={onKeyDown} className="flex w-full max-w-5xl flex-col gap-3 text-left">
+    <section
+      aria-roledescription="carosello"
+      aria-label={`Il problema e cosa fa ${APP_NAME}`}
+      onKeyDown={onKeyDown}
+      className="flex w-full max-w-6xl flex-col gap-4 text-left"
+    >
       <div
         onPointerDown={onPointerDown}
         onPointerUp={onPointerUp}
         onPointerCancel={() => (swipeStart.current = null)}
         style={{ touchAction: 'pan-y' }}
-        // Stessa altezza minima per tutte le slide: sfogliando, "Inizia ora" non si sposta
-        className={`grid items-center gap-5 rounded-2xl border border-line bg-surface p-4 shadow-sm md:min-h-[25rem] md:p-5 ${slide.media ? 'md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]' : ''}`}
+        className={`grid items-stretch overflow-hidden rounded-3xl border border-line bg-surface shadow-sm md:min-h-[30rem] ${
+          slide.media
+            ? isSplit
+              ? 'md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]'
+              : 'gap-6 p-6 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] md:items-center md:p-10'
+            : 'p-8 md:p-14'
+        }`}
       >
-        {/* aria-live: chi usa un lettore di schermo sente la slide nuova quando cambia */}
         <div key={slide.id} role="group" aria-roledescription="slide" aria-label={`${index + 1} di ${slides.length}: ${slide.title}`} aria-live="polite" className="contents">
-          {slide.media && <Media media={slide.media} />}
-          <div className={`flex flex-col gap-2 ${slide.media ? '' : 'mx-auto max-w-3xl md:gap-4'}`}>
-            <span className="text-sm font-semibold uppercase tracking-wide text-accent">{slide.section === 'problema' ? (
-                'Il problema'
-              ) : (
-                <>
-                  {/* Il nome resta scritto "marIA" anche nell'etichetta in maiuscolo */}
-                  Cosa fa <span className="normal-case">{APP_NAME}</span>
-                </>
-              )}</span>
-            <h2 className={`font-bold ${slide.media ? 'text-2xl' : 'text-3xl'}`}>{slide.title}</h2>
-            <p className={`text-ink-soft ${slide.media ? 'text-lg' : 'text-xl'}`}>{slide.text}</p>
-          </div>
+          {/* Nella Variante B (split geometrico) la colonna testo ha un pannello scuro a contrasto pulito */}
+          {isSplit && slide.media ? (
+            <>
+              <div className="flex flex-col justify-center gap-4 bg-[#1a1b22] p-8 text-white md:p-10">
+                <span className="self-start rounded-full bg-white/10 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-[#c9c2fb]">
+                  {slide.section === 'problema' ? 'Il problema' : <>Cosa fa <span className="normal-case">{APP_NAME}</span></>}
+                </span>
+                <h2 className="text-3xl font-bold leading-tight md:text-4xl">{slide.title}</h2>
+                <p className="text-lg leading-relaxed text-[#cfd2df]">{slide.text}</p>
+              </div>
+              <div className="flex items-center justify-center bg-paper p-6 md:p-8">
+                <Media media={slide.media} />
+              </div>
+            </>
+          ) : (
+            <>
+              {slide.media && <Media media={slide.media} />}
+              <div className={`flex flex-col justify-center gap-3 ${slide.media ? '' : 'mx-auto max-w-3xl text-center md:gap-5'}`}>
+                <span
+                  className={`inline-block rounded-full bg-accent-soft px-3 py-1 text-xs font-semibold uppercase tracking-wider text-accent ${
+                    slide.media ? 'self-start' : 'self-center'
+                  }`}
+                >
+                  {slide.section === 'problema' ? (
+                    'Il problema'
+                  ) : (
+                    <>
+                      Cosa fa <span className="normal-case">{APP_NAME}</span>
+                    </>
+                  )}
+                </span>
+                <h2 className={`font-bold leading-tight ${slide.media ? 'text-2xl md:text-3xl' : 'text-3xl md:text-5xl'}`}>{slide.title}</h2>
+                <p className={`leading-relaxed text-ink-soft ${slide.media ? 'text-lg' : 'text-xl md:text-2xl'}`}>{slide.text}</p>
+              </div>
+            </>
+          )}
         </div>
       </div>
 
-      <div className="flex items-center justify-center gap-2">
+      <div className="flex items-center justify-center gap-3">
         <NavButton label="Slide precedente" onClick={() => go(index - 1)}>
           ←
         </NavButton>
-        <div className="flex items-center justify-center sm:gap-1">
+        <div className="flex items-center justify-center gap-1.5">
           {slides.map((s, i) => (
             <button
               key={s.id}
@@ -95,18 +125,20 @@ export function WelcomeCarousel({ slides = WELCOME_SLIDES }: { slides?: WelcomeS
               aria-label={`Vai alla slide ${i + 1}: ${s.title}`}
               aria-current={i === index ? 'true' : undefined}
               onClick={() => setIndex(i)}
-              // Pallini piccoli ma con un'area di tocco grande
-              className="flex h-9 w-5 items-center justify-center sm:w-6"
+              className="flex h-10 items-center justify-center px-1"
             >
-              <span className={`block rounded-full ${i === index ? 'h-3 w-3 bg-accent' : 'h-2.5 w-2.5 bg-line'} ${s.section === 'problema' && i !== index ? 'ring-1 ring-accent/60' : ''}`} />
+              <span
+                className={`block h-2.5 rounded-full transition-all ${
+                  i === index ? 'w-7 bg-accent' : 'w-2.5 bg-line hover:bg-ink-soft/40'
+                }`}
+              />
             </button>
           ))}
         </div>
         <NavButton label="Slide successiva" onClick={() => go(index + 1)}>
           →
         </NavButton>
-        {/* Sul telefono bastano i pallini: il contatore andrebbe a capo */}
-        <span className="ml-2 hidden w-12 text-sm text-ink-soft sm:inline" aria-hidden="true">
+        <span className="ml-2 hidden text-sm font-medium text-ink-soft sm:inline" aria-hidden="true">
           {index + 1} / {slides.length}
         </span>
       </div>
@@ -128,12 +160,11 @@ function NavButton({ label, onClick, children }: { label: string; onClick: () =>
   );
 }
 
-/** Immagine, animazione (con pausa), video (parte con un clic) o numeri grandi. */
 function Media({ media }: { media: SlideMedia }) {
   const reduced = useReducedMotion();
   const [paused, setPaused] = useState(reduced);
   useEffect(() => setPaused(reduced), [reduced]);
-  const frame = 'w-full overflow-hidden rounded-xl border border-line bg-paper';
+  const frame = 'w-full overflow-hidden rounded-2xl border border-line bg-paper shadow-sm';
 
   if (media.kind === 'figures') {
     return (
@@ -154,14 +185,13 @@ function Media({ media }: { media: SlideMedia }) {
   }
   if (media.kind === 'animation') {
     return (
-      <div className="relative">
-        {/* In pausa (o con "Riduci le animazioni") si vede l'ultimo fotogramma, fermo */}
+      <div className="relative w-full">
         <img src={asset(paused ? media.still : media.src)} alt={media.alt} className={frame} width={1100} height={688} />
         <button
           type="button"
           onClick={() => setPaused((p) => !p)}
           aria-label={paused ? 'Avvia l’animazione' : 'Metti in pausa l’animazione'}
-          className="absolute bottom-2 right-2 rounded-full border border-line bg-surface px-3 py-1.5 text-sm font-semibold shadow-md hover:bg-surface-2"
+          className="absolute bottom-3 right-3 rounded-full border border-line bg-surface px-3.5 py-1.5 text-sm font-semibold shadow-md hover:bg-surface-2"
         >
           {paused ? '▶ Guarda' : '❚❚ Pausa'}
         </button>

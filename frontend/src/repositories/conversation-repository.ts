@@ -1,20 +1,26 @@
-/** Repository delle conversazioni della chat (solo nel browser). */
+/** Repository delle conversazioni della chat (solo nel browser), con Cestino recuperabile. */
 import { db, type AppDatabase } from './db';
 import { INTERRUPTED, type AppMessage, type ChatMessage, type Conversation } from '../domain/conversation';
 import { newId } from '../services/schema-ops';
 
 export interface ConversationRepository {
-  /** Le conversazioni, la più recente prima. */
+  /** Le conversazioni attive (fuori dal Cestino), la più recente prima. */
   list(): Promise<Conversation[]>;
+  /** Le conversazioni nel Cestino, la più recentemente spostata prima. */
+  listDeleted(): Promise<Conversation[]>;
+  /** Restituisce una conversazione attiva (o undefined se inesistente o nel Cestino). */
   get(id: string): Promise<Conversation | undefined>;
   create(title: string, messages: ChatMessage[]): Promise<Conversation>;
-  /** Aggiunge messaggi in fondo. */
   append(id: string, messages: ChatMessage[]): Promise<void>;
-  /** Cambia un messaggio dell'app (stato, avanzamento, schema creato...). Se la conversazione non c'è più, non fa niente. */
   patchMessage(id: string, messageId: string, change: Partial<AppMessage>): Promise<void>;
-  /** Cancella la conversazione. Gli schemi creati restano. */
+  /** Sposta la conversazione nel Cestino (recuperabile). Gli schemi creati restano. */
   delete(id: string): Promise<void>;
-  /** All'avvio: le richieste rimaste "in corso" sono state interrotte dal ricaricamento della pagina. */
+  /** Ripristina una conversazione dal Cestino. */
+  restore(id: string): Promise<void>;
+  /** Elimina definitivamente una conversazione dal Cestino. */
+  deletePermanently(id: string): Promise<void>;
+  /** Svuota del tutto il Cestino. */
+  emptyTrash(): Promise<void>;
   markInterrupted(): Promise<void>;
 }
 
@@ -22,11 +28,20 @@ export class DexieConversationRepository implements ConversationRepository {
   constructor(private readonly database: AppDatabase = db) {}
 
   async list() {
-    return this.database.conversations.orderBy('updatedAt').reverse().toArray();
+    const all = await this.database.conversations.orderBy('updatedAt').reverse().toArray();
+    return all.filter((c) => !c.deletedAt);
+  }
+
+  async listDeleted() {
+    const all = await this.database.conversations.toArray();
+    return all
+      .filter((c) => !!c.deletedAt)
+      .sort((a, b) => (b.deletedAt ?? '').localeCompare(a.deletedAt ?? ''));
   }
 
   async get(id: string) {
-    return this.database.conversations.get(id);
+    const c = await this.database.conversations.get(id);
+    return c && !c.deletedAt ? c : undefined;
   }
 
   async create(title: string, messages: ChatMessage[]) {
@@ -47,7 +62,6 @@ export class DexieConversationRepository implements ConversationRepository {
   }
 
   async patchMessage(id: string, messageId: string, change: Partial<AppMessage>) {
-    // modify() legge e scrive nella stessa transazione: due cambi vicini non si cancellano a vicenda
     await this.database.conversations
       .where('id')
       .equals(id)
@@ -57,7 +71,30 @@ export class DexieConversationRepository implements ConversationRepository {
   }
 
   async delete(id: string) {
+    await this.database.conversations
+      .where('id')
+      .equals(id)
+      .modify((c) => {
+        c.deletedAt = new Date().toISOString();
+      });
+  }
+
+  async restore(id: string) {
+    await this.database.conversations
+      .where('id')
+      .equals(id)
+      .modify((c) => {
+        delete c.deletedAt;
+      });
+  }
+
+  async deletePermanently(id: string) {
     await this.database.conversations.delete(id);
+  }
+
+  async emptyTrash() {
+    const trashed = await this.listDeleted();
+    await this.database.conversations.bulkDelete(trashed.map((c) => c.id));
   }
 
   async markInterrupted() {

@@ -89,6 +89,16 @@ export function mergeExamples(known: StyleExample[], incoming: StyleExample[]): 
   return merged;
 }
 
+/** Stato di preparazione dello stile: vuoto, caricato ma non ancora analizzato dall'IA, oppure pronto. */
+export type StyleReadiness = 'empty' | 'needs_analysis' | 'ready';
+
+export function getStyleReadiness(profile: StyleProfile): StyleReadiness {
+  const hasAnalysis = profile.description.trim().length > 0 || profile.styleNotes.length > 0;
+  if (hasAnalysis || profile.examples.length > 0) return 'ready';
+  if ((profile.uploadedExamples?.length ?? 0) > 0) return 'needs_analysis';
+  return 'empty';
+}
+
 /** Un profilo nuovo e vuoto: lo stile si costruisce caricando schemi o descrivendolo. */
 export function createStyleProfile(name: string, id = `style_${Date.now().toString(36)}`): StyleProfile {
   return {

@@ -50,6 +50,8 @@ export interface ExamplePairRecord {
   id: string;
   profileId: string;
   createdAt: string;
+  /** Nome personalizzato della coppia (facoltativo, es. "Storia TV · Cap. 1"). */
+  name?: string;
   /** Gli appunti (testo di partenza, PDF). */
   source?: StoredFile;
   /** Lo schema già fatto: un PDF o una o più immagini. Vuoto = manca. */

@@ -1,9 +1,20 @@
 /**
- * IMPOSTAZIONI DI ACCESSIBILITÀ
+ * IMPOSTAZIONI DI LETTURA E VARIANTI INTERFACCIA (A · B · C)
+ * ----------------------------------------------------------
  * Ogni scelta si applica subito (anteprima dal vivo) e viene salvata sul dispositivo.
+ * Include il selettore delle 3 proposte UI + il tono della barra icone (chiara / scura).
  */
 import type { CSSProperties, ReactNode } from 'react';
-import { DEFAULT_SETTINGS, FONT_OPTIONS, FONT_SIZE_OPTIONS, THEME_OPTIONS, type AppSettings } from '../../domain/settings';
+import {
+  DEFAULT_SETTINGS,
+  FONT_OPTIONS,
+  FONT_SIZE_OPTIONS,
+  THEME_OPTIONS,
+  UI_VARIANT_LIST,
+  UI_VARIANTS,
+  type AppSettings,
+  type RailTone,
+} from '../../domain/settings';
 import { navigate } from '../../hooks/useHashRoute';
 import { useSettings } from '../../hooks/useSettings';
 import { SpacingSlider } from '../common/SpacingSlider';
@@ -30,7 +41,7 @@ function OptionGroup<T extends string>({
           <label
             key={o.value}
             style={o.style}
-            className={`cursor-pointer rounded-lg border-2 px-4 py-2 ${value === o.value ? 'border-accent bg-accent-soft font-semibold' : 'border-line bg-surface'}`}
+            className={`cursor-pointer rounded-xl border-2 px-4 py-2 ${value === o.value ? 'border-accent bg-accent-soft font-semibold text-accent' : 'border-line bg-surface'}`}
           >
             <input type="radio" name={name} className="sr-only" checked={value === o.value} onChange={() => onChange(o.value)} />
             {o.label}
@@ -51,7 +62,9 @@ function Toggle({ checked, onChange, children }: { checked: boolean; onChange: (
 }
 
 export function SettingsPage() {
-  const { settings, updateSettings } = useSettings();
+  const { settings, uiVariant, updateSettings, selectUiVariant } = useSettings();
+  const railTone: RailTone = settings.railTone ?? UI_VARIANTS[uiVariant].railTone;
+
   const set =
     <K extends keyof AppSettings>(key: K) =>
     (value: AppSettings[K]) =>
@@ -59,8 +72,49 @@ export function SettingsPage() {
 
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6">
-      <h1 className="text-3xl font-semibold">Impostazioni di lettura</h1>
-      <p className="text-ink-soft">Non esiste un'impostazione giusta per tutti: prova e scegli quella con cui leggi meglio.</p>
+      <h1 className="text-3xl font-bold">Lettura e aspetto</h1>
+      <p className="text-ink-soft">Non esiste un’impostazione giusta per tutti: prova e scegli quella con cui leggi meglio.</p>
+
+      {/* Selettore delle 3 proposte UI (comodo anche per la prova su tablet) */}
+      <Card className="flex flex-col gap-4">
+        <div>
+          <h2 className="text-xl font-semibold">Versione dell’interfaccia (A · B · C)</h2>
+          <p className="text-sm text-ink-soft">
+            Puoi provare le tre proposte e scegliere la tua preferita. Ogni proposta ha anche un link diretto (<code>?ui=a</code>, <code>?ui=b</code>, <code>?ui=c</code>).
+          </p>
+        </div>
+        <div className="grid gap-3 md:grid-cols-3">
+          {UI_VARIANT_LIST.map((v) => {
+            const active = uiVariant === v.id;
+            return (
+              <button
+                key={v.id}
+                type="button"
+                onClick={() => selectUiVariant(v.id)}
+                aria-pressed={active}
+                className={`flex flex-col gap-1.5 rounded-2xl border-2 p-4 text-left transition-colors ${
+                  active ? 'border-accent bg-accent-soft' : 'border-line bg-paper hover:bg-surface-2'
+                }`}
+              >
+                <span className="text-xs font-bold uppercase tracking-wider text-accent">{v.shortLabel}</span>
+                <span className="text-lg font-bold">{v.name}</span>
+                <span className="text-sm text-ink-soft">{v.description}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <OptionGroup<RailTone>
+          legend="Barra laterale icone"
+          name="railTone"
+          value={railTone}
+          options={[
+            { value: 'light', label: 'Chiara' },
+            { value: 'dark', label: 'Scura' },
+          ]}
+          onChange={set('railTone')}
+        />
+      </Card>
 
       <Card className="flex flex-col gap-6">
         <OptionGroup
@@ -81,14 +135,13 @@ export function SettingsPage() {
       </Card>
 
       <Card>
-        <p className="mb-2 text-sm font-semibold uppercase tracking-wide text-ink-soft">Anteprima</p>
+        <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-soft">Anteprima</p>
         <p className="max-w-prose text-lg">
-          <strong>Hegel</strong> muove gli <strong>attacchi più duri</strong> contro il romanticismo estetico, affermando una nuova categoria: il{' '}
-          <strong>bello artistico</strong>.
+          <strong>La fotosintesi</strong> trasforma la luce del Sole, acqua e anidride carbonica in <strong>glucosio</strong> e libera <strong>ossigeno</strong> nell’aria.
         </p>
       </Card>
 
-      <Card className="flex flex-col gap-6">
+      <Card className="flex flex-col gap-5">
         <Toggle checked={settings.spellcheck} onChange={set('spellcheck')}>
           <strong>Controllo ortografico</strong> — mentre scrivi, le parole sbagliate vengono sottolineate (e sul tablet la tastiera le corregge).
         </Toggle>
@@ -98,9 +151,18 @@ export function SettingsPage() {
       </Card>
 
       <div className="flex flex-wrap gap-3">
-        {/* Il ripristino riguarda la lettura: non rimanda alla presentazione iniziale. */}
-        <Button onClick={() => updateSettings({ ...DEFAULT_SETTINGS, onboardingDone: settings.onboardingDone })}>Ripristina impostazioni iniziali</Button>
-        <Button onClick={() => navigate({ page: 'onboarding' })}>Rivedi la presentazione iniziale</Button>
+        <Button onClick={() => updateSettings({ ...DEFAULT_SETTINGS, onboardingDone: settings.onboardingDone, tourDone: settings.tourDone })}>
+          Ripristina impostazioni iniziali
+        </Button>
+        <Button onClick={() => navigate({ page: 'onboarding' })}>Rivedi il carosello iniziale</Button>
+        <Button
+          onClick={() => {
+            updateSettings({ tourDone: false });
+            navigate({ page: 'chat' });
+          }}
+        >
+          Rivedi la guida rapida
+        </Button>
       </div>
     </div>
   );

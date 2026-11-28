@@ -1,46 +1,95 @@
 /**
- * Preferenze di accessibilità disponibili in tutta l'app.
+ * Preferenze di accessibilità e variante UI disponibili in tutta l'app.
  * Al cambio di un'impostazione: salvataggio in IndexedDB + applicazione
- * immediata su <html> (tema, font, dimensione, spaziatura).
+ * immediata su <html> (variante, tema, barra chiara/scura, font, dimensione, spaziatura).
+ *
+ * Supporta link diretti su Vercel: `?ui=a`, `?ui=b`, `?ui=c` aprono subito quella proposta
+ * mantenendo intatti gli schemi e lo stile salvati nel browser.
  */
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { DEFAULT_SETTINGS, FONT_OPTIONS, FONT_SIZE_OPTIONS, spacingFor, type AppSettings } from '../domain/settings';
+import {
+  DEFAULT_SETTINGS,
+  FONT_OPTIONS,
+  FONT_SIZE_OPTIONS,
+  UI_VARIANTS,
+  resolveRequestedUiVariant,
+  spacingFor,
+  type AppSettings,
+  type UiVariant,
+} from '../domain/settings';
 import { settingsRepository } from '../repositories/style-repository';
 
 interface SettingsContextValue {
   settings: AppSettings;
-  /** false finché le preferenze non sono lette da IndexedDB (prima ci sono i valori di default). */
+  /** Variante attiva risolta (`a`, `b` o `c`). */
+  uiVariant: UiVariant;
+  /** false finché le preferenze non sono lette da IndexedDB. */
   loaded: boolean;
   updateSettings: (patch: Partial<AppSettings>) => void;
+  /** Cambia proposta UI (applica palette, font e tono barra della proposta, aggiorna `?ui=`). */
+  selectUiVariant: (variant: UiVariant) => void;
 }
 
 const SettingsContext = createContext<SettingsContextValue | null>(null);
 
 function applyToDocument(s: AppSettings) {
   const root = document.documentElement;
+  const variant = s.uiVariant ?? 'a';
+  const preset = UI_VARIANTS[variant];
+  const railTone = s.railTone ?? preset.railTone;
+
   root.dataset.theme = s.theme;
+  root.dataset.uiVariant = variant;
+  root.dataset.railTone = railTone;
   root.dataset.reduceMotion = String(s.reduceMotion);
+
   const font = FONT_OPTIONS.find((f) => f.value === s.font) ?? FONT_OPTIONS[0];
-  const size = FONT_SIZE_OPTIONS.find((f) => f.value === s.fontSize) ?? FONT_SIZE_OPTIONS[1];
+  const size = FONT_SIZE_OPTIONS.find((f) => f.value === s.fontSize) ?? FONT_SIZE_OPTIONS[0];
   const spacing = spacingFor(s.spacingLevel);
   root.style.setProperty('--app-font', font.css);
+  // Nella Variante C i titoli usano DM Sans mentre il corpo resta nel font scelto per la lettura (Lexend)
+  root.style.setProperty('--app-heading-font', variant === 'c' ? preset.headingFontCss : font.css);
   root.style.fontSize = `${size.px}px`;
   root.style.setProperty('--app-letter-spacing', `${spacing.letter}em`);
   root.style.setProperty('--app-word-spacing', `${spacing.word}em`);
   root.style.setProperty('--app-line-height', String(spacing.line));
 }
 
+function syncUrlVariant(variant: UiVariant) {
+  if (typeof window === 'undefined') return;
+  try {
+    const url = new URL(window.location.href);
+    url.searchParams.set('ui', variant);
+    window.history.replaceState(null, '', url.toString());
+  } catch {
+    /* ambienti senza history completa (es. test) */
+  }
+}
+
 export function SettingsProvider({ children }: { children: ReactNode }) {
-  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const [settings, setSettings] = useState<AppSettings>(() => {
+    const req = resolveRequestedUiVariant();
+    if (!req) return DEFAULT_SETTINGS;
+    const p = UI_VARIANTS[req];
+    return { ...DEFAULT_SETTINGS, uiVariant: req, theme: p.theme, font: p.font, railTone: p.railTone };
+  });
   const [loaded, setLoaded] = useState(false);
-  // Modifiche fatte prima che le preferenze siano lette: si riapplicano sopra quelle salvate.
   const early = useRef<Partial<AppSettings> | null>({});
-  // I salvataggi avvengono uno dopo l'altro, nell'ordine in cui sono chiesti.
   const saving = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
     settingsRepository.get().then((saved) => {
-      setSettings({ ...saved, ...early.current });
+      const req = resolveRequestedUiVariant();
+      let merged: AppSettings = { ...DEFAULT_SETTINGS, ...saved, ...early.current };
+      // Se l'URL chiede esplicitamente `?ui=a|b|c`, applichiamo il preset di quella proposta
+      if (req && req !== saved.uiVariant) {
+        const p = UI_VARIANTS[req];
+        merged = { ...merged, uiVariant: req, theme: p.theme, font: p.font, railTone: p.railTone };
+        void settingsRepository.save(merged);
+      } else if (!merged.uiVariant) {
+        merged = { ...merged, uiVariant: 'a' };
+      }
+      setSettings(merged);
       early.current = null;
       setLoaded(true);
     });
@@ -51,15 +100,23 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const updateSettings = useCallback((patch: Partial<AppSettings>) => {
     setSettings((prev) => ({ ...prev, ...patch }));
     if (early.current) early.current = { ...early.current, ...patch };
-    // Si salva solo la modifica, sopra quello che c'è in IndexedDB: così non si cancellano
-    // valori scritti da altre parti dell'app (es. il profilo attivo, da styleProfileRepository).
     saving.current = saving.current.then(async () => {
       const current = await settingsRepository.get();
       await settingsRepository.save({ ...current, ...patch });
     });
   }, []);
 
-  return <SettingsContext.Provider value={{ settings, loaded, updateSettings }}>{children}</SettingsContext.Provider>;
+  const selectUiVariant = useCallback(
+    (variant: UiVariant) => {
+      const p = UI_VARIANTS[variant];
+      syncUrlVariant(variant);
+      updateSettings({ uiVariant: variant, theme: p.theme, font: p.font, railTone: p.railTone });
+    },
+    [updateSettings],
+  );
+
+  const uiVariant = settings.uiVariant ?? 'a';
+  return <SettingsContext.Provider value={{ settings, uiVariant, loaded, updateSettings, selectUiVariant }}>{children}</SettingsContext.Provider>;
 }
 
 export function useSettings(): SettingsContextValue {

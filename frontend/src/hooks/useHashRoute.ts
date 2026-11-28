@@ -1,20 +1,18 @@
 /**
- * Navigazione minima basata sull'hash dell'URL (#/schema/123, #/materie/<id>).
- * Niente librerie di routing: poche pagine, e il tasto "Indietro" del browser funziona.
+ * Navigazione basata sull'hash dell'URL (#/schema/123, #/materie/<id>, #/cestino).
+ * Mantiene i parametri query (`?ui=a|b|c`) intatti durante tutta la navigazione.
  */
 import { useEffect, useState } from 'react';
 
 export type Route =
-  /** La chat: senza id è una conversazione nuova, con l'id una conversazione salvata. */
   | { page: 'chat'; conversationId?: string }
-  /** Gli schemi: tutti, quelli di una materia, o NO_SUBJECT = senza materia. */
   | { page: 'library'; subjectId?: string }
   | { page: 'editor'; schemaId: string }
   | { page: 'import'; documentId?: string }
   | { page: 'settings' }
   | { page: 'style' }
-  /** Le coppie appunti + schema caricate per lo stile. */
   | { page: 'examples' }
+  | { page: 'trash' }
   | { page: 'onboarding' };
 
 export function parseHash(hash: string): Route {
@@ -36,8 +34,9 @@ export function parseHash(hash: string): Route {
       return parts[1] ? { page: 'chat', conversationId: parts[1] } : { page: 'chat' };
     case 'esempi':
       return { page: 'examples' };
+    case 'cestino':
+      return { page: 'trash' };
     default:
-      // La pagina principale è la chat per creare un nuovo schema.
       return { page: 'chat' };
   }
 }
@@ -58,6 +57,8 @@ export function routeToHash(route: Route): string {
       return '#/benvenuto';
     case 'examples':
       return '#/esempi';
+    case 'trash':
+      return '#/cestino';
     case 'chat':
       return route.conversationId ? `#/chat/${encodeURIComponent(route.conversationId)}` : '#/';
     default:

@@ -45,6 +45,8 @@ export interface Conversation {
   title: string;
   createdAt: string;
   updatedAt: string;
+  /** Se valorizzato, la conversazione è nel Cestino e si può ripristinare o eliminare del tutto. */
+  deletedAt?: string;
   messages: ChatMessage[];
 }
 

@@ -1,15 +1,21 @@
 /**
- * PREFERENZE DI ACCESSIBILITÀ
- * ---------------------------
+ * PREFERENZE DI ACCESSIBILITÀ E VARIANTI UI
+ * -----------------------------------------
  * Basate su RicercaDSA.md: nessun font è "universalmente migliore", quindi
  * lasciamo scegliere font, dimensione, spaziatura e sfondo allo studente.
- * La spaziatura è UNA sola regolazione continua (da 0 a 100) che fa crescere insieme
- * lettere, parole e righe: aumentare solo lo spazio tra le lettere senza aumentare
- * quello tra le parole può peggiorare la lettura.
+ *
+ * Per le prove con studenti con DSA supportiamo 3 varianti UI selezionabili
+ * direttamente via URL (`?ui=a`, `?ui=b`, `?ui=c`), variabile d'ambiente
+ * (`VITE_DEFAULT_UI_VARIANT`) o dalla pagina Lettura:
+ *  - Variante A ("Nordic Light"): Perla azzurra + Lexend + Icon Rail chiara + Editor normale.
+ *  - Variante B ("Obsidian Focus"): Pietra neutra + DM Sans + Icon Rail scura + Editor normale.
+ *  - Variante C ("Focus Full-Screen"): Perla ghiaccio + DM Sans/Lexend + Icon Rail + Editor subito a schermo intero.
  */
-export type FontChoice = 'lexend' | 'atkinson' | 'opendyslexic' | 'system';
+export type FontChoice = 'lexend' | 'dmsans' | 'atkinson' | 'opendyslexic' | 'system';
 export type FontSize = 'm' | 'l' | 'xl' | 'xxl';
-export type ThemeChoice = 'crema' | 'chiaro' | 'azzurro' | 'scuro';
+export type ThemeChoice = 'perla' | 'pietra' | 'ghiaccio' | 'crema' | 'chiaro' | 'azzurro' | 'scuro';
+export type UiVariant = 'a' | 'b' | 'c';
+export type RailTone = 'light' | 'dark';
 
 export interface AppSettings {
   id: 'app';
@@ -24,25 +30,104 @@ export interface AppSettings {
   activeStyleProfileId?: string;
   /** Riduce animazioni e transizioni (WCAG / COGA: meno distrazioni). */
   reduceMotion: boolean;
-  /** Presentazione iniziale (benvenuto, lettura, tipo di schema, esempi) completata o saltata. */
+  /** Presentazione iniziale completata o saltata. */
   onboardingDone: boolean;
+  /** Guida rapida al primo ingresso nella home completata o saltata. */
+  tourDone?: boolean;
   /** Ultima materia scelta per i nuovi schemi (chat e selezione avanzata). */
   lastSubjectId?: string;
+  /** Variante di interfaccia attiva per i test comparativi (`a`, `b`, `c`). */
+  uiVariant?: UiVariant;
+  /** Tonalità della barra icone laterale (`light` o `dark`), sempre commutabile dall'utente. */
+  railTone?: RailTone;
+}
+
+export interface UiVariantPreset {
+  id: UiVariant;
+  name: string;
+  shortLabel: string;
+  description: string;
+  theme: ThemeChoice;
+  font: FontChoice;
+  headingFontCss: string;
+  railTone: RailTone;
+  autoFullScreenEditor: boolean;
+  welcomeLayout: 'spatial' | 'split';
+}
+
+export const UI_VARIANTS: Record<UiVariant, UiVariantPreset> = {
+  a: {
+    id: 'a',
+    name: 'Nordic Light',
+    shortLabel: 'Proposta A',
+    description: 'Perla azzurra · Font Lexend · Barra icone chiara · Editor normale pulito',
+    theme: 'perla',
+    font: 'lexend',
+    headingFontCss: "'SimboliLogici', 'Lexend', system-ui, sans-serif",
+    railTone: 'light',
+    autoFullScreenEditor: false,
+    welcomeLayout: 'spatial',
+  },
+  b: {
+    id: 'b',
+    name: 'Obsidian Focus',
+    shortLabel: 'Proposta B',
+    description: 'Pietra neutra · Font DM Sans · Barra icone scura · Editor normale pulito',
+    theme: 'pietra',
+    font: 'dmsans',
+    headingFontCss: "'SimboliLogici', 'DM Sans', system-ui, sans-serif",
+    railTone: 'dark',
+    autoFullScreenEditor: false,
+    welcomeLayout: 'split',
+  },
+  c: {
+    id: 'c',
+    name: 'Focus Full-Screen',
+    shortLabel: 'Proposta C',
+    description: 'Perla ghiaccio · DM Sans + Lexend · Barra icone · Editor subito a schermo intero',
+    theme: 'ghiaccio',
+    font: 'lexend',
+    headingFontCss: "'SimboliLogici', 'DM Sans', system-ui, sans-serif",
+    railTone: 'dark',
+    autoFullScreenEditor: true,
+    welcomeLayout: 'spatial',
+  },
+};
+
+export const UI_VARIANT_LIST: UiVariantPreset[] = [UI_VARIANTS.a, UI_VARIANTS.b, UI_VARIANTS.c];
+
+export function isUiVariant(v: unknown): v is UiVariant {
+  return v === 'a' || v === 'b' || v === 'c';
+}
+
+/** Legge la variante richiesta da URL (`?ui=a|b|c`) o variabile d'ambiente Vercel (`VITE_DEFAULT_UI_VARIANT`). */
+export function resolveRequestedUiVariant(): UiVariant | undefined {
+  if (typeof window !== 'undefined') {
+    const param = new URLSearchParams(window.location.search).get('ui')?.toLowerCase();
+    if (isUiVariant(param)) return param;
+  }
+  const envVal = (import.meta.env.VITE_DEFAULT_UI_VARIANT as string | undefined)?.toLowerCase();
+  if (isUiVariant(envVal)) return envVal;
+  return undefined;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
   id: 'app',
   font: 'lexend',
-  fontSize: 'l',
-  spacingLevel: 50,
-  theme: 'crema',
+  fontSize: 'm',
+  spacingLevel: 35,
+  theme: 'perla',
   reduceMotion: false,
   spellcheck: true,
   onboardingDone: false,
+  tourDone: false,
+  uiVariant: 'a',
+  railTone: 'light',
 };
 
 export const FONT_OPTIONS: { value: FontChoice; label: string; css: string }[] = [
   { value: 'lexend', label: 'Lexend', css: "'SimboliLogici', 'Lexend', system-ui, sans-serif" },
+  { value: 'dmsans', label: 'DM Sans', css: "'SimboliLogici', 'DM Sans', system-ui, sans-serif" },
   { value: 'atkinson', label: 'Atkinson Hyperlegible', css: "'SimboliLogici', 'Atkinson Hyperlegible', system-ui, sans-serif" },
   { value: 'opendyslexic', label: 'OpenDyslexic', css: "'SimboliLogici', 'OpenDyslexic', system-ui, sans-serif" },
   { value: 'system', label: 'Font di sistema (Arial/Verdana)', css: "'SimboliLogici', Verdana, Arial, system-ui, sans-serif" },
@@ -55,21 +140,15 @@ export const FONT_SIZE_OPTIONS: { value: FontSize; label: string; px: number }[]
   { value: 'xxl', label: 'Enorme', px: 23 },
 ];
 
-/**
- * Gli estremi della spaziatura. Il livello 0 è la spaziatura normale, 100 quella più ampia;
- * in mezzo i valori crescono in proporzione (50 = la vecchia "Ampia", che resta il default).
- */
 const SPACING_MIN = { letter: 0, word: 0, line: 1.5 };
 const SPACING_MAX = { letter: 0.06, word: 0.24, line: 1.9 };
 
-/** Nomi mostrati sotto la barra, nei tre punti di riferimento (0, 50, 100). */
 export const SPACING_MARKS = [
   { level: 0, label: 'Compatta' },
   { level: 50, label: 'Bilanciata' },
   { level: 100, label: 'Ampia' },
 ];
 
-/** I tre valori di un livello: spazio tra le lettere e tra le parole in em, interlinea come moltiplicatore. */
 export function spacingFor(level: number): { letter: number; word: number; line: number } {
   const t = Math.min(100, Math.max(0, level)) / 100;
   const mix = (a: number, b: number) => a + (b - a) * t;
@@ -80,21 +159,17 @@ export function spacingFor(level: number): { letter: number; word: number; line:
   };
 }
 
-/** Il nome del punto di riferimento più vicino (per chi legge la barra a voce). */
 export function spacingName(level: number): string {
   return SPACING_MARKS.reduce((best, m) => (Math.abs(m.level - level) < Math.abs(best.level - level) ? m : best)).label;
 }
 
-/** Le preferenze salvate prima del 23/11 avevano tre preset: diventano il livello corrispondente. */
 export const LEGACY_SPACING: Record<string, number> = { standard: 0, ampia: 50, molto_ampia: 100 };
 
-/**
- * Sfondi. Crema, Bianco morbido e Notte vengono dal progetto grafico (docs/Progetto_UI_DSA.pdf):
- * ciascuno ha preso il posto del colore più vicino dell'app; Azzurro tenue è rimasto com'era.
- * I `value` non cambiano, così le preferenze già salvate restano valide.
- */
 export const THEME_OPTIONS: { value: ThemeChoice; label: string; paper: string; ink: string }[] = [
-  { value: 'crema', label: 'Crema', paper: '#f3efe5', ink: '#2b2925' },
+  { value: 'perla', label: 'Perla azzurra', paper: '#f3f6fa', ink: '#1a2438' },
+  { value: 'pietra', label: 'Pietra neutra', paper: '#f2f3f5', ink: '#18191e' },
+  { value: 'ghiaccio', label: 'Perla ghiaccio', paper: '#f4f7fb', ink: '#182235' },
+  { value: 'crema', label: 'Crema caldo', paper: '#f3efe5', ink: '#2b2925' },
   { value: 'chiaro', label: 'Bianco morbido', paper: '#fafafa', ink: '#1f2328' },
   { value: 'azzurro', label: 'Azzurro tenue', paper: '#e6f0f5', ink: '#1f2a30' },
   { value: 'scuro', label: 'Notte', paper: '#1e1e24', ink: '#e9e4d8' },

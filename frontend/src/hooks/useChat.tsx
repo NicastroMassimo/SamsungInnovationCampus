@@ -33,8 +33,11 @@ interface ChatContextValue {
   retry: (conversationId: string, messageId: string) => Promise<void>;
   /** Crea lo schema a mano (senza AI) con il testo della richiesta; restituisce il suo id. */
   buildByHand: (conversationId: string, messageId: string) => Promise<string | undefined>;
-  /** Cancella una conversazione. Gli schemi creati restano. */
+  /** Sposta una conversazione nel Cestino (recuperabile). Gli schemi creati restano. */
   remove: (conversationId: string) => Promise<void>;
+  restore: (conversationId: string) => Promise<void>;
+  deletePermanently: (conversationId: string) => Promise<void>;
+  emptyTrash: () => Promise<void>;
 }
 
 const ChatContext = createContext<ChatContextValue | null>(null);
@@ -145,8 +148,11 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const remove = useCallback((conversationId: string) => conversationRepository.delete(conversationId), []);
+  const restore = useCallback((conversationId: string) => conversationRepository.restore(conversationId), []);
+  const deletePermanently = useCallback((conversationId: string) => conversationRepository.deletePermanently(conversationId), []);
+  const emptyTrash = useCallback(() => conversationRepository.emptyTrash(), []);
 
-  return <ChatContext.Provider value={{ send, retry, buildByHand, remove }}>{children}</ChatContext.Provider>;
+  return <ChatContext.Provider value={{ send, retry, buildByHand, remove, restore, deletePermanently, emptyTrash }}>{children}</ChatContext.Provider>;
 }
 
 export function useChat(): ChatContextValue {

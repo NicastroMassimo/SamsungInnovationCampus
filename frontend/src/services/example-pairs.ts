@@ -66,6 +66,18 @@ export async function addPair(profileId: string, source: File, schema: File[]) {
   return { pairId, ...(await readPair(pairId)) };
 }
 
+/** Rinomina una coppia (nome vuoto = torna all'etichetta automatica "Coppia #N"). */
+export async function renamePair(pairId: string, name: string): Promise<void> {
+  const trimmed = name.trim();
+  await db.examplePairs
+    .where('id')
+    .equals(pairId)
+    .modify((p) => {
+      if (trimmed) p.name = trimmed;
+      else delete p.name;
+    });
+}
+
 /** Sostituisce una parte della coppia (es. dopo averla tolta). Non la legge: se è completa, va poi letta con `readPair`. */
 export async function setPairPart(pairId: string, part: 'source' | 'schema', files: File[]): Promise<ExamplePairRecord | undefined> {
   const pair = await db.examplePairs.get(pairId);

@@ -57,8 +57,15 @@ function RoutedChat() {
   return <ChatPage key={id ?? 'nuova'} conversationId={id} />;
 }
 
-async function renderChat() {
-  await styleProfileRepository.getActive(); // come fa App all'avvio
+async function renderChat(trained = true) {
+  const profile = await styleProfileRepository.getActive(); // come fa App all'avvio
+  if (trained && !profile.description) {
+    await styleProfileRepository.save({
+      ...profile,
+      description: 'Stile pronto',
+      uploadedExamples: [{ text: 'esempio', elements: [] }],
+    });
+  }
   render(
     <SettingsProvider>
       <ChatProvider>
@@ -90,6 +97,31 @@ describe('chat', () => {
     const [saved] = await schemaRepository.list();
     expect(saved.subjectId).toBe(bio.id);
     expect(saved.origin).toBe('ai');
+  });
+
+  it('se lo stile non è allenato mostra il pop-up 3–5 schemi e permette di continuare comunque', async () => {
+    await renderChat(false);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Testo da schematizzare' }), { target: { value: 'La fotosintesi delle piante.' } });
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Crea lo schema' }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: 'Crea lo schema' }));
+
+    await screen.findByText(/Il tuo stile non è ancora allenato/);
+    expect(backend.generate).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Continua comunque' }));
+    await screen.findByRole('button', { name: 'Apri e modifica' });
+    expect(backend.generate).toHaveBeenCalledTimes(1);
+  });
+
+  it('se le coppie sono caricate ma non ancora analizzate avvisa prima di generare', async () => {
+    const profile = await styleProfileRepository.getActive();
+    await styleProfileRepository.save({ ...profile, description: '', styleNotes: [], uploadedExamples: [{ text: 'es', elements: [] }] });
+    await renderChat(false);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Testo da schematizzare' }), { target: { value: 'La fotosintesi delle piante.' } });
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Crea lo schema' }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: 'Crea lo schema' }));
+
+    await screen.findByText(/Non hai ancora analizzato i tuoi schemi/);
+    expect(backend.generate).not.toHaveBeenCalled();
   });
 
   it('senza server lo dice chiaramente e permette di costruirlo a mano', async () => {
@@ -140,7 +172,7 @@ describe('conversazioni salvate', () => {
     expect(backend.generate).toHaveBeenCalledTimes(1);
   });
 
-  it('cancellare una conversazione non cancella i suoi schemi', async () => {
+  it('spostare una conversazione nel cestino non cancella i suoi schemi e la rende ripristinabile', async () => {
     await renderChat();
     fireEvent.change(screen.getByRole('textbox', { name: 'Testo da schematizzare' }), { target: { value: 'Le stelle nascono nelle nebulose.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Crea lo schema' }));
@@ -148,14 +180,18 @@ describe('conversazioni salvate', () => {
     const [conversation] = await conversationRepository.list();
     await conversationRepository.delete(conversation.id);
     expect(await conversationRepository.list()).toHaveLength(0);
+    expect(await conversationRepository.listDeleted()).toHaveLength(1);
     expect(await schemaRepository.list()).toHaveLength(1);
-    await screen.findByText(/conversazione è stata cancellata/);
+    await screen.findByText(/spostata nel Cestino/);
+    await conversationRepository.restore(conversation.id);
+    expect(await conversationRepository.list()).toHaveLength(1);
   });
 
   it('rotte delle conversazioni', () => {
     expect(parseHash('#/chat/chat_1')).toEqual({ page: 'chat', conversationId: 'chat_1' });
     expect(routeToHash({ page: 'chat' })).toBe('#/');
     expect(parseHash('#/esempi')).toEqual({ page: 'examples' });
+    expect(parseHash('#/cestino')).toEqual({ page: 'trash' });
   });
 });
 
