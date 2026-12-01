@@ -97,4 +97,22 @@ describe('casella modificabile', () => {
     expect(getOffsets(box)).toEqual({ start: 3, end: 9 });
     box.remove();
   });
+
+  it('interlinea parziale (lineSpacing) sopravvive al passaggio HTML -> DOM', () => {
+    const text = 'sinistra\tdestra';
+    const marks = [{ start: 9, end: 15, lineSpacing: 2 }];
+    const box = document.createElement('div');
+    box.innerHTML = toHtml(text, marks);
+    expect(box.querySelector('[data-lh="2"]')?.textContent).toBe('destra');
+    expect(fromDom(box)).toEqual({ text, marks });
+  });
+
+  it('blocca payload XSS in colori, font e valori fuori scala', () => {
+    const html = toHtml('ciao', [
+      { start: 0, end: 4, textColor: '" onmouseover="alert(1)', font: 'evil;background:url(javascript:alert(1))' },
+    ]);
+    expect(html).not.toContain('onmouseover');
+    expect(html).not.toContain('javascript:');
+    expect(html).toBe('ciao');
+  });
 });

@@ -172,6 +172,68 @@
   color-scheme: dark;
 }
 
+/* Colori d'accento personalizzabili dall'utente in Lettura e aspetto */
+:root[data-accent='viola'] {
+  --accent: #5847c4;
+  --accent-ink: #ffffff;
+  --accent-soft: #efedfb;
+  --anchor: #ebe8fa;
+  --anchor-ink: #403299;
+}
+:root[data-accent='blu'] {
+  --accent: #2b59c3;
+  --accent-ink: #ffffff;
+  --accent-soft: #e7eefc;
+  --anchor: #e3ecfc;
+  --anchor-ink: #1e3f8f;
+}
+:root[data-accent='verde'] {
+  --accent: #236b58;
+  --accent-ink: #ffffff;
+  --accent-soft: #e2f2ed;
+  --anchor: #dceee8;
+  --anchor-ink: #184f40;
+}
+:root[data-accent='corallo'] {
+  --accent: #b8443a;
+  --accent-ink: #ffffff;
+  --accent-soft: #fbeae8;
+  --anchor: #f8e3e0;
+  --anchor-ink: #8a2d25;
+}
+:root[data-accent='ambra'] {
+  --accent: #9c5c12;
+  --accent-ink: #ffffff;
+  --accent-soft: #fbf0df;
+  --anchor: #f7e8d2;
+  --anchor-ink: #724209;
+}
+:root[data-theme='scuro'][data-accent='viola'] {
+  --accent: #9d90f0;
+  --accent-ink: #16132b;
+  --accent-soft: #2e294a;
+}
+:root[data-theme='scuro'][data-accent='blu'] {
+  --accent: #7da6ff;
+  --accent-ink: #101d3b;
+  --accent-soft: #23314d;
+}
+:root[data-theme='scuro'][data-accent='verde'] {
+  --accent: #6ec9b1;
+  --accent-ink: #0e2922;
+  --accent-soft: #1f3c35;
+}
+:root[data-theme='scuro'][data-accent='corallo'] {
+  --accent: #f2948a;
+  --accent-ink: #331310;
+  --accent-soft: #472623;
+}
+:root[data-theme='scuro'][data-accent='ambra'] {
+  --accent: #eab267;
+  --accent-ink: #2e1b06;
+  --accent-soft: #42311d;
+}
+
 /* Tonalità della Icon Rail (sempre commutabile Chiara ↔ Scura) */
 :root,
 :root[data-rail-tone='light'] {
@@ -308,4 +370,23 @@ i {
 .exporting .react-flow__resize-control,
 .exporting .canvas-plus {
   display: none !important;
+}
+
+/* Stampa pulita: margin: 0 su @page rimuove data/ora, URL (localhost) e titolo browser dal foglio */
+@page {
+  margin: 0;
+}
+@media print {
+  html,
+  body {
+    background: #ffffff !important;
+    margin: 0 !important;
+  }
+  body:not(.printing-map) {
+    padding: 14mm 16mm !important;
+    box-sizing: border-box;
+  }
+  .schema-page [data-line-index] {
+    break-inside: avoid;
+  }
 }

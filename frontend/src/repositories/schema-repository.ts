@@ -13,6 +13,8 @@ export interface SchemaRepository {
   create(schema: StudySchema, origin: SchemaRecord['origin'], subjectId?: string): Promise<SchemaRecord>;
   /** Sposta lo schema in un'altra materia (undefined = "Senza materia"). */
   setSubject(id: string, subjectId: string | undefined): Promise<void>;
+  /** Mette o toglie la stellina dei preferiti. */
+  toggleFavorite(id: string): Promise<void>;
   /** Salva la versione corrente (autosalvataggio) senza toccare `initialAiSchema`. */
   saveCurrent(schema: StudySchema): Promise<void>;
   /** Dopo il "Salva e aggiorna il mio stile": la versione corrente diventa la nuova base del diff. */
@@ -64,6 +66,12 @@ export class DexieSchemaRepository implements SchemaRepository {
   async setSubject(id: string, subjectId: string | undefined) {
     // Dexie: un campo impostato a undefined viene tolto dal record
     await this.database.schemas.update(id, { subjectId });
+  }
+
+  async toggleFavorite(id: string) {
+    const record = await this.database.schemas.get(id);
+    if (!record) return;
+    await this.database.schemas.update(id, { favorite: record.favorite ? undefined : true });
   }
 
   async delete(id: string) {

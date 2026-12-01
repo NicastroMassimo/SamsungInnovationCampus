@@ -15,6 +15,23 @@ export const formatSize = (bytes: number) =>
   bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toLocaleString('it-IT', { maximumFractionDigits: 1 })} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 const fileKind = (f: ShownFile) => (f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf') ? 'PDF' : 'Immagine');
 
+function matchesAccept(file: File, accept: string): boolean {
+  const allowed = accept
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  if (allowed.length === 0) return true;
+  const type = file.type.toLowerCase();
+  const name = file.name.toLowerCase();
+  // Blocca sempre SVG e HTML anche se qualcuno usasse image/*
+  if (type === 'image/svg+xml' || type === 'text/html' || name.endsWith('.svg') || name.endsWith('.html') || name.endsWith('.htm')) return false;
+  return allowed.some((rule) => {
+    if (rule.startsWith('.')) return name.endsWith(rule);
+    if (rule.endsWith('/*')) return type.startsWith(rule.slice(0, -1));
+    return type === rule || (rule === 'application/pdf' && name.endsWith('.pdf'));
+  });
+}
+
 /** Casella per scegliere un file con il clic o trascinandolo dentro. */
 export function DropZone({
   label,
@@ -37,7 +54,7 @@ export function DropZone({
     e.preventDefault();
     setOver(false);
     if (disabled) return;
-    const dropped = [...e.dataTransfer.files];
+    const dropped = [...e.dataTransfer.files].filter((f) => matchesAccept(f, accept));
     if (dropped.length) onFiles(multiple ? dropped : dropped.slice(0, 1));
   };
   return (

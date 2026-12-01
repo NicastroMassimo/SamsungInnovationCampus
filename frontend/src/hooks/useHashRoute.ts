@@ -4,9 +4,11 @@
  */
 import { useEffect, useState } from 'react';
 
+export type LibraryTab = 'schemi' | 'chat' | 'pdf';
+
 export type Route =
   | { page: 'chat'; conversationId?: string }
-  | { page: 'library'; subjectId?: string }
+  | { page: 'library'; subjectId?: string; tab?: LibraryTab }
   | { page: 'editor'; schemaId: string }
   | { page: 'import'; documentId?: string }
   | { page: 'settings' }
@@ -15,18 +17,32 @@ export type Route =
   | { page: 'trash' }
   | { page: 'onboarding' };
 
+function safeDecode(part: string): string {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return part;
+  }
+}
+
 export function parseHash(hash: string): Route {
-  const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
+  const [rawPath, rawQuery] = hash.replace(/^#\/?/, '').split('?');
+  const parts = rawPath.split('/').filter(Boolean).map(safeDecode);
+  const tabParam = rawQuery ? new URLSearchParams(rawQuery).get('tab') : null;
+  const tab: LibraryTab | undefined = tabParam === 'chat' || tabParam === 'pdf' || tabParam === 'schemi' ? tabParam : undefined;
   switch (parts[0]) {
     case 'schema':
       return parts[1] ? { page: 'editor', schemaId: parts[1] } : { page: 'library' };
     case 'materie':
-      return parts[1] ? { page: 'library', subjectId: parts[1] } : { page: 'library' };
+    case 'materia':
+    case 'archivio':
+      return parts[1] ? { page: 'library', subjectId: parts[1] } : { page: 'library', ...(tab ? { tab } : {}) };
     case 'import':
       return { page: 'import', documentId: parts[1] };
     case 'settings':
       return { page: 'settings' };
     case 'style':
+    case 'stile':
       return { page: 'style' };
     case 'benvenuto':
       return { page: 'onboarding' };
@@ -44,7 +60,8 @@ export function parseHash(hash: string): Route {
 export function routeToHash(route: Route): string {
   switch (route.page) {
     case 'library':
-      return route.subjectId ? `#/materie/${encodeURIComponent(route.subjectId)}` : '#/materie';
+      if (route.subjectId) return `#/materie/${encodeURIComponent(route.subjectId)}`;
+      return route.tab && route.tab !== 'schemi' ? `#/materie?tab=${route.tab}` : '#/materie';
     case 'editor':
       return `#/schema/${encodeURIComponent(route.schemaId)}`;
     case 'import':
@@ -73,7 +90,11 @@ export function navigate(route: Route) {
 export function useHashRoute(): Route {
   const [route, setRoute] = useState<Route>(() => parseHash(window.location.hash));
   useEffect(() => {
-    const onChange = () => setRoute(parseHash(window.location.hash));
+    const onChange = () => {
+      // Ancore interne di accessibilità (es. #main) non sono cambi di pagina
+      if (window.location.hash && !window.location.hash.startsWith('#/')) return;
+      setRoute(parseHash(window.location.hash));
+    };
     window.addEventListener('hashchange', onChange);
     return () => window.removeEventListener('hashchange', onChange);
   }, []);

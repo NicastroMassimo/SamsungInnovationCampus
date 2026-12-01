@@ -26,7 +26,7 @@
  *     un ramo o aggiungere un elemento non sposta mai gli altri.
  */
 import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { IconImage } from '../common/Icons';
+import { IconHand, IconImage, IconSelectBox } from '../common/Icons';
 import {
   ConnectionMode,
   Handle,
@@ -36,6 +36,7 @@ import {
   Position as HandlePosition,
   ReactFlow,
   ReactFlowProvider,
+  SelectionMode,
   getNodesBounds,
   getViewportForBounds,
   useNodesState,
@@ -61,6 +62,7 @@ import {
   removeLink,
   branchToLink,
   linkToBranch,
+  reconnectLink,
   setBranchLook,
   setLinkLabel,
   setLinkLook,
@@ -80,6 +82,7 @@ import { continueList, isEmptyItem, listKindOf, toggleList, type ListKind } from
 import { readImageFile } from './image-input';
 import { AlignMenu, ColorMenu, Dropdown, FontPicker, FormatTool, INK_COLORS, MenuItem, NODE_COLORS, SizeMenu, fontPx, stepFontSizes } from './controls';
 import { fontCss } from '../../domain/fonts';
+import { useSettings } from '../../hooks/useSettings';
 
 type Apply = (recipe: Recipe, options?: { history?: boolean }) => void;
 
@@ -149,6 +152,7 @@ const CanvasContext = createContext<CanvasActions | null>(null);
 
 const ElementNodeView = memo(function ElementNodeView({ data, selected }: NodeProps<ElementNode>) {
   const ctx = useContext(CanvasContext);
+  const { spellcheck, autoCorrect } = useSettings().settings;
   const el = data.element;
   const look: Look = { ...data.defaults, ...el.look };
   const editing = ctx?.editingId === el.id;
@@ -156,6 +160,14 @@ const ElementNodeView = memo(function ElementNodeView({ data, selected }: NodePr
   const textStyle = `${look.bold ? 'font-bold' : ''} ${look.italic ? 'italic' : ''} ${look.underline ? 'underline' : ''}`;
   const textOnly = look.shape === 'none';
   const active = selected || ctx?.linkFrom === el.id;
+  // Allineamento verticale dentro riquadri ingranditi (di default centrato, tranne i cerchi del Venn)
+  const valignClass = data.setTitle
+    ? 'justify-start pt-8 font-bold'
+    : look.valign === 'top'
+      ? 'justify-start'
+      : look.valign === 'bottom'
+        ? 'justify-end'
+        : 'justify-center';
   // "Solo testo": niente riquadro né sfondo; quando è selezionato si vede un bordo tratteggiato
   const frame = textOnly
     ? `border-2 ${active ? 'border-dashed border-accent' : 'border-transparent'}`
@@ -163,14 +175,14 @@ const ElementNodeView = memo(function ElementNodeView({ data, selected }: NodePr
   return (
     <div
       style={{
-        background: textOnly ? undefined : look.color,
+        backgroundColor: textOnly ? undefined : look.color,
         maxWidth: look.width ? undefined : NODE_W + 60,
         fontSize: fontPx(look),
         fontFamily: fontCss(look.font),
         color: look.textColor,
         textAlign: look.align,
       }}
-      className={`group relative h-full w-full min-w-24 px-3 py-2 ${SHAPE_CLASS[look.shape ?? 'rect']} ${frame} ${data.setTitle ? '!items-start pt-8 font-bold' : ''}`}
+      className={`group relative flex h-full w-full min-w-24 flex-col px-3 py-2 ${valignClass} ${SHAPE_CLASS[look.shape ?? 'rect']} ${frame}`}
     >
       {ctx && (
         <NodeResizer
@@ -228,6 +240,8 @@ const ElementNodeView = memo(function ElementNodeView({ data, selected }: NodePr
           text={el.text}
           marks={el.marks}
           label="Testo del riquadro"
+          spellCheck={spellcheck}
+          autoCorrect={autoCorrect ?? true}
           onChange={(text, marks) => ctx.changeText(el.id, text, marks)}
           onSelect={(start, end) => ctx.selectText(el.id, start, end)}
           onShortcut={(key, start, end) => ctx.shortcut(el.id, key, start, end)}
@@ -365,6 +379,8 @@ function toEdges(schema: StudySchema, nodes: ElementNode[]): Edge[] {
     const [sourceHandle, targetHandle] = facingSides(a, b);
     return { sourceHandle, targetHandle };
   };
+  const resolveEdgeType = (look?: LinkLook) =>
+    look?.curve === 'straight' ? 'straight' : look?.curve === 'smooth' ? 'default' : edgeType;
   const tree: Edge[] = lines.hideBranches
     ? []
     : schema.elements
@@ -374,19 +390,19 @@ function toEdges(schema: StudySchema, nodes: ElementNode[]): Edge[] {
           source: e.parentId!,
           target: e.id,
           ...sides(e.parentId!, e.id, true),
-          type: edgeType,
-          interactionWidth: 28,
+          type: resolveEdgeType(e.branchLook),
+          interactionWidth: 44,
           ...edgeLook(e.branchLook, { line: 'solid', arrow: lines.arrows ? 'end' : 'none' }),
         }));
   const links: Edge[] = schema.links.map((l) => ({
     id: l.id,
-    type: edgeType,
+    type: resolveEdgeType(l.look),
     source: l.source,
     target: l.target,
     ...sides(l.source, l.target),
     label: l.label,
-    interactionWidth: 28,
-    ...edgeLook(l.look, { line: 'dashed', arrow: 'end' }),
+    interactionWidth: 44,
+    ...edgeLook(l.look, { line: 'solid', arrow: 'end' }),
     labelBgPadding: [6, 3] as [number, number],
     labelBgBorderRadius: 4,
     // Anche l'etichetta ha colori espliciti, per lo stesso motivo (altrimenti nel PNG lo sfondo diventa nero)
@@ -404,6 +420,9 @@ export function CanvasEditor(props: Props) {
   );
 }
 
+const escId = (id: string) => (typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(id) : id.replace(/["\\]/g, '\\$&'));
+const isTouchPrimary = () => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches);
+
 function CanvasInner({ schema, apply, readOnly = false, focusedId = null, onFocusChange, onExporterReady, height = '70vh', history }: Props) {
   const derivedNodes = useMemo(() => toNodes(schema), [schema]);
   const [nodes, setNodes, onNodesChange] = useNodesState<ElementNode>(derivedNodes);
@@ -419,7 +438,12 @@ function CanvasInner({ schema, apply, readOnly = false, focusedId = null, onFocu
   const [reparenting, setReparenting] = useState(false);
   /** null = spento; 'primo' = aspetta il primo elemento; altrimenti l'id del primo elemento toccato. */
   const [linkStep, setLinkStep] = useState<null | 'primo' | string>(null);
-  const [multiSelect, setMultiSelect] = useState(false);
+  // Strumento sulla tela: su PC parte in 'select' (trascina = rettangolo, tieni Spazio o tasto destro/centrale = sposta);
+  // su tablet/touch parte in 'pan' (dito = sposta, un tocco sul pulsante passa a 'select').
+  const [canvasTool, setCanvasTool] = useState<'select' | 'pan'>(() => (isTouchPrimary() ? 'pan' : 'select'));
+  const [spacePan, setSpacePan] = useState(false);
+  const effectiveTool = spacePan ? 'pan' : canvasTool;
+  const isSelect = effectiveTool === 'select';
   const pendingSelect = useRef<string | null>(null);
   const imageInput = useRef<HTMLInputElement>(null);
   // I "+" ai lati dei riquadri chiamano addNew, che è definita più sotto (dopo il caso "solo lettura")
@@ -550,20 +574,21 @@ function CanvasInner({ schema, apply, readOnly = false, focusedId = null, onFocu
     [editingId, schema.elements, edit, linkStep, selectedIds],
   );
 
-  const canvasStyle = { height, background, printColorAdjust: 'exact', WebkitPrintColorAdjust: 'exact' } as const;
+  const canvasStyle = { height, backgroundColor: background, printColorAdjust: 'exact', WebkitPrintColorAdjust: 'exact' } as const;
 
   if (readOnly || !apply) {
     return (
       <div style={canvasStyle} className="overflow-hidden rounded-xl border border-line bg-surface">
         <ReactFlow
+          key={`${schema.id}:${schema.schemaType}:${schema.elements.length}`}
           nodes={derivedNodes}
           edges={toEdges(schema, derivedNodes)}
           nodeTypes={nodeTypes}
           connectionMode={ConnectionMode.Loose}
           fitView
-          // Nelle anteprime la mappa intera deve stare nel riquadro, anche se è larga
+          // Nelle anteprime la mappa intera deve stare nel riquadro, anche se è larga o alta (es. Ciclo)
           minZoom={0.05}
-          fitViewOptions={{ padding: 0.08 }}
+          fitViewOptions={{ padding: 0.16 }}
           nodesDraggable={false}
           nodesConnectable={false}
           elementsSelectable={false}
@@ -578,10 +603,22 @@ function CanvasInner({ schema, apply, readOnly = false, focusedId = null, onFocu
     return flow.screenToFlowPosition({ x: (box?.left ?? 0) + (box?.width ?? 600) / 2, y: (box?.top ?? 0) + (box?.height ?? 400) / 2 });
   };
 
+  /** Trova una posizione libera vicino al centro per evitare sovrapposizioni con nodi già presenti. */
+  const freeSpotNearCenter = (): Position => {
+    const existing = flow.getNodes().map((n) => n.position);
+    let pos = center();
+    for (let step = 0; step < 12; step++) {
+      const collides = existing.some((p) => Math.abs(p.x - pos.x) < 60 && Math.abs(p.y - pos.y) < 44);
+      if (!collides) break;
+      pos = { x: pos.x + 36, y: pos.y + 36 };
+    }
+    return pos;
+  };
+
   const addNew = (asChildOf: string | null, textOnly = false, side: 'left' | 'right' = 'right') => {
     const id = newId('el');
     const parent = asChildOf ? flow.getNode(asChildOf) : undefined;
-    let position = center();
+    let position = parent ? center() : freeSpotNearCenter();
     if (parent) {
       const width = parent.measured?.width ?? NODE_W;
       const x = side === 'right' ? parent.position.x + width + 80 : parent.position.x - NODE_W - 80;
@@ -649,15 +686,18 @@ function CanvasInner({ schema, apply, readOnly = false, focusedId = null, onFocu
       edit(setLookMany(textIds, patch));
       return;
     }
-    const { align, ...rest } = patch;
+    const { align, valign, ...rest } = patch;
     edit((d) => {
-      // L'allineamento è dell'intero riquadro
-      if ('align' in patch) setLookMany([part.el.id], { align })(d);
+      // L'allineamento (orizzontale e verticale) vale per l'intero riquadro
+      const boxPatch: Partial<Look> = {};
+      if ('align' in patch) boxPatch.align = align;
+      if ('valign' in patch) boxPatch.valign = valign;
+      if (Object.keys(boxPatch).length) setLookMany([part.el.id], boxPatch)(d);
       if (Object.keys(rest).length) styleRange(part.el.id, part.start, part.end, markPatch(part.el.look, rest))(d);
     });
     // La selezione torna visibile nel riquadro (anche dopo aver usato un menu)
     requestAnimationFrame(() => {
-      const box = wrapper.current?.querySelector<HTMLElement>(`[role="textbox"][data-id="${part.el.id}"]`);
+      const box = wrapper.current?.querySelector<HTMLElement>(`[role="textbox"][data-id="${escId(part.el.id)}"]`);
       if (!box) return;
       box.focus();
       setOffsets(box, part.start, part.end);
@@ -709,6 +749,8 @@ function CanvasInner({ schema, apply, readOnly = false, focusedId = null, onFocu
         up={up}
         value={textLooks.length && textLooks.every((l) => l.align === textLooks[0].align) ? textLooks[0].align : undefined}
         onPick={(align) => format({ align: align === 'left' ? undefined : align })}
+        valign={textLooks.length && textLooks.every((l) => (l.valign ?? 'middle') === (textLooks[0].valign ?? 'middle')) ? (textLooks[0].valign ?? 'middle') : undefined}
+        onPickValign={(valign) => format({ valign: valign === 'middle' ? undefined : valign })}
       />
       <ColorMenu label="Colore del testo" up={up} icon={<span className="font-bold">A</span>} colors={INK_COLORS} value={sameInk} onPick={(c) => format({ textColor: c })} />
     </>
@@ -723,8 +765,8 @@ function CanvasInner({ schema, apply, readOnly = false, focusedId = null, onFocu
       : 'Collega: ora tocca il secondo elemento'
     : reparenting
       ? 'Tocca il nuovo genitore'
-      : multiSelect
-        ? 'Selezione multipla: ogni tocco aggiunge o toglie un elemento'
+      : isTouchPrimary() && isSelect
+        ? 'Seleziona: tocca gli elementi o trascina un rettangolo'
         : null;
   /**
    * La barra sopra gli elementi selezionati è centrata su di loro; vicino ai bordi della tela
@@ -740,12 +782,82 @@ function CanvasInner({ schema, apply, readOnly = false, focusedId = null, onFocu
   const stopMode = () => {
     setLinkStep(null);
     setReparenting(false);
-    setMultiSelect(false);
+    if (isTouchPrimary()) setCanvasTool('pan');
   };
+
+  // Tasti tastiera affidabili sulla tela:
+  // - Spazio (tenuto premuto): passa temporaneamente a "Sposta la tela" (✋)
+  // - V / H: seleziona (⬚) / sposta la tela (✋)
+  // - Canc/Backspace: elimina riquadri o frecce selezionate
+  // - Esc/Invio: esce da "Collega" / "Attacca"
+  useEffect(() => {
+    const isTypingTarget = (t: EventTarget | null) =>
+      t instanceof HTMLElement && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
+
+    const onKey = (e: KeyboardEvent) => {
+      if (isTypingTarget(e.target)) return;
+      if (e.code === 'Space' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        if (!e.repeat) setSpacePan(true);
+        return;
+      }
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && !editingId) {
+        const lower = e.key.toLowerCase();
+        if (lower === 'v') {
+          setCanvasTool('select');
+          return;
+        }
+        if (lower === 'h') {
+          setCanvasTool('pan');
+          return;
+        }
+      }
+      if (e.key === 'Escape' || (e.key === 'Enter' && (linkStep !== null || reparenting))) {
+        if (linkStep !== null || reparenting) {
+          e.preventDefault();
+          stopMode();
+        } else if (edgeId) {
+          setEdgeId(null);
+        } else if (selectedIds.length > 0) {
+          selectAll(false);
+        }
+        return;
+      }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && !editingId) {
+        if (edgeId) {
+          e.preventDefault();
+          const link = selectedEdge(edgeId, schema);
+          const childId = treeEdgeChild(edgeId);
+          if (link) edit(removeLink(link.id));
+          else if (childId) edit(setParent(childId, null));
+          setEdgeId(null);
+        } else if (selectedIds.length > 0) {
+          e.preventDefault();
+          edit(removeElements(selectedIds));
+        }
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space') setSpacePan(false);
+    };
+    const onBlur = () => setSpacePan(false);
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, [editingId, edgeId, linkStep, reparenting, selectedIds, schema, edit]);
 
   return (
     <CanvasContext.Provider value={actions}>
-      <div ref={wrapper} style={canvasStyle} className="relative overflow-hidden rounded-xl border border-line bg-surface print:border-0">
+      <div
+        ref={wrapper}
+        style={canvasStyle}
+        className={`relative overflow-hidden rounded-xl border border-line bg-surface print:border-0 ${effectiveTool === 'pan' ? 'cursor-grab active:cursor-grabbing' : ''}`}
+      >
         <ReactFlow
           nodes={nodes}
           edges={edges}
@@ -753,20 +865,25 @@ function CanvasInner({ schema, apply, readOnly = false, focusedId = null, onFocu
           onNodesChange={onNodesChange}
           connectionMode={ConnectionMode.Loose}
           fitView
-          minZoom={0.15}
+          minZoom={0.25}
+          maxZoom={2.5}
+          zoomOnDoubleClick={false}
+          edgesReconnectable
           deleteKeyCode={['Delete', 'Backspace']}
-          // Selezione multipla: su PC Ctrl/Cmd+clic; in modalità "Seleziona più elementi" anche un tocco
-          // basta, e trascinare sul vuoto disegna un rettangolo invece di spostare la tela.
+          // Su PC: tasto sinistro sul vuoto seleziona col rettangolo (tocco parziale basta);
+          // tasto centrale/destro, tieni Spazio o strumento ✋ spostano la tela.
           multiSelectionKeyCode={['Control', 'Meta', 'Shift']}
-          selectionOnDrag={multiSelect}
-          panOnDrag={!multiSelect}
+          selectionMode={SelectionMode.Partial}
+          selectionOnDrag={isSelect}
+          panOnDrag={isSelect ? [1, 2] : true}
+          onPaneContextMenu={(e) => e.preventDefault()}
           onNodeClick={(_, node) => {
             if (linkStep) {
-              // "Collega": primo tocco = partenza, secondo tocco = arrivo
+              // "Collega": primo tocco = partenza, secondo tocco = arrivo (poi esce da solo)
               if (linkStep === 'primo' || linkStep === node.id) setLinkStep(node.id);
               else {
                 edit(addLink(linkStep, node.id));
-                setLinkStep('primo');
+                setLinkStep(null);
               }
               return;
             }
@@ -776,18 +893,28 @@ function CanvasInner({ schema, apply, readOnly = false, focusedId = null, onFocu
               return;
             }
             setEdgeId(null);
-            if (multiSelect) toggleNode(node.id);
+            if (isTouchPrimary() && isSelect) toggleNode(node.id);
           }}
           onNodeDoubleClick={(_, node) => setEditingId(node.id)}
           onPaneClick={() => {
             setEdgeId(null);
             if (linkStep && linkStep !== 'primo') setLinkStep('primo');
             setReparenting(false);
-            if (!multiSelect) selectAll(false);
+            if (!(isTouchPrimary() && isSelect)) selectAll(false);
           }}
           onEdgeClick={(_, edge) => {
             setEdgeId(edge.id);
             selectAll(false);
+          }}
+          // Trascina un estremo della freccia o del ramo per riattaccarlo a un altro riquadro
+          onReconnect={(oldEdge, next) => {
+            if (!next.source || !next.target || next.source === next.target) return;
+            const childId = treeEdgeChild(oldEdge.id);
+            if (childId) {
+              edit(setParent(next.target, next.source));
+            } else {
+              edit(reconnectLink(oldEdge.id, next.source, next.target));
+            }
           }}
           // Col dito non serve centrare il pallino: basta lasciare vicino all'altro elemento
           connectionRadius={60}
@@ -925,12 +1052,29 @@ function CanvasInner({ schema, apply, readOnly = false, focusedId = null, onFocu
           </div>
         )}
 
-        {/* Barra in basso: zoom, annulla, aggiungi, testo di tutta la mappa, altri comandi */}
+        {/* Barra in basso: sposta/seleziona, zoom, annulla, aggiungi, testo di tutta la mappa, altri comandi */}
         <div
           role="toolbar"
           aria-label="Comandi della tela"
           className="absolute bottom-3 left-3 z-10 flex max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-1 rounded-xl border border-line bg-surface p-1 shadow-md print:hidden"
         >
+          <div className="inline-flex items-center gap-0.5 rounded-lg bg-paper p-0.5" role="group" aria-label="Strumento della tela">
+            <Tool
+              active={effectiveTool === 'pan'}
+              onClick={() => setCanvasTool('pan')}
+              label="Sposta la tela (H · oppure tieni Spazio o trascina col tasto destro)"
+            >
+              <IconHand size={16} className="mx-auto" />
+            </Tool>
+            <Tool
+              active={effectiveTool === 'select'}
+              onClick={() => setCanvasTool('select')}
+              label="Seleziona riquadri trascinando (V)"
+            >
+              <IconSelectBox size={16} className="mx-auto" />
+            </Tool>
+          </div>
+          <span aria-hidden="true" className="mx-0.5 h-6 w-px bg-line" />
           <Tool onClick={() => void flow.zoomOut({ duration: 150 })} label="Allontana (zoom −)">
             −
           </Tool>
@@ -954,9 +1098,10 @@ function CanvasInner({ schema, apply, readOnly = false, focusedId = null, onFocu
           <span aria-hidden="true" className="mx-0.5 h-6 w-px bg-line" />
           <Dropdown label="Aggiungi" trigger={<span>＋ Aggiungi</span>} up>
             {(close) => (
-              <div className="flex w-52 flex-col">
+              <div className="flex w-56 flex-col">
                 <MenuItem onClick={() => (addNew(null), close())}>▭ Riquadro</MenuItem>
                 <MenuItem onClick={() => (addNew(null, true), close())}>T Testo libero</MenuItem>
+                <MenuItem onClick={() => (setLinkStep('primo'), close())}>↗ Collega due elementi</MenuItem>
                 <MenuItem onClick={() => (imageInput.current?.click(), close())}>
                   <span className="inline-flex items-center gap-2">
                     <IconImage size={15} /> Immagine
@@ -980,9 +1125,6 @@ function CanvasInner({ schema, apply, readOnly = false, focusedId = null, onFocu
                 <MenuItem active={linkStep !== null} onClick={() => (setLinkStep((v) => (v === null ? 'primo' : null)), close())}>
                   ↗ Collega due elementi
                 </MenuItem>
-                <MenuItem active={multiSelect} onClick={() => (setMultiSelect((v) => !v), close())}>
-                  ☑ Seleziona più elementi
-                </MenuItem>
                 <MenuItem onClick={() => (selectAll(true), close())}>Seleziona tutti</MenuItem>
                 <MenuItem onClick={() => (tidy(), close())}>✦ Sistema la mappa</MenuItem>
                 <MenuItem onClick={() => (edit(colorByBranch()), close())}>🎨 Colori per ramo</MenuItem>
@@ -994,7 +1136,7 @@ function CanvasInner({ schema, apply, readOnly = false, focusedId = null, onFocu
         <input
           ref={imageInput}
           type="file"
-          accept="image/*"
+          accept="image/png,image/jpeg,image/webp,image/gif"
           className="hidden"
           onChange={(e) => {
             const f = e.target.files?.[0];
@@ -1031,8 +1173,9 @@ function EdgeTools({
   onClose: () => void;
 }) {
   const width = look?.width ?? 2;
-  const line = look?.line ?? (isBranch ? 'solid' : 'dashed');
+  const line = look?.line ?? 'solid';
   const arrow = look?.arrow ?? (isBranch ? undefined : 'end');
+  const curve = look?.curve;
   const lineIcon = (l: NonNullable<LinkLook['line']>) => (l === 'solid' ? '━━' : l === 'dashed' ? '╍╍' : '┈┈');
   return (
     <div role="toolbar" aria-label={isBranch ? 'Comandi del ramo' : 'Comandi della freccia'} className="flex flex-wrap items-center gap-1 rounded-xl border border-line bg-surface p-1 text-ink shadow-lg">
@@ -1047,13 +1190,20 @@ function EdgeTools({
           aria-label="Etichetta della freccia"
         />
       )}
-      <Dropdown label="Linea e spessore" trigger={<span>{lineIcon(line)}</span>}>
-        <div className="flex w-48 flex-col gap-1">
+      <Dropdown label="Linea, forma e spessore" trigger={<span>{lineIcon(line)}</span>}>
+        <div className="flex w-52 flex-col gap-1">
           {(['solid', 'dashed', 'dotted'] as const).map((l) => (
             <MenuItem key={l} active={line === l} onClick={() => onLook({ line: l })}>
               <span className="w-8">{lineIcon(l)}</span> {l === 'solid' ? 'Piena' : l === 'dashed' ? 'Tratteggiata' : 'A puntini'}
             </MenuItem>
           ))}
+          <div className="my-0.5 border-t border-line" />
+          <MenuItem active={curve === 'straight'} onClick={() => onLook({ curve: 'straight' })}>
+            <span className="w-8">╱</span> Linea dritta
+          </MenuItem>
+          <MenuItem active={curve === 'smooth'} onClick={() => onLook({ curve: 'smooth' })}>
+            <span className="w-8">∿</span> Linea curva
+          </MenuItem>
           <div className="flex items-center justify-between gap-1 border-t border-line pt-1">
             <FormatTool onClick={() => onLook({ width: Math.max(1, width - 1) })} label="Linea più sottile">
               −
@@ -1086,7 +1236,7 @@ function EdgeTools({
       <Dropdown label="Altri comandi della linea" trigger={<span aria-hidden="true">⋯</span>} align="right">
         {(close) => (
           <div className="flex w-64 flex-col">
-            <MenuItem onClick={() => (onLook({ line: undefined, width: undefined, color: undefined, arrow: undefined }), close())}>↺ Aspetto normale</MenuItem>
+            <MenuItem onClick={() => (onLook({ line: undefined, width: undefined, color: undefined, arrow: undefined, curve: undefined }), close())}>↺ Aspetto normale</MenuItem>
             <MenuItem onClick={() => (onConvert(), close())}>{isBranch ? '⇢ Trasforma in freccia' : '⑂ Trasforma in ramo'}</MenuItem>
           </div>
         )}

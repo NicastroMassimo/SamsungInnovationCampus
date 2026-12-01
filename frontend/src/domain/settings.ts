@@ -14,6 +14,7 @@
 export type FontChoice = 'lexend' | 'dmsans' | 'atkinson' | 'opendyslexic' | 'system';
 export type FontSize = 'm' | 'l' | 'xl' | 'xxl';
 export type ThemeChoice = 'perla' | 'pietra' | 'ghiaccio' | 'crema' | 'chiaro' | 'azzurro' | 'scuro';
+export type AccentChoice = 'default' | 'viola' | 'blu' | 'verde' | 'corallo' | 'ambra';
 export type UiVariant = 'a' | 'b' | 'c';
 export type RailTone = 'light' | 'dark';
 
@@ -24,8 +25,12 @@ export interface AppSettings {
   /** Spaziatura da 0 (compatta) a 100 (molto ampia): lettere, parole e righe crescono insieme. */
   spacingLevel: number;
   theme: ThemeChoice;
+  /** Colore principale dell'interfaccia (default = quello del tema). */
+  accent?: AccentChoice;
   /** Controllo ortografico (parole sottolineate e correzioni) mentre si scrive. */
   spellcheck: boolean;
+  /** Correzione automatica locale (senza AI) mentre si scrive in chat e incolla testo. */
+  autoCorrect?: boolean;
   /** Profilo di stile usato per i nuovi schemi (uno per studente sullo stesso dispositivo). */
   activeStyleProfileId?: string;
   /** Riduce animazioni e transizioni (WCAG / COGA: meno distrazioni). */
@@ -34,9 +39,11 @@ export interface AppSettings {
   onboardingDone: boolean;
   /** Guida rapida al primo ingresso nella home completata o saltata. */
   tourDone?: boolean;
+  /** Avviso mostrato la prima volta che si prova a cambiare tipo di schema. */
+  typeSwitchGuideDone?: boolean;
   /** Ultima materia scelta per i nuovi schemi (chat e selezione avanzata). */
   lastSubjectId?: string;
-  /** Variante di interfaccia attiva per i test comparativi (`a`, `b`, `c`). */
+  /** Variante di interfaccia attiva (`b` di default). */
   uiVariant?: UiVariant;
   /** Tonalità della barra icone laterale (`light` o `dark`), sempre commutabile dall'utente. */
   railTone?: RailTone;
@@ -72,10 +79,10 @@ export const UI_VARIANTS: Record<UiVariant, UiVariantPreset> = {
     id: 'b',
     name: 'Obsidian Focus',
     shortLabel: 'Proposta B',
-    description: 'Pietra neutra · Font DM Sans · Barra icone scura · Editor normale pulito',
+    description: 'Pietra neutra · Font Lexend · Barra icone scura · Editor normale pulito',
     theme: 'pietra',
-    font: 'dmsans',
-    headingFontCss: "'SimboliLogici', 'DM Sans', system-ui, sans-serif",
+    font: 'lexend',
+    headingFontCss: "'SimboliLogici', 'Lexend', system-ui, sans-serif",
     railTone: 'dark',
     autoFullScreenEditor: false,
     welcomeLayout: 'split',
@@ -116,14 +123,26 @@ export const DEFAULT_SETTINGS: AppSettings = {
   font: 'lexend',
   fontSize: 'm',
   spacingLevel: 35,
-  theme: 'perla',
+  theme: 'pietra',
+  accent: 'default',
   reduceMotion: false,
   spellcheck: true,
+  autoCorrect: true,
   onboardingDone: false,
   tourDone: false,
-  uiVariant: 'a',
-  railTone: 'light',
+  typeSwitchGuideDone: false,
+  uiVariant: 'b',
+  railTone: 'dark',
 };
+
+export const ACCENT_OPTIONS: { value: AccentChoice; label: string; swatch: string }[] = [
+  { value: 'default', label: 'Del tema', swatch: '#5847c4' },
+  { value: 'viola', label: 'Viola', swatch: '#5847c4' },
+  { value: 'blu', label: 'Blu', swatch: '#2b59c3' },
+  { value: 'verde', label: 'Verde bosco', swatch: '#236b58' },
+  { value: 'corallo', label: 'Corallo', swatch: '#c04b40' },
+  { value: 'ambra', label: 'Ambra', swatch: '#9c5c12' },
+];
 
 export const FONT_OPTIONS: { value: FontChoice; label: string; css: string }[] = [
   { value: 'lexend', label: 'Lexend', css: "'SimboliLogici', 'Lexend', system-ui, sans-serif" },

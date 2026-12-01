@@ -157,8 +157,8 @@ def fake_llm(monkeypatch):
     """Sostituisce l'LLM e registra con quali esempi è stato chiamato."""
     calls = []
 
-    def fake_generate(paragraphs, schema_type, examples, notes, stats, user_keywords, settings):
-        calls.append({"type": schema_type.id, "examples": examples, "notes": notes})
+    def fake_generate(paragraphs, schema_type, examples, notes, stats, user_keywords, settings, thinking_budget=None):
+        calls.append({"type": schema_type.id, "examples": examples, "notes": notes, "thinking_budget": thinking_budget, "paragraphs": paragraphs})
         return ([{"id": "e1", "padre": "", "testo": "Hegel", "tipo": "testo", "brano": 0, "rientro": 0},
                  {"id": "e2", "padre": "e1", "testo": "sentimentalismo", "tipo": "testo", "brano": 0, "rientro": 1}], [])
 
@@ -211,7 +211,7 @@ def test_generate_schema_se_l_llm_fallisce_risponde_503_e_lo_dice(monkeypatch):
 
 
 def test_senza_chiave_l_llm_solleva_un_errore_chiaro():
-    with pytest.raises(LLMError, match="GEMINI_API_KEY"):
+    with pytest.raises(LLMError, match="non configurato"):
         llm_client.select_words(["testo"], [], [[]], None, Settings(gemini_api_key=""))
 
 
@@ -247,6 +247,43 @@ def test_anteprima_non_mostra_all_llm_il_brano_di_prova(fake_llm):
     sample = body["studentExample"]["text"]
     assert body["schema"]["schemaType"] == "bullet_list"
     assert sample not in [e.text for e in fake_llm[-1]["examples"]]
+    assert fake_llm[-1]["thinking_budget"] == 0
+
+
+def test_anteprima_e_veloce_sceglie_brano_medio_e_limita_esempi(fake_llm):
+    huge = " ".join(f"parola{i}" for i in range(600))
+    medium = " ".join(f"concetto{i}" for i in range(120))
+    profile = _with_uploaded([
+        StyleExample(text=huge, elements=elements_from_lines([("parola0", 0, "text")])),
+        StyleExample(text=medium, elements=elements_from_lines([("concetto0", 0, "text")])),
+        *[StyleExample(text=f"Extra esempio {n} breve.", elements=elements_from_lines([(f"e{n}", 0, "text")])) for n in range(8)],
+    ])
+    response = client.post("/api/style/preview", json={"styleProfile": profile, "schemaType": "indented_page"})
+    assert response.status_code == 200
+    assert response.json()["studentExample"]["text"] == medium
+    assert len(fake_llm[-1]["examples"]) <= 3
+    assert fake_llm[-1]["thinking_budget"] == 0
+
+
+def test_learn_from_files_rifiuta_svg_e_troppi_file():
+    source_pdf = _pdf([(50, "Testo di prova valido.")])
+    svg = b"<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>"
+    res = client.post(
+        "/api/learn-from-files",
+        files=[("source", ("appunti.pdf", source_pdf, "application/pdf")), ("schemas", ("xss.svg", svg, "image/svg+xml"))],
+    )
+    assert res.status_code == 422
+
+    too_many = [("source", ("appunti.pdf", source_pdf, "application/pdf"))] + [
+        ("schemas", (f"s{i}.pdf", source_pdf, "application/pdf")) for i in range(13)
+    ]
+    res_many = client.post("/api/learn-from-files", files=too_many)
+    assert res_many.status_code == 422
+
+
+def test_correct_text_rifiuta_testi_enormi():
+    res = client.post("/api/correct-text", json={"text": "a" * 50_005})
+    assert res.status_code == 422
 
 
 def test_analyze_senza_esempi_chiede_di_caricarli(fake_llm):

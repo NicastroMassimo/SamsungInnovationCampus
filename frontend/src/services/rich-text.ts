@@ -16,8 +16,9 @@ import { fontCss } from '../domain/fonts';
 import type { Look, TextMark } from '../domain/study-schema';
 
 export type MarkStyle = Omit<TextMark, 'start' | 'end'>;
-const KEYS = ['bold', 'italic', 'underline', 'font', 'fontSize', 'textColor'] as const;
+const KEYS = ['bold', 'italic', 'underline', 'font', 'fontSize', 'textColor', 'lineSpacing'] as const;
 type Key = (typeof KEYS)[number];
+const SAFE_HEX_COLOR = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 
 const clean = (style: MarkStyle): MarkStyle => {
   const out: MarkStyle = {};
@@ -104,7 +105,8 @@ export function segments(text: string, marks: TextMark[] | undefined): { text: s
 // Casella modificabile: HTML, lettura del contenuto, posizione del cursore
 // ---------------------------------------------------------------------------
 
-const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const escapeHtml = (s: string) =>
+  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
 /**
  * Testo + pezzi -> HTML della casella. Ogni pezzo è uno <span> con il formato scritto
@@ -121,10 +123,23 @@ export function toHtml(text: string, marks: TextMark[] | undefined, unit: 'px' |
       if (style.italic !== undefined) (data.push(`data-i="${style.italic ? 1 : 0}"`), css.push(`font-style:${style.italic ? 'italic' : 'normal'}`));
       if (style.underline !== undefined)
         (data.push(`data-u="${style.underline ? 1 : 0}"`), css.push(`text-decoration:${style.underline ? 'underline' : 'none'}`));
-      if (style.font) (data.push(`data-f="${escapeHtml(style.font)}"`), css.push(`font-family:${fontCss(style.font) ?? 'inherit'}`));
-      if (style.fontSize)
-        (data.push(`data-s="${style.fontSize}"`), css.push(`font-size:${unit === 'em' ? `${style.fontSize / 16}em` : `${style.fontSize}px`}`));
-      if (style.textColor) (data.push(`data-c="${escapeHtml(style.textColor)}"`), css.push(`color:${style.textColor}`));
+      if (style.font) {
+        const family = fontCss(style.font);
+        if (family) (data.push(`data-f="${escapeHtml(style.font)}"`), css.push(`font-family:${family}`));
+      }
+      if (typeof style.fontSize === 'number' && Number.isFinite(style.fontSize) && style.fontSize >= 6 && style.fontSize <= 120) {
+        data.push(`data-s="${style.fontSize}"`);
+        css.push(`font-size:${unit === 'em' ? `${style.fontSize / 16}em` : `${style.fontSize}px`}`);
+      }
+      if (style.textColor && SAFE_HEX_COLOR.test(style.textColor)) {
+        data.push(`data-c="${escapeHtml(style.textColor)}"`);
+        css.push(`color:${style.textColor}`);
+      }
+      if (typeof style.lineSpacing === 'number' && Number.isFinite(style.lineSpacing) && style.lineSpacing >= 0.8 && style.lineSpacing <= 4) {
+        data.push(`data-lh="${style.lineSpacing}"`);
+        css.push(`line-height:${style.lineSpacing}`);
+      }
+      if (!data.length) return escapeHtml(t);
       return `<span ${data.join(' ')} style="${css.join(';')}">${escapeHtml(t)}</span>`;
     })
     .join('');
@@ -144,11 +159,19 @@ function styleOf(el: Element): MarkStyle {
   if (i !== undefined) s.italic = i;
   if (u !== undefined) s.underline = u;
   const f = el.getAttribute('data-f');
-  if (f) s.font = f;
+  if (f && fontCss(f)) s.font = f;
   const size = el.getAttribute('data-s');
-  if (size) s.fontSize = Number(size);
+  if (size) {
+    const n = Number(size);
+    if (Number.isFinite(n) && n >= 6 && n <= 120) s.fontSize = n;
+  }
   const c = el.getAttribute('data-c');
-  if (c) s.textColor = c;
+  if (c && SAFE_HEX_COLOR.test(c)) s.textColor = c;
+  const lh = el.getAttribute('data-lh');
+  if (lh) {
+    const n = Number(lh);
+    if (Number.isFinite(n) && n >= 0.8 && n <= 4) s.lineSpacing = n;
+  }
   return s;
 }
 

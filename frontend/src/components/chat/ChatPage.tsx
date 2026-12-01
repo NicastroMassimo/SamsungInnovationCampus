@@ -20,8 +20,11 @@ import { schemaRepository } from '../../repositories/schema-repository';
 import { styleProfileRepository } from '../../repositories/style-repository';
 import { subjectRepository } from '../../repositories/subject-repository';
 import { suggestSubject } from '../../services/auto-subject';
+import { checkLastWord, shouldTriggerLiveCorrect, type LiveFix } from '../../services/auto-correct';
 import { SAMPLE_TEXTS } from '../../services/chat-request';
-import { IconClose, IconPaperclip, IconSend, IconSpark } from '../common/Icons';
+import { setPendingPdf } from '../../services/pending-pdf';
+import { IconClose, IconFileText, IconPaperclip, IconSend, IconSpark } from '../common/Icons';
+import { countTextWords, LongGraphicWarning, shouldWarnLongGraphic } from '../common/LongGraphicWarning';
 import { SubjectPicker } from '../common/SubjectPicker';
 import { Button } from '../common/ui';
 import { UntrainedStyleModal } from '../common/UntrainedStyleModal';
@@ -33,7 +36,12 @@ export function ChatPage({ conversationId }: { conversationId?: string }) {
     async () => (conversationId ? ((await conversationRepository.get(conversationId)) ?? null) : undefined),
     [conversationId],
   );
-  const activeProfile = useLiveQuery(() => styleProfileRepository.getActive(), []);
+  const activeProfile = useLiveQuery(() => styleProfileRepository.getActiveReadOnly(), []);
+  const recentChats = useLiveQuery(() => conversationRepository.list(), []) ?? [];
+  const deletedMatch = useLiveQuery(
+    async () => (conversationId && conversation === null ? (await conversationRepository.listDeleted()).some((c) => c.id === conversationId) : false),
+    [conversationId, conversation],
+  );
   const { startAnalysis } = useStyleAnalysis();
   const messages = conversation?.messages ?? [];
   const bottom = useRef<HTMLDivElement>(null);
@@ -55,6 +63,9 @@ export function ChatPage({ conversationId }: { conversationId?: string }) {
     setText(sample);
     composer.current?.focus();
   };
+
+  const lastSchemaId = [...messages].reverse().find((m): m is AppMessage => m.role === 'app' && m.status === 'done' && !!m.schemaId)?.schemaId;
+  const lastSchema = useLiveQuery(async () => (lastSchemaId ? ((await schemaRepository.get(lastSchemaId)) ?? null) : null), [lastSchemaId]);
 
   return (
     <div className="mx-auto flex min-h-[calc(100vh-5.5rem)] max-w-4xl flex-col gap-5">
@@ -97,10 +108,16 @@ export function ChatPage({ conversationId }: { conversationId?: string }) {
         <section className="flex flex-1 flex-col items-center justify-center gap-4 py-8 text-center">
           {conversation === null && (
             <p className="rounded-xl bg-surface-2 px-4 py-2 text-sm text-ink-soft">
-              Questa conversazione è stata spostata nel Cestino.{' '}
-              <button type="button" className="font-semibold text-accent underline" onClick={() => navigate({ page: 'trash' })}>
-                Apri il Cestino
-              </button>
+              {deletedMatch ? (
+                <>
+                  Questa conversazione è stata spostata nel Cestino.{' '}
+                  <button type="button" className="font-semibold text-accent underline" onClick={() => navigate({ page: 'trash' })}>
+                    Apri il Cestino
+                  </button>
+                </>
+              ) : (
+                'Questa conversazione non esiste più.'
+              )}
             </p>
           )}
           <h1 className="text-3xl font-bold md:text-4xl">Cosa vuoi schematizzare oggi?</h1>
@@ -119,6 +136,30 @@ export function ChatPage({ conversationId }: { conversationId?: string }) {
               </button>
             ))}
           </div>
+          {recentChats.length > 0 && (
+            <div className="mt-2 flex flex-wrap items-center justify-center gap-2 text-xs text-ink-soft">
+              <span className="font-semibold">Riprendi una chat:</span>
+              {recentChats.slice(0, 3).map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => navigate({ page: 'chat', conversationId: c.id })}
+                  className="max-w-48 truncate rounded-full border border-line bg-paper px-3 py-1 font-medium text-ink hover:border-accent hover:text-accent"
+                >
+                  {c.title}
+                </button>
+              ))}
+              {recentChats.length > 3 && (
+                <button
+                  type="button"
+                  onClick={() => navigate({ page: 'library', tab: 'chat' })}
+                  className="font-semibold text-accent hover:underline"
+                >
+                  Tutte ({recentChats.length}) →
+                </button>
+              )}
+            </div>
+          )}
         </section>
       ) : (
         <section aria-label="Conversazione" aria-live="polite" className="flex flex-1 flex-col gap-4 pt-2">
@@ -128,7 +169,13 @@ export function ChatPage({ conversationId }: { conversationId?: string }) {
           )}
         </section>
       )}
-      <Composer text={text} setText={setText} textarea={composer} conversationId={conversation ? conversation.id : undefined} />
+      <Composer
+        text={text}
+        setText={setText}
+        textarea={composer}
+        conversationId={conversation ? conversation.id : undefined}
+        appendTarget={lastSchema ? { id: lastSchema.id, title: lastSchema.title } : undefined}
+      />
       <div ref={bottom} />
     </div>
   );
@@ -144,18 +191,30 @@ function StudentBubble({ message }: { message: Extract<ChatMessage, { role: 'stu
   );
 }
 
+function WorkingBubble({ progress }: { progress?: string }) {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const t = window.setTimeout(() => setSlow(true), 14_000);
+    return () => window.clearTimeout(t);
+  }, []);
+  return (
+    <div className="flex max-w-[85%] flex-col gap-1 rounded-2xl rounded-bl-md border border-line bg-surface px-4 py-3">
+      <div className="flex items-center gap-3">
+        <span aria-hidden="true" className="h-3 w-3 shrink-0 animate-pulse rounded-full bg-accent" />
+        <span>{progress ?? 'Preparo lo schema…'}</span>
+      </div>
+      {slow && <p className="pl-6 text-xs text-ink-soft">Il server si sta svegliando o sta elaborando con calma: resisti qualche secondo…</p>}
+    </div>
+  );
+}
+
 function AppReply({ conversationId, message }: { conversationId: string; message: AppMessage }) {
   const { retry, buildByHand } = useChat();
   const subject = useLiveQuery(async () => (message.request.subjectId ? subjectRepository.get(message.request.subjectId) : undefined), [message.request.subjectId]);
   const record = useLiveQuery(async () => (message.schemaId ? ((await schemaRepository.get(message.schemaId)) ?? null) : undefined), [message.schemaId]);
 
   if (message.status === 'working') {
-    return (
-      <div className="flex max-w-[85%] items-center gap-3 rounded-2xl rounded-bl-md border border-line bg-surface px-4 py-3">
-        <span aria-hidden="true" className="h-3 w-3 animate-pulse rounded-full bg-accent" />
-        <span>{message.progress ?? 'Preparo lo schema…'}</span>
-      </div>
-    );
+    return <WorkingBubble progress={message.progress} />;
   }
   if (message.status === 'error') {
     return (
@@ -218,16 +277,16 @@ function AppReply({ conversationId, message }: { conversationId: string; message
   );
 }
 
-function SchemaPreview({ schema }: { schema: StudySchema }) {
+export function SchemaPreview({ schema, height = 220 }: { schema: StudySchema; height?: number }) {
   const type = getSchemaType(schema.schemaType);
   return (
-    <LazyPreview label={`Anteprima dello schema ${schema.title}`}>
+    <LazyPreview label={`Anteprima dello schema ${schema.title}`} height={height}>
       {type.editor === 'table' ? (
         <div style={{ width: '160%', transform: 'scale(0.625)', transformOrigin: 'top left' }}>
           <SchemaView schema={schema} readOnly />
         </div>
       ) : (
-        <SchemaView schema={schema} readOnly canvasHeight={220} />
+        <SchemaView schema={schema} readOnly canvasHeight={height} />
       )}
     </LazyPreview>
   );
@@ -238,11 +297,13 @@ function Composer({
   setText,
   textarea,
   conversationId,
+  appendTarget,
 }: {
   text: string;
   setText: (t: string) => void;
   textarea: RefObject<HTMLTextAreaElement>;
   conversationId?: string;
+  appendTarget?: { id: string; title: string };
 }) {
   const { send } = useChat();
   const { startAnalysis } = useStyleAnalysis();
@@ -255,10 +316,35 @@ function Composer({
   const [manualSubject, setManualSubject] = useState(false);
   const [autoDetected, setAutoDetected] = useState(false);
   const [file, setFile] = useState<File | null>(null);
+  const [pdfPages, setPdfPages] = useState<number | undefined>(undefined);
   const [fileError, setFileError] = useState<string | null>(null);
   const [over, setOver] = useState(false);
   const [popupReason, setPopupReason] = useState<'empty' | 'needs_analysis' | null>(null);
+  const [lastFix, setLastFix] = useState<LiveFix | null>(null);
+  const [appendMode, setAppendMode] = useState(true);
   const fileInput = useRef<HTMLInputElement>(null);
+
+  const liveCorrect = settings.autoCorrect ?? true;
+
+  const correctLastChatWord = async (value: string, caret: number) => {
+    const fix = await checkLastWord(value, caret);
+    if (!fix) return;
+    const ta = textarea.current;
+    if (!ta || ta.value.slice(fix.at, fix.at + fix.before.length) !== fix.before) return;
+    const next = ta.value.slice(0, fix.at) + fix.after + ta.value.slice(fix.at + fix.before.length);
+    const delta = fix.after.length - fix.before.length;
+    const caretNow = ta.selectionStart;
+    setText(next);
+    setLastFix(fix);
+    requestAnimationFrame(() => ta.setSelectionRange(caretNow + delta, caretNow + delta));
+  };
+
+  const undoLastFix = () => {
+    if (!lastFix) return;
+    const { at, before, after } = lastFix;
+    if (text.slice(at, at + after.length) === after) setText(text.slice(0, at) + before + text.slice(at + after.length));
+    setLastFix(null);
+  };
 
   useEffect(() => {
     void styleProfileRepository.getActive().then((p) => setActiveProfile(p.id));
@@ -295,11 +381,46 @@ function Composer({
   const canSend = (text.trim() !== '' || file !== null) && !!(activeProfile ?? profiles[0]?.id);
   const effectiveProfileId = activeProfile ?? profiles[0]?.id;
 
-  const doSend = () => {
-    if (!canSend || !effectiveProfileId) return;
-    const sent = send({ text, file: file ?? undefined, subjectId, styleProfileId: effectiveProfileId }, conversationId);
+  // Conta velocemente le pagine di un PDF allegato per avvisare se lo stile attivo è una mappa/grafico
+  useEffect(() => {
+    if (!file) {
+      setPdfPages(undefined);
+      return;
+    }
+    let cancelled = false;
+    void import('../../services/pdf-extractor')
+      .then(({ loadPdf }) => loadPdf(file))
+      .then(async (loaded) => {
+        if (!cancelled) setPdfPages(loaded.doc.numPages);
+        await loaded.destroy();
+      })
+      .catch(() => {
+        if (!cancelled) setPdfPages(undefined);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [file]);
+
+  const targetSchemaType =
+    (appendTarget && appendMode ? schemas.find((s) => s.id === appendTarget.id)?.current.schemaType : undefined) ??
+    profiles.find((p) => p.id === effectiveProfileId)?.schemaType;
+  const textWords = countTextWords(text);
+  const showGraphicWarning = shouldWarnLongGraphic({
+    schemaType: targetSchemaType,
+    pages: pdfPages,
+    words: textWords,
+    forcePdf: !!file && pdfPages === undefined && file.size > 150_000,
+  });
+
+  const doSend = (overrideProfileId?: string) => {
+    const pid = overrideProfileId ?? effectiveProfileId;
+    if (!canSend || !pid) return;
+    const appendToSchemaId = appendTarget && appendMode ? appendTarget.id : undefined;
+    const sent = send({ text, file: file ?? undefined, subjectId, styleProfileId: pid, appendToSchemaId }, conversationId);
     setText('');
     setFile(null);
+    setLastFix(null);
     setManualSubject(false);
     setAutoDetected(false);
     if (!conversationId) void sent.then((id) => navigate({ page: 'chat', conversationId: id }));
@@ -340,11 +461,37 @@ function Composer({
         <label htmlFor="chat-text" className="sr-only">
           Testo da schematizzare
         </label>
+        {appendTarget && (
+          <div className="flex flex-wrap items-center gap-2 rounded-xl bg-paper px-3 py-2 text-xs">
+            <span className="font-semibold text-ink-soft">Dove vuoi mettere i nuovi appunti?</span>
+            <button
+              type="button"
+              onClick={() => setAppendMode(true)}
+              className={`rounded-full px-3 py-1 font-semibold ${appendMode ? 'bg-accent text-accent-ink' : 'border border-line bg-surface text-ink-soft hover:text-ink'}`}
+            >
+              ＋ Integra in «{appendTarget.title}»
+            </button>
+            <button
+              type="button"
+              onClick={() => setAppendMode(false)}
+              className={`rounded-full px-3 py-1 font-semibold ${!appendMode ? 'bg-accent text-accent-ink' : 'border border-line bg-surface text-ink-soft hover:text-ink'}`}
+            >
+              Nuovo schema separato
+            </button>
+          </div>
+        )}
         <textarea
           id="chat-text"
           ref={textarea}
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            const value = e.target.value;
+            const caret = e.target.selectionStart;
+            const prev = text;
+            setText(value);
+            setLastFix(null);
+            if (liveCorrect && shouldTriggerLiveCorrect(prev, value, caret)) void correctLastChatWord(value, caret);
+          }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
               e.preventDefault();
@@ -352,18 +499,63 @@ function Composer({
             }
           }}
           spellCheck={settings.spellcheck}
+          autoCorrect={settings.spellcheck ? 'on' : 'off'}
           lang="it"
           rows={3}
           placeholder={file ? 'Titolo dello schema (facoltativo)…' : 'Incolla qui un testo, una sbobina o i tuoi appunti da schematizzare…'}
           className="max-h-72 min-h-20 resize-y rounded-lg bg-transparent px-2 py-1 outline-none"
         />
-        {file && (
-          <div className="flex items-center gap-2 self-start rounded-full bg-accent-soft px-3.5 py-1 text-sm font-medium text-accent">
-            <span>{file.name}</span>
-            <button type="button" aria-label={`Togli ${file.name}`} onClick={() => setFile(null)} className="rounded-full p-0.5 hover:bg-surface">
-              <IconClose size={14} />
+        {lastFix && (
+          <div className="flex items-center gap-2 self-start rounded-full bg-accent-soft px-3 py-1 text-xs">
+            <span>
+              Corretto: <s className="text-ink-soft">{lastFix.before}</s> → <strong>{lastFix.after}</strong>
+            </span>
+            <button type="button" onClick={undoLastFix} className="font-semibold underline">
+              annulla
             </button>
           </div>
+        )}
+        {file && (
+          <div className="flex flex-wrap items-center gap-2 self-start">
+            <div className="flex items-center gap-2 rounded-full bg-accent-soft px-3.5 py-1 text-sm font-medium text-accent">
+              <span>{file.name}</span>
+              <button type="button" aria-label={`Togli ${file.name}`} onClick={() => setFile(null)} className="rounded-full p-0.5 hover:bg-surface">
+                <IconClose size={14} />
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setPendingPdf(file);
+                navigate({ page: 'import' });
+              }}
+              className="rounded-full border border-accent/50 bg-surface px-3 py-1 text-xs font-semibold text-accent hover:bg-accent-soft"
+            >
+              Scegli solo alcune pagine →
+            </button>
+          </div>
+        )}
+        {showGraphicWarning && targetSchemaType && (
+          <LongGraphicWarning
+            schemaType={targetSchemaType}
+            pages={pdfPages}
+            words={textWords || undefined}
+            context={appendTarget && appendMode ? 'append' : 'create'}
+            action={
+              file ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPendingPdf(file);
+                    navigate({ page: 'import' });
+                  }}
+                  className="shrink-0 rounded-lg border border-amber-600/40 bg-surface px-3 py-1.5 text-xs font-bold text-question hover:bg-surface-2"
+                >
+                  Scegli solo alcune pagine →
+                </button>
+              ) : undefined
+            }
+          />
         )}
         <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2.5">
           <Button className="min-h-10 rounded-full px-3.5 py-1.5 text-sm" onClick={() => fileInput.current?.click()}>
@@ -424,34 +616,51 @@ function Composer({
         </div>
       </form>
       {fileError && <p className="text-sm text-danger">{fileError}</p>}
-      <p className="text-center text-sm text-ink-soft">
-        Ctrl+Invio per inviare ·{' '}
-        <button type="button" className="font-semibold text-accent hover:underline" onClick={() => navigate({ page: 'import' })}>
-          Selezione avanzata PDF
-        </button>{' '}
-        per scegliere solo alcuni paragrafi o parole chiave.
-      </p>
+      <div className="flex flex-wrap items-center justify-center gap-3 text-sm text-ink-soft">
+        <button
+          type="button"
+          onClick={() => {
+            if (file) setPendingPdf(file);
+            navigate({ page: 'import' });
+          }}
+          className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3.5 py-1.5 font-semibold text-accent shadow-xs hover:bg-accent-soft"
+        >
+          <IconFileText size={15} /> Scegli solo alcune pagine o paragrafi da un PDF
+        </button>
+        <span className="hidden text-xs sm:inline">Ctrl+Invio per inviare</span>
+      </div>
 
-      {popupReason && (
-        <UntrainedStyleModal
-          reason={popupReason}
-          onClose={() => setPopupReason(null)}
-          onGoToExamples={() => {
-            setPopupReason(null);
-            navigate({ page: 'examples' });
-          }}
-          onAnalyzeNow={() => {
-            const prof = profiles.find((p) => p.id === effectiveProfileId);
-            setPopupReason(null);
-            if (prof) void startAnalysis(prof);
-            navigate({ page: 'style' });
-          }}
-          onContinueAnyway={() => {
-            setPopupReason(null);
-            doSend();
-          }}
-        />
-      )}
+      {popupReason && (() => {
+        const currentProf = profiles.find((p) => p.id === effectiveProfileId);
+        const readyAlt = profiles.find((p) => p.id !== effectiveProfileId && getStyleReadiness(p) === 'ready');
+        return (
+          <UntrainedStyleModal
+            reason={popupReason}
+            activeStyleName={currentProf?.name}
+            readyAlternative={readyAlt ? { id: readyAlt.id, name: readyAlt.name } : undefined}
+            onUseAlternative={async (id) => {
+              setPopupReason(null);
+              setActiveProfile(id);
+              await styleProfileRepository.setActive(id);
+              doSend(id);
+            }}
+            onClose={() => setPopupReason(null)}
+            onGoToExamples={() => {
+              setPopupReason(null);
+              navigate({ page: 'examples' });
+            }}
+            onAnalyzeNow={() => {
+              setPopupReason(null);
+              if (currentProf) void startAnalysis(currentProf);
+              navigate({ page: 'style' });
+            }}
+            onContinueAnyway={() => {
+              setPopupReason(null);
+              doSend();
+            }}
+          />
+        );
+      })()}
     </div>
   );
 }

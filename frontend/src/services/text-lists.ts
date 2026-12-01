@@ -30,7 +30,11 @@ export function listKindOf(line: string): ListKind | null {
 export function toggleList(text: string, kind: ListKind): string {
   const lines = text.split('\n');
   const filled = lines.filter((l) => l.trim());
-  const already = filled.length > 0 && filled.every((l) => listKindOf(l) === kind);
+  // Riga vuota singola: mostra subito il pallino o il numero così lo studente lo vede comparire
+  if (filled.length === 0) {
+    return lines.map((_, idx) => (kind === 'bullet' ? '• ' : `${idx + 1}. `)).join('\n');
+  }
+  const already = filled.every((l) => listKindOf(l) === kind);
   let n = 0;
   return lines
     .map((line) => {

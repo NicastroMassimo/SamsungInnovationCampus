@@ -23,7 +23,7 @@ import { schemaRepository } from '../repositories/schema-repository';
 import { styleProfileRepository } from '../repositories/style-repository';
 import { paragraphsFromText, titleFor } from '../services/chat-request';
 import { createManualSchema } from '../services/offline-draft';
-import { newId } from '../services/schema-ops';
+import { appendFromSchema, newId } from '../services/schema-ops';
 
 export type { ChatMessage, ChatRequest } from '../domain/conversation';
 
@@ -83,21 +83,35 @@ export function ChatProvider({ children }: { children: ReactNode }) {
         }
         if (!isBackendConfigured()) throw new Error('Il server dell’app non è collegato, quindi l’AI non può preparare lo schema.');
         const profile = (await styleProfileRepository.get(request.styleProfileId)) ?? (await styleProfileRepository.getActive());
+        const existingTarget = request.appendToSchemaId ? await schemaRepository.get(request.appendToSchemaId) : undefined;
+        const targetType = existingTarget ? existingTarget.current.schemaType : profile.schemaType;
         const words = prepared.paragraphs.join(' ').split(/\s+/).length;
         await patch({
-          progress: words > 4000 ? `Preparo lo schema nel tuo stile… (${words} parole: può volerci qualche minuto)` : 'Preparo lo schema nel tuo stile…',
+          progress: existingTarget
+            ? `Integro i nuovi appunti in «${existingTarget.title}»…`
+            : words > 4000
+              ? `Preparo lo schema nel tuo stile… (${words} parole: può volerci qualche minuto)`
+              : 'Preparo lo schema nel tuo stile…',
         });
-        const schema = await generateSchema({
-          title: prepared.title,
+        const generated = await generateSchema({
+          title: existingTarget ? existingTarget.title : prepared.title,
           paragraphs: prepared.paragraphs,
           userKeywords: prepared.paragraphs.map(() => []),
           sourceDocumentId: prepared.sourceDocumentId,
           styleProfile: profile,
-          schemaType: profile.schemaType,
+          schemaType: targetType,
           mode: 'draft',
         });
-        await schemaRepository.create(schema, 'ai', request.subjectId);
-        await patch({ status: 'done', schemaId: schema.id, progress: undefined });
+        if (existingTarget) {
+          const updated = structuredClone(existingTarget.current);
+          appendFromSchema(generated)(updated);
+          updated.updatedAt = new Date().toISOString();
+          await schemaRepository.saveCurrent(updated);
+          await patch({ status: 'done', schemaId: existingTarget.id, progress: undefined });
+        } else {
+          await schemaRepository.create(generated, 'ai', request.subjectId);
+          await patch({ status: 'done', schemaId: generated.id, progress: undefined });
+        }
       } catch (err) {
         await patch({ status: 'error', error: (err as Error).message, progress: undefined, prepared });
       }

@@ -6,7 +6,7 @@
  */
 import { createContext, useCallback, useContext, useState, type ReactNode } from 'react';
 import { analyzeStyle, type AnalyzeStyleResponse } from '../api/backend-client';
-import type { StyleProfile } from '../domain/style-dna';
+import { uploadedExamplesSignature, type StyleProfile } from '../domain/style-dna';
 
 export interface AnalysisJob {
   profileId: string;
@@ -14,6 +14,8 @@ export interface AnalysisJob {
   status: 'analyzing' | 'done' | 'error';
   result?: AnalyzeStyleResponse;
   error?: string;
+  /** Impronta delle coppie al momento dell'avvio dell'analisi. */
+  analyzedSignature?: string;
   unread: boolean;
 }
 
@@ -30,13 +32,14 @@ export function StyleAnalysisProvider({ children }: { children: ReactNode }) {
   const [job, setJob] = useState<AnalysisJob | null>(null);
 
   const startAnalysis = useCallback(async (profile: StyleProfile) => {
-    setJob({ profileId: profile.id, profileName: profile.name, status: 'analyzing', unread: true });
+    const sig = uploadedExamplesSignature(profile.uploadedExamples);
+    setJob({ profileId: profile.id, profileName: profile.name, status: 'analyzing', analyzedSignature: sig, unread: true });
     try {
       const result = await analyzeStyle(profile);
-      setJob({ profileId: profile.id, profileName: profile.name, status: 'done', result, unread: true });
+      setJob({ profileId: profile.id, profileName: profile.name, status: 'done', result, analyzedSignature: sig, unread: true });
       return result;
     } catch (err) {
-      setJob({ profileId: profile.id, profileName: profile.name, status: 'error', error: (err as Error).message, unread: true });
+      setJob({ profileId: profile.id, profileName: profile.name, status: 'error', error: (err as Error).message, analyzedSignature: sig, unread: true });
       return undefined;
     }
   }, []);

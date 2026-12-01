@@ -95,6 +95,8 @@ class StyleProfile(BaseModel):
     examples: list[StyleExample] = Field(default_factory=list)   # dalle correzioni, la più recente prima
     uploadedExamples: list[StyleExample] = Field(default_factory=list)   # dai suoi schemi già fatti (caricati)
     corrections: list[CorrectionEntry] = Field(default_factory=list)
+    analyzedSignature: Optional[str] = None           # impronta delle coppie al momento dell'ultima analisi
+    analyzedExamplesCount: Optional[int] = None
     updatedAt: str = Field(default_factory=_now)
 
 

@@ -34,7 +34,7 @@ import { getSchemaType } from '../../domain/catalog';
 import type { Look, SchemaElement, StudySchema } from '../../domain/study-schema';
 import { fontCss } from '../../domain/fonts';
 import { useSettings } from '../../hooks/useSettings';
-import { stepFontSizes, TextFormatBar } from './controls';
+import { Dropdown, MenuItem, stepFontSizes, TextFormatBar } from './controls';
 import {
   insertLine,
   mergeWithPrevious,
@@ -118,11 +118,15 @@ const lineStyle = (look: Look | undefined, step: number): CSSProperties => ({
   fontSize: look?.fontSize ? `${look.fontSize / 16}em` : undefined,
   color: look?.textColor,
   textAlign: look?.align,
+  lineHeight: look?.lineSpacing ? String(look.lineSpacing) : undefined,
+  marginBottom: look?.lineSpacing && look.lineSpacing > 1 ? `${((look.lineSpacing - 1) * 0.45).toFixed(2)}em` : undefined,
 });
 const lookClasses = (look: Look | undefined) => `${look?.bold ? 'font-semibold' : ''} ${look?.italic ? 'italic' : ''} ${look?.underline ? 'underline' : ''}`;
 
 /** Rientro di `steps` passi, ma sempre lasciando al testo almeno un quarto del foglio. */
 const indentStyle = (steps: number, step: number): CSSProperties => ({ paddingLeft: `min(${(steps * step).toFixed(2)}cqw, 75cqw - 2rem)` });
+
+const escId = (id: string) => (typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(id) : id.replace(/["\\]/g, '\\$&'));
 
 interface Drag {
   ids: string[];
@@ -140,6 +144,8 @@ export function TextEditor({ schema, apply, readOnly = false, focusedId = null, 
   // Le lettere selezionate nella riga in cui si scrive (resta anche se si clicca sulla barra)
   const [sel, setSel] = useState<{ id: string; start: number; end: number } | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
+  const [sweeping, setSweeping] = useState(false);
+  const [copiedMsg, setCopiedMsg] = useState(false);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [zoom, stepZoom] = useZoom();
   const anchor = useRef<string | null>(null);
@@ -149,7 +155,7 @@ export function TextEditor({ schema, apply, readOnly = false, focusedId = null, 
   // Dopo una modifica che crea o toglie righe, porta il cursore dove serve
   useEffect(() => {
     if (!pendingFocus) return;
-    const el = container.current?.querySelector<HTMLElement>(`[role="textbox"][data-id="${pendingFocus.id}"]`);
+    const el = container.current?.querySelector<HTMLElement>(`[role="textbox"][data-id="${escId(pendingFocus.id)}"]`);
     if (el) {
       el.focus();
       setOffsets(el, pendingFocus.caret, pendingFocus.end ?? pendingFocus.caret);
@@ -262,9 +268,67 @@ export function TextEditor({ schema, apply, readOnly = false, focusedId = null, 
     setDrag(null);
   };
 
+  /** Indice della riga sotto la coordinata verticale y (per selezionare più righe trascinando il mouse). */
+  const rowAtY = (y: number): number => {
+    const rows = [...(container.current?.querySelectorAll<HTMLElement>('[data-line-index]') ?? [])];
+    if (!rows.length) return 0;
+    for (const row of rows) {
+      const box = row.getBoundingClientRect();
+      if (y <= box.bottom) return Number(row.dataset.lineIndex);
+    }
+    return Number(rows[rows.length - 1].dataset.lineIndex);
+  };
+
+  /**
+   * Selezione di più righe trascinando con il tasto sinistro:
+   * - se si resta sulla stessa riga dentro il testo, il browser seleziona normalmente le parole;
+   * - appena il mouse passa su un'altra riga (o trascina dal margine), si selezionano intere righe.
+   */
+  const onRowPointerDown = (e: ReactPointerEvent<HTMLDivElement>, startIdx: number) => {
+    if (e.button !== 0 || e.pointerType === 'touch') return;
+    const target = e.target as HTMLElement;
+    if (target.closest('[data-drag-handle]') || target.closest('button')) return;
+    const startedInText = Boolean(target.closest('[role="textbox"]'));
+    const startY = e.clientY;
+    let active = false;
+
+    const onMove = (ev: PointerEvent) => {
+      const curIdx = rowAtY(ev.clientY);
+      if (!active && (curIdx !== startIdx || (!startedInText && Math.abs(ev.clientY - startY) > 6))) {
+        active = true;
+        setSweeping(true);
+        setSel(null);
+        window.getSelection()?.removeAllRanges();
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      }
+      if (active) {
+        window.getSelection()?.removeAllRanges();
+        const lo = Math.min(startIdx, curIdx);
+        const hi = Math.max(startIdx, curIdx);
+        anchor.current = elements[startIdx]?.id ?? null;
+        setSelected(elements.slice(lo, hi + 1).map((el) => el.id));
+      }
+    };
+
+    const onEnd = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onEnd);
+      window.removeEventListener('pointercancel', onEnd);
+      if (active) setSweeping(false);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onEnd);
+    window.addEventListener('pointercancel', onEnd);
+  };
+
   const focused = focusedId ? elements.find((e) => e.id === focusedId) : undefined;
-  /** Le frecce ↑ ↓ della barra spostano la selezione; senza selezione, la riga dove si scrive. */
+  /** Le frecce ↑ ↓ e i rientri della barra agiscono sulla selezione; senza selezione, sulla riga dove si scrive. */
   const toMove = selected.length ? elements.filter((e) => selected.includes(e.id)).map((e) => e.id) : focused ? [focused.id] : [];
+  const shiftSelectedIndent = (delta: 1 | -1) => {
+    if (!toMove.length) return;
+    apply((d) => toMove.forEach((id) => shiftIndent(id, delta)(d)));
+  };
   const moveBy = (delta: 1 | -1) => {
     if (!toMove.length) return;
     const first = index(toMove[0]);
@@ -277,8 +341,47 @@ export function TextEditor({ schema, apply, readOnly = false, focusedId = null, 
   const listTargets = elements.filter((e) => e.kind !== 'image' && (selected.length ? selected.includes(e.id) : e.id === focused?.id));
   const allLines = (kind: ListKind) => listTargets.length > 0 && listTargets.every((e) => listKindOf(e.text) === kind);
   const toggleLines = (kind: ListKind) => {
-    const joined = toggleList(listTargets.map((e) => e.text || ' ').join('\n'), kind).split('\n');
-    apply((d) => listTargets.forEach((e, i) => updateElement(e.id, { text: joined[i].trimEnd() })(d)));
+    if (!listTargets.length) return;
+    // Se l'utente clicca "•" o "1." su una riga vuota, inseriamo subito "• " / "1. " e portiamo il cursore dopo
+    if (listTargets.length === 1 && !listTargets[0].text.trim()) {
+      const target = listTargets[0];
+      const next = kind === 'bullet' ? '• ' : '1. ';
+      apply(updateElement(target.id, { text: next }));
+      setPendingFocus({ id: target.id, caret: next.length });
+      return;
+    }
+    const joined = toggleList(listTargets.map((e) => e.text).join('\n'), kind).split('\n');
+    apply((d) =>
+      listTargets.forEach((e, i) => {
+        const line = joined[i] ?? '';
+        const keep = isEmptyItem(line) ? line : line.trimEnd();
+        updateElement(e.id, { text: keep })(d);
+      }),
+    );
+  };
+
+  /** Copia le righe selezionate (o tutto lo schema) come testo con rientri a TAB. */
+  const copySelectedLines = async () => {
+    const targets = selected.length ? elements.filter((e) => selected.includes(e.id)) : elements;
+    const plain = targets
+      .filter((e) => e.kind !== 'image')
+      .map((e) => `${'\t'.repeat(Math.max(0, e.indent ?? 0))}${e.text}`)
+      .join('\n');
+    if (!plain) return;
+    try {
+      await navigator.clipboard.writeText(plain);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = plain;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    setCopiedMsg(true);
+    window.setTimeout(() => setCopiedMsg(false), 2000);
   };
 
   const addLine = () => {
@@ -322,11 +425,11 @@ export function TextEditor({ schema, apply, readOnly = false, focusedId = null, 
   };
   const insertGap = () => {
     if (!focused) return;
-    const box = container.current?.querySelector<HTMLElement>(`[role="textbox"][data-id="${focused.id}"]`);
+    const box = container.current?.querySelector<HTMLElement>(`[role="textbox"][data-id="${escId(focused.id)}"]`);
     if (box) insertIntoRichLine(box, '\t', (text, marks) => apply(updateRich(focused.id, text, marks)));
   };
 
-  // Barra "Testo": lettere selezionate in una riga; altrimenti le righe scelte con la maniglia;
+  // Barra "Testo": lettere selezionate in una riga; altrimenti le righe scelte (trascinando o con ⠿);
   // altrimenti TUTTO lo schema (come se fosse già tutto selezionato: un nuovo carattere vale per ogni riga).
   const part =
     !selected.length && focused && sel && sel.id === focused.id && sel.end > sel.start
@@ -345,9 +448,15 @@ export function TextEditor({ schema, apply, readOnly = false, focusedId = null, 
       );
       return;
     }
+    const wholeLine = part.start === 0 && part.end >= part.el.text.length;
+    if (wholeLine) {
+      apply(setLookMany([part.el.id], patch));
+      setPendingFocus({ id: part.el.id, caret: part.start, end: part.end });
+      return;
+    }
     const { align, ...rest } = patch;
     apply((d) => {
-      // L'allineamento è della riga intera; il resto solo delle lettere selezionate
+      // Solo l'allineamento è della riga intera; tutto il resto (inclusa l'interlinea) vale sulla parte selezionata
       if ('align' in patch) setLookMany([part.el.id], { align })(d);
       if (Object.keys(rest).length) styleRange(part.el.id, part.start, part.end, markPatch(part.el.look, rest))(d);
     });
@@ -378,6 +487,26 @@ export function TextEditor({ schema, apply, readOnly = false, focusedId = null, 
     setSelected([]);
   };
 
+  // Ctrl+C ed Esc quando ci sono righe selezionate
+  useEffect(() => {
+    if (!selected.length) return;
+    const onKey = (e: KeyboardEvent | globalThis.KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSelected([]);
+        return;
+      }
+      if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'c') return;
+      const winSel = window.getSelection()?.toString();
+      if (winSel) return;
+      e.preventDefault();
+      void copySelectedLines();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  const currentLineSpacing = formatLooks.length && formatLooks.every((l) => l.lineSpacing === formatLooks[0].lineSpacing) ? formatLooks[0].lineSpacing : undefined;
+
   return (
     <div className="flex flex-col gap-3">
       {/* Comandi della riga selezionata (anche per tablet) */}
@@ -389,10 +518,10 @@ export function TextEditor({ schema, apply, readOnly = false, focusedId = null, 
         <Tool onClick={addLine} label="Nuova riga">
           ＋
         </Tool>
-        <Tool disabled={!focused} onClick={() => focused && apply(shiftIndent(focused.id, -1))} label="Rientro a sinistra">
+        <Tool disabled={!toMove.length} onClick={() => shiftSelectedIndent(-1)} label="Rientro a sinistra">
           ⇤
         </Tool>
-        <Tool disabled={!focused} onClick={() => focused && apply(shiftIndent(focused.id, 1))} label="Rientro a destra">
+        <Tool disabled={!toMove.length} onClick={() => shiftSelectedIndent(1)} label="Rientro a destra">
           ⇥
         </Tool>
         <Tool disabled={!focused} onClick={insertGap} label="Spazio largo tra due gruppi di parole">
@@ -428,16 +557,53 @@ export function TextEditor({ schema, apply, readOnly = false, focusedId = null, 
           disabled={!elements.length}
           active={elements.length > 0 && selected.length === elements.length}
           onClick={() => setSelected(selected.length === elements.length ? [] : elements.map((e) => e.id))}
-          label="Seleziona tutte le righe (per spostarle, eliminarle o cambiarne il formato)"
+          label="Seleziona tutte le righe (per copiarle, spostarle, eliminarle o cambiarne il formato)"
         >
           ☑
+        </Tool>
+        <Tool disabled={!elements.length} active={copiedMsg} onClick={() => void copySelectedLines()} label={selected.length ? 'Copia le righe selezionate' : 'Copia tutto lo schema'}>
+          {copiedMsg ? '✓' : '📋'}
         </Tool>
         <Tool disabled={!selected.length && !focused} danger onClick={removeSelected} label="Elimina le righe selezionate">
           <IconTrash size={16} className="mx-auto" />
         </Tool>
-        {/* Carattere, grassetto, corsivo, sottolineato, dimensione, allineamento e colore delle righe scelte */}
+        {/* Carattere, grassetto, corsivo, sottolineato, dimensione, allineamento, interlinea e colore delle righe scelte */}
         <span aria-hidden="true" className="mx-1 h-6 w-px bg-line" />
         <TextFormatBar looks={formatLooks} onChange={formatChange} onStepSize={formatStep} />
+        <Dropdown
+          label="Interlinea (spazio tra le righe)"
+          trigger={<span className="text-xs font-semibold">↕ {currentLineSpacing ? String(currentLineSpacing).replace('.', ',') : '1,5'}</span>}
+        >
+          {(close) => (
+            <div className="flex w-44 flex-col">
+              {[
+                { value: 1, label: '1 · Compatta' },
+                { value: 1.5, label: '1,5 · Comoda' },
+                { value: 2, label: '2 · Ampia' },
+              ].map((opt) => (
+                <MenuItem
+                  key={opt.value}
+                  active={currentLineSpacing === opt.value}
+                  onClick={() => {
+                    formatChange({ lineSpacing: opt.value });
+                    close();
+                  }}
+                >
+                  {opt.label}
+                </MenuItem>
+              ))}
+              <MenuItem
+                active={currentLineSpacing === undefined}
+                onClick={() => {
+                  formatChange({ lineSpacing: undefined });
+                  close();
+                }}
+              >
+                Normale (predefinita)
+              </MenuItem>
+            </div>
+          )}
+        </Dropdown>
         <span className="ml-auto flex items-center gap-1" aria-label="Dimensione del foglio">
           <Tool onClick={() => stepZoom(-1)} label="Rimpicciolisci il foglio">
             A−
@@ -460,13 +626,13 @@ export function TextEditor({ schema, apply, readOnly = false, focusedId = null, 
               ? 'Il formato vale per le lettere selezionate.'
               : formatScope === 'lines'
                 ? `Il formato vale per ${selected.length === 1 ? 'la riga selezionata' : `le ${selected.length} righe selezionate`}.`
-                : 'Il formato vale per tutto lo schema. Seleziona alcune parole, o delle righe con ⠿, per cambiare solo quelle.'}
+                : 'Il formato vale per tutto lo schema. Trascina con il mouse su più righe (o usa ⠿) per selezionarle, oppure evidenzia alcune parole.'}
           </p>
         </div>
         <input
           ref={imageInput}
           type="file"
-          accept="image/*"
+          accept="image/png,image/jpeg,image/webp,image/gif"
           className="hidden"
           onChange={(e) => {
             const f = e.target.files?.[0];
@@ -478,8 +644,8 @@ export function TextEditor({ schema, apply, readOnly = false, focusedId = null, 
 
       <div
         ref={container}
-        style={{ ...PAGE_STYLE, background: schema.background, printColorAdjust: 'exact', WebkitPrintColorAdjust: 'exact' }}
-        className="schema-page mx-auto w-full max-w-[64rem] rounded-xl border border-line bg-surface py-8 pl-2 pr-6 shadow-sm print:max-w-none print:border-0 print:shadow-none"
+        style={{ ...PAGE_STYLE, backgroundColor: schema.background, printColorAdjust: 'exact', WebkitPrintColorAdjust: 'exact' }}
+        className={`schema-page mx-auto w-full max-w-[64rem] rounded-xl border border-line bg-surface py-8 pl-2 pr-6 shadow-sm print:max-w-none print:border-0 print:shadow-none ${sweeping ? 'select-none' : ''}`}
       >
         <div style={fontStyle(zoom)}>
           {elements.length === 0 && (
@@ -490,11 +656,12 @@ export function TextEditor({ schema, apply, readOnly = false, focusedId = null, 
           {elements.map((el, i) => {
             const dragging = drag?.moved && drag.ids.includes(el.id);
             return (
-              <div key={el.id} data-line-index={i} className="relative">
+              <div key={el.id} data-line-index={i} onPointerDown={(e) => onRowPointerDown(e, i)} className="relative">
                 {drag?.moved && drag.target === i && <DropMarker />}
                 <div className={`flex items-start rounded-md ${selected.includes(el.id) ? 'bg-accent-soft' : ''} ${dragging ? 'opacity-40' : ''}`}>
                   <button
                     type="button"
+                    data-drag-handle="true"
                     aria-label="Trascina per spostare la riga; clic per selezionarla"
                     title="Trascina per spostare · clic per selezionare (Maiusc: intervallo, Ctrl: aggiungi)"
                     onPointerDown={(e) => onHandleDown(e, el.id)}
@@ -524,6 +691,7 @@ export function TextEditor({ schema, apply, readOnly = false, focusedId = null, 
                           apply={apply}
                           onKeyDown={onKeyDown}
                           onFocus={() => {
+                            if (selected.length) setSelected([]);
                             setSel(null);
                             onFocusChange?.(el.id);
                           }}
@@ -613,7 +781,7 @@ function LineInput({
   selected: boolean;
 }) {
   const pushedHistory = useRef(false);
-  const { spellcheck } = useSettings().settings;
+  const { spellcheck, autoCorrect } = useSettings().settings;
   return (
     <RichLine
       editable
@@ -623,6 +791,7 @@ function LineInput({
       marks={el.marks}
       label={el.kind === 'question' ? 'Domanda' : 'Riga dello schema'}
       spellCheck={spellcheck}
+      autoCorrect={autoCorrect ?? true}
       onFocus={() => {
         pushedHistory.current = false;
         onFocus();
@@ -648,7 +817,7 @@ function ReadOnlyPage({ schema }: { schema: StudySchema }) {
   const markers = lineMarkers(schema);
   const step = indentStep(schema.elements);
   return (
-    <div style={{ ...PAGE_STYLE, background: schema.background }} className="overflow-hidden rounded-xl border border-line bg-surface px-3 py-3">
+    <div style={{ ...PAGE_STYLE, backgroundColor: schema.background }} className="overflow-hidden rounded-xl border border-line bg-surface px-3 py-3">
       <div style={fontStyle(1)}>
         {schema.elements.length === 0 && <p className="text-ink-soft">(vuoto)</p>}
         {schema.elements.map((el) => (

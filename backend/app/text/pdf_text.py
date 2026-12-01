@@ -29,22 +29,30 @@ def _open(source: str | bytes) -> pymupdf.Document:
     return pymupdf.open(source)
 
 
+MAX_IMAGE_PDF_PAGES = 30
+
+
 def source_words(source: str | bytes) -> list[str]:
     """Parole del testo originale (con la punteggiatura attaccata), nell'ordine di lettura."""
     words: list[str] = []
-    for page in _open(source):
-        words.extend(page.get_text().split())
+    with _open(source) as doc:
+        for page in doc:
+            words.extend(page.get_text().split())
     return words
 
 
 def has_text_layer(source: str | bytes) -> bool:
     """True se il PDF contiene testo selezionabile (non solo immagini)."""
-    return any(page.get_text().strip() for page in _open(source))
+    with _open(source) as doc:
+        return any(page.get_text().strip() for page in doc)
 
 
 def page_images(source: str | bytes, dpi: int = 110) -> list[bytes]:
-    """Tutte le pagine come immagini PNG, per i PDF fatti di sole immagini (nessuna pagina viene saltata)."""
-    return [page.get_pixmap(dpi=dpi).tobytes("png") for page in _open(source)]
+    """Tutte le pagine come immagini PNG, per i PDF fatti di sole immagini (con tetto di sicurezza)."""
+    with _open(source) as doc:
+        if len(doc) > MAX_IMAGE_PDF_PAGES:
+            raise ValueError(f"Il PDF di sole immagini ha troppe pagine ({len(doc)}): il massimo è {MAX_IMAGE_PDF_PAGES}.")
+        return [page.get_pixmap(dpi=dpi).tobytes("png") for page in doc]
 
 
 # ---------------------------------------------------------------------------

@@ -20,6 +20,7 @@
  */
 import { useLayoutEffect, useRef, type CSSProperties, type FocusEvent, type KeyboardEvent } from 'react';
 import type { TextMark } from '../../domain/study-schema';
+import { checkLastWord, shouldTriggerLiveCorrect } from '../../services/auto-correct';
 import { adjustMarks, fromDom, getOffsets, setOffsets, toHtml } from '../../services/rich-text';
 
 interface Props {
@@ -33,6 +34,7 @@ interface Props {
   dataId?: string;
   label?: string;
   spellCheck?: boolean;
+  autoCorrect?: boolean;
   autoFocus?: boolean;
   onChange?: (text: string, marks: TextMark[]) => void;
   onKeyDown?: (e: KeyboardEvent<HTMLDivElement>, caret: { start: number; end: number }) => void;
@@ -58,6 +60,7 @@ export function RichLine({
   dataId,
   label,
   spellCheck = false,
+  autoCorrect = false,
   autoFocus = false,
   onChange,
   onKeyDown,
@@ -156,10 +159,28 @@ export function RichLine({
       onInput={() => {
         const el = ref.current;
         if (!el) return;
+        const prev = latest.current.text;
         // Se il browser ha messo "a capo" con <div> o <br>, rileggendo diventano caratteri di testo
         const { text: t, marks: m } = fromDom(el);
         remember(t);
         onChange?.(t, m);
+        const caret = getOffsets(el);
+        if (autoCorrect && caret && shouldTriggerLiveCorrect(prev, t, caret.start)) {
+          void checkLastWord(t, caret.start).then((fix) => {
+            const box = ref.current;
+            if (!fix || !box || document.activeElement !== box) return;
+            const cur = fromDom(box);
+            if (cur.text.slice(fix.at, fix.at + fix.before.length) !== fix.before) return;
+            const next = cur.text.slice(0, fix.at) + fix.after + cur.text.slice(fix.at + fix.before.length);
+            const nextMarks = adjustMarks(cur.text, next, cur.marks) ?? [];
+            const nowCaret = getOffsets(box);
+            const delta = fix.after.length - fix.before.length;
+            box.innerHTML = toHtml(next, nextMarks, unit);
+            if (nowCaret) setOffsets(box, Math.max(0, nowCaret.start + delta), Math.max(0, nowCaret.end + delta));
+            remember(next);
+            onChange?.(next, nextMarks);
+          });
+        }
       }}
       onPaste={(e) => {
         e.preventDefault();

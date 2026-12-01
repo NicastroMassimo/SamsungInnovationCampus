@@ -7,6 +7,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useState } from 'react';
 import { isBackendConfigured } from '../../api/backend-client';
+import { getStyleReadiness, isAnalysisStale, uploadedExamplesSignature } from '../../domain/style-dna';
 import type { ExamplePairRecord, StoredFile } from '../../repositories/db';
 import { db } from '../../repositories/db';
 import { styleProfileRepository } from '../../repositories/style-repository';
@@ -30,7 +31,7 @@ import { IconEdit, IconPlus, IconSpark, IconTrash } from '../common/Icons';
 import { Button, Card, Toast } from '../common/ui';
 
 const SOURCE_ACCEPT = 'application/pdf';
-const SCHEMA_ACCEPT = 'application/pdf,image/*';
+const SCHEMA_ACCEPT = 'application/pdf,image/png,image/jpeg,image/webp';
 
 type Reading = Record<string, { busy: boolean; error?: string }>;
 
@@ -49,8 +50,14 @@ export function ExamplesPage() {
   const backend = isBackendConfigured();
   const analyzing = job?.status === 'analyzing';
 
-  if (!profileId || profile === undefined) return <p className="py-16 text-center text-ink-soft">Caricamento…</p>;
-  if (profile === null) return <p className="py-16 text-center text-ink-soft">Questo stile non esiste più.</p>;
+  // Se lo stile selezionato viene eliminato altrove, riallinea automaticamente allo stile attivo (zero dead-end)
+  useEffect(() => {
+    if (profile === null) {
+      void styleProfileRepository.getActive().then((p) => setProfileId(p.id));
+    }
+  }, [profile]);
+
+  if (!profileId || profile === undefined || profile === null) return <p className="py-16 text-center text-ink-soft">Caricamento…</p>;
 
   const counts = examplesByPair(profile, pairs);
   const older = counts.get(null) ?? 0;
@@ -140,49 +147,150 @@ export function ExamplesPage() {
           </span>
         </div>
 
-        {/* Analisi diretta con l'IA da questa pagina: avvia subito e notifica quando è pronta */}
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-accent px-5 py-4 text-accent-ink shadow-sm">
-          <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/15">
-              <IconSpark size={20} />
-            </span>
-            <div>
-              <p className="font-bold">
-                {analyzing
-                  ? 'Analisi in corso…'
-                  : job?.status === 'done' && job.profileId === profile.id
-                    ? 'Analisi completata!'
-                    : 'Pronto per far imparare il tuo stile?'}
-              </p>
-              <p className="text-sm opacity-90">
-                {analyzing
-                  ? 'L’IA sta studiando le tue coppie: puoi continuare a navigare, ti avviseremo appena pronta.'
-                  : job?.status === 'done' && job.profileId === profile.id
-                    ? 'Il risultato è pronto in «Il mio stile».'
-                    : 'Avvia l’analisi delle coppie caricate: il risultato apparirà in «Il mio stile».'}
-              </p>
+        {/* Banner stato analisi: bloccato finché almeno una coppia è ancora in lettura */}
+        {(() => {
+          const pieceCount = profile.uploadedExamples?.length ?? 0;
+          const readiness = getStyleReadiness(profile);
+          const stale = isAnalysisStale(profile);
+          const currentSig = uploadedExamplesSignature(profile.uploadedExamples);
+          const justFinished = job?.status === 'done' && job.profileId === profile.id && job.analyzedSignature === currentSig;
+          const readingCount = Object.values(reading).filter((s) => s.busy).length;
+          const readingAny = readingCount > 0;
+
+          if (readingAny) {
+            return (
+              <div
+                aria-live="polite"
+                className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-line bg-surface px-5 py-4 text-ink shadow-sm"
+              >
+                <div className="flex items-center gap-3">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent">
+                    <IconSpark size={20} />
+                  </span>
+                  <div>
+                    <p className="font-bold">
+                      Sto leggendo {readingCount === 1 ? '1 coppia' : `${readingCount} coppie`}…
+                    </p>
+                    <p className="text-sm text-ink-soft">
+                      Attendi che siano letti tutti gli appunti e gli schemi caricati prima di avviare l’analisi dello stile.
+                    </p>
+                  </div>
+                </div>
+                <Button variant="secondary" disabled>
+                  <IconSpark size={16} /> Lettura in corso…
+                </Button>
+              </div>
+            );
+          }
+
+          if (analyzing) {
+            return (
+              <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-accent px-5 py-4 text-accent-ink shadow-sm">
+                <div className="flex items-center gap-3">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/15">
+                    <IconSpark size={20} />
+                  </span>
+                  <div>
+                    <p className="font-bold">Analisi in corso…</p>
+                    <p className="text-sm opacity-90">L’IA sta studiando le tue coppie: puoi continuare a navigare, ti avviseremo appena pronta.</p>
+                  </div>
+                </div>
+              </div>
+            );
+          }
+
+          if (pieceCount === 0) {
+            return (
+              <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-line bg-surface px-5 py-4">
+                <div>
+                  <p className="font-bold">Passo 1: carica la tua prima coppia</p>
+                  <p className="text-sm text-ink-soft">
+                    Clicca <strong>«Aggiungi una coppia»</strong> qui sotto e carica un file di appunti insieme allo schema che avevi già fatto.
+                  </p>
+                </div>
+              </div>
+            );
+          }
+
+          if (stale && !justFinished) {
+            return (
+              <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border-2 border-amber-500/60 bg-target px-5 py-4 text-ink shadow-sm">
+                <div className="flex items-center gap-3">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500 text-white">
+                    <IconSpark size={20} />
+                  </span>
+                  <div>
+                    <p className="font-bold text-question">Hai modificato le coppie: aggiorna il tuo stile</p>
+                    <p className="text-sm text-ink-soft">
+                      Ora hai <strong>{pieceCount} pezzi</strong> caricati. Avvia una nuova analisi così marIA impara anche dagli ultimi appunti aggiunti.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button variant="primary" disabled={!backend} onClick={() => void startAnalysis(profile)}>
+                    <IconSpark size={16} /> Rianalizza ora
+                  </Button>
+                  <Button variant="secondary" onClick={() => navigate({ page: 'style' })}>
+                    Vai a «I miei stili»
+                  </Button>
+                </div>
+              </div>
+            );
+          }
+
+          if (justFinished || readiness === 'ready') {
+            return (
+              <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-accent/40 bg-accent-soft px-5 py-4 text-ink">
+                <div className="flex items-center gap-3">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent text-accent-ink">
+                    <IconSpark size={20} />
+                  </span>
+                  <div>
+                    <p className="font-bold text-accent">
+                      {justFinished ? 'Analisi completata!' : '✓ Stile già imparato e pronto all’uso'}
+                    </p>
+                    <p className="text-sm text-ink-soft">
+                      {justFinished
+                        ? 'Il risultato è pronto in «I miei stili».'
+                        : 'Tutte le coppie caricate sono già state analizzate.'}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button variant="primary" onClick={() => navigate({ page: 'style' })}>
+                    Vai a «I miei stili» →
+                  </Button>
+                  <Button disabled={!backend} onClick={() => void startAnalysis(profile)} className="text-sm">
+                    Rianalizza
+                  </Button>
+                </div>
+              </div>
+            );
+          }
+
+          return (
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-accent px-5 py-4 text-accent-ink shadow-sm">
+              <div className="flex items-center gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/15">
+                  <IconSpark size={20} />
+                </span>
+                <div>
+                  <p className="font-bold">Pronto per far imparare il tuo stile?</p>
+                  <p className="text-sm opacity-90">Avvia l’analisi delle coppie caricate: il risultato apparirà in «I miei stili».</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={!backend}
+                onClick={() => void startAnalysis(profile)}
+                className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-surface px-5 py-2.5 text-sm font-bold text-accent shadow-sm hover:opacity-95 disabled:opacity-50"
+              >
+                <IconSpark size={16} />
+                Analizza i miei schemi ora
+              </button>
             </div>
-          </div>
-          {job?.status === 'done' && job.profileId === profile.id ? (
-            <button
-              type="button"
-              onClick={() => navigate({ page: 'style' })}
-              className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-surface px-5 py-2.5 text-sm font-bold text-accent shadow-sm hover:opacity-95"
-            >
-              Vedi risultato su «Il mio stile» →
-            </button>
-          ) : (
-            <button
-              type="button"
-              disabled={analyzing || !backend || (profile.uploadedExamples?.length ?? 0) === 0}
-              onClick={() => void startAnalysis(profile)}
-              className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-surface px-5 py-2.5 text-sm font-bold text-accent shadow-sm hover:opacity-95 disabled:opacity-50"
-            >
-              <IconSpark size={16} />
-              {analyzing ? 'Sto analizzando…' : 'Analizza i miei schemi ora'}
-            </button>
-          )}
-        </div>
+          );
+        })()}
 
         {!backend && (
           <p className="rounded-xl border border-line bg-target px-4 py-3 text-sm">
@@ -380,9 +488,20 @@ function Part({
   );
 }
 
+const SAFE_OPEN_TYPES = new Set(['application/pdf', 'image/png', 'image/jpeg', 'image/webp']);
+
 function openFile(f: StoredFile) {
+  const type = (f.file.type || '').toLowerCase();
   const url = URL.createObjectURL(f.file);
-  window.open(url, '_blank', 'noopener');
+  if (SAFE_OPEN_TYPES.has(type)) {
+    window.open(url, '_blank', 'noopener');
+  } else {
+    // Sicurezza: mai aprire file sconosciuti/SVG/HTML in tab same-origin (rischio XSS); scaricali invece
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = f.name;
+    a.click();
+  }
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 

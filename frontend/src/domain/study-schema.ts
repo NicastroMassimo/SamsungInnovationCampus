@@ -53,16 +53,29 @@ export type Position = z.infer<typeof PositionSchema>;
 export const CellSchema = z.object({ row: z.number().int(), col: z.number().int() });
 export type Cell = z.infer<typeof CellSchema>;
 
+/** Colore esadecimale sicuro (blocca CSS injection / url() da file .json importati). */
+export const SAFE_HEX_COLOR = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+const SafeColorSchema = z.string().regex(SAFE_HEX_COLOR, 'colore non valido').optional();
+const SafeImageDataSchema = z
+  .string()
+  .regex(/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/, 'formato immagine non consentito')
+  .max(4_000_000, 'immagine troppo grande')
+  .optional();
+
 export const LookSchema = z.object({
-  color: z.string().optional(),
+  color: SafeColorSchema,
   /** Dimensione del testo a passi (quella che può proporre l'AI). */
   size: z.enum(['s', 'm', 'l', 'xl']).optional(),
   /** Carattere (id di `fonts.ts`); se manca, quello scelto in "Lettura". */
-  font: z.string().optional(),
+  font: z.string().max(40).optional(),
   /** Dimensione del testo in pixel, scelta dallo studente: vince su `size`. */
-  fontSize: z.number().optional(),
-  textColor: z.string().optional(),
+  fontSize: z.number().min(8).max(96).optional(),
+  textColor: SafeColorSchema,
   align: z.enum(['left', 'center', 'right']).optional(),
+  /** Allineamento verticale nei riquadri della tela. */
+  valign: z.enum(['top', 'middle', 'bottom']).optional(),
+  /** Interlinea (es. 1, 1.5, 2) per le righe dell'editor di testo. */
+  lineSpacing: z.number().min(0.8).max(4).optional(),
   bold: z.boolean().optional(),
   italic: z.boolean().optional(),
   underline: z.boolean().optional(),
@@ -83,9 +96,11 @@ export const TextMarkSchema = z.object({
   bold: z.boolean().optional(),
   italic: z.boolean().optional(),
   underline: z.boolean().optional(),
-  font: z.string().optional(),
-  fontSize: z.number().optional(),
-  textColor: z.string().optional(),
+  font: z.string().max(40).optional(),
+  fontSize: z.number().min(8).max(96).optional(),
+  textColor: SafeColorSchema,
+  /** Interlinea della porzione selezionata (es. 1, 1.5, 2). */
+  lineSpacing: z.number().min(0.8).max(4).optional(),
 });
 export type TextMark = z.infer<typeof TextMarkSchema>;
 
@@ -94,9 +109,11 @@ export const LinkLookSchema = z.object({
   line: z.enum(['solid', 'dashed', 'dotted']).optional(),
   /** Spessore della linea in pixel. */
   width: z.number().optional(),
-  color: z.string().optional(),
+  color: SafeColorSchema,
   /** Punta: nessuna, alla fine, a entrambi i capi. */
   arrow: z.enum(['none', 'end', 'both']).optional(),
+  /** Forma: curva (smooth) o dritta (straight). */
+  curve: z.enum(['smooth', 'straight']).optional(),
 });
 export type LinkLook = z.infer<typeof LinkLookSchema>;
 
@@ -106,8 +123,8 @@ export const SchemaElementSchema = z.object({
   text: z.string().default(''),
   kind: ElementKindSchema.default('text'),
   indent: z.number().int().optional(),
-  /** Immagine come data URL (solo kind = "image"). */
-  imageData: z.string().optional(),
+  /** Immagine come data URL raster sicura (solo kind = "image"). */
+  imageData: SafeImageDataSchema,
   origin: ElementOriginSchema.optional(),
   sourceIndex: z.number().int().optional(),
   date: z.string().optional(),
@@ -161,7 +178,7 @@ export const StudySchemaSchema = z.object({
   schemaType: z.string().refine((id) => KNOWN_TYPES.has(id), { message: 'tipo di schema sconosciuto' }),
   mode: SchemaModeSchema.default('draft'),
   /** Colore di sfondo del foglio o della tela (resta anche in stampa e nei file scaricati). */
-  background: z.string().optional(),
+  background: SafeColorSchema.optional(),
   /** Disposizione sulla tela imparata dai suoi schemi; se manca, quella del tipo di schema. */
   arrangement: ArrangementSchema.optional(),
   /** Se lo schema è una sezione di un testo più lungo (vedi "Consiglia suddivisione"). */

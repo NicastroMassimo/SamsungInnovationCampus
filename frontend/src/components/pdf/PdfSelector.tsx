@@ -27,6 +27,8 @@ interface Props {
   file: Blob;
   paragraphs: SelectableParagraph[];
   selected: Set<string>;
+  /** Paragrafi già presenti nello schema corrente (mostrati con un badge verde discreto). */
+  alreadyIncluded?: Set<string>;
   /** Parole chiave: chiave del paragrafo -> indici delle parole evidenziate. */
   keywords: Map<string, Set<number>>;
   mode: SelectionMode;
@@ -118,6 +120,7 @@ function PdfPageView({
   width,
   paragraphs,
   selected,
+  alreadyIncluded,
   keywords,
   mode,
   onToggleParagraph,
@@ -179,6 +182,7 @@ function PdfPageView({
           paragraphs.map((p) => {
             if (!p.box) return null;
             const isSelected = selected.has(p.key);
+            const isAlready = !isSelected && (alreadyIncluded?.has(p.key) ?? false);
             const pos = toCss(viewport, p.box, 4);
             const kw = keywords.get(p.key);
 
@@ -189,16 +193,25 @@ function PdfPageView({
                     type="button"
                     role="checkbox"
                     aria-checked={isSelected}
-                    aria-label={`${p.isHeading ? 'Titolo' : 'Paragrafo'}: ${p.text.slice(0, 80)}`}
+                    aria-label={`${p.isHeading ? 'Titolo' : 'Paragrafo'}${isAlready ? ' (già nello schema)' : ''}: ${p.text.slice(0, 80)}`}
                     onClick={() => onToggleParagraph(p.key)}
                     style={pos}
                     className={`absolute rounded-md transition-colors ${
-                      isSelected ? 'bg-sky-500/15 ring-[3px] ring-accent' : 'hover:bg-sky-500/10 hover:ring-2 hover:ring-accent/60'
+                      isSelected
+                        ? 'bg-sky-500/15 ring-[3px] ring-accent'
+                        : isAlready
+                          ? 'bg-emerald-500/10 ring-2 ring-emerald-500/45 hover:bg-emerald-500/15'
+                          : 'hover:bg-sky-500/10 hover:ring-2 hover:ring-accent/60'
                     }`}
                   >
                     {isSelected && (
                       <span className="absolute -left-8 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full bg-accent text-sm font-bold text-accent-ink shadow">
                         ✓
+                      </span>
+                    )}
+                    {isAlready && (
+                      <span className="pointer-events-none absolute right-1 top-1 rounded bg-emerald-600/90 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-white shadow-sm">
+                        ✓ Già nello schema
                       </span>
                     )}
                   </button>

@@ -34,11 +34,13 @@ const SettingsContext = createContext<SettingsContextValue | null>(null);
 
 function applyToDocument(s: AppSettings) {
   const root = document.documentElement;
-  const variant = s.uiVariant ?? 'a';
+  const variant = s.uiVariant ?? 'b';
   const preset = UI_VARIANTS[variant];
   const railTone = s.railTone ?? preset.railTone;
 
   root.dataset.theme = s.theme;
+  if (s.accent && s.accent !== 'default') root.dataset.accent = s.accent;
+  else delete root.dataset.accent;
   root.dataset.uiVariant = variant;
   root.dataset.railTone = railTone;
   root.dataset.reduceMotion = String(s.reduceMotion);
@@ -78,21 +80,27 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const saving = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
-    settingsRepository.get().then((saved) => {
-      const req = resolveRequestedUiVariant();
-      let merged: AppSettings = { ...DEFAULT_SETTINGS, ...saved, ...early.current };
-      // Se l'URL chiede esplicitamente `?ui=a|b|c`, applichiamo il preset di quella proposta
-      if (req && req !== saved.uiVariant) {
-        const p = UI_VARIANTS[req];
-        merged = { ...merged, uiVariant: req, theme: p.theme, font: p.font, railTone: p.railTone };
-        void settingsRepository.save(merged);
-      } else if (!merged.uiVariant) {
-        merged = { ...merged, uiVariant: 'a' };
-      }
-      setSettings(merged);
-      early.current = null;
-      setLoaded(true);
-    });
+    settingsRepository
+      .get()
+      .then((saved) => {
+        const req = resolveRequestedUiVariant();
+        let merged: AppSettings = { ...DEFAULT_SETTINGS, ...saved, ...early.current };
+        // Se l'URL chiede esplicitamente `?ui=a|b|c`, applichiamo il preset di quella proposta
+        if (req && req !== saved.uiVariant) {
+          const p = UI_VARIANTS[req];
+          merged = { ...merged, uiVariant: req, theme: p.theme, font: p.font, railTone: p.railTone };
+          void settingsRepository.save(merged);
+        } else if (!merged.uiVariant) {
+          merged = { ...merged, uiVariant: 'b' };
+        }
+        setSettings(merged);
+        early.current = null;
+        setLoaded(true);
+      })
+      .catch(() => {
+        early.current = null;
+        setLoaded(true);
+      });
   }, []);
 
   useEffect(() => applyToDocument(settings), [settings]);
@@ -115,7 +123,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     [updateSettings],
   );
 
-  const uiVariant = settings.uiVariant ?? 'a';
+  const uiVariant = settings.uiVariant ?? 'b';
   return <SettingsContext.Provider value={{ settings, uiVariant, loaded, updateSettings, selectUiVariant }}>{children}</SettingsContext.Provider>;
 }
 

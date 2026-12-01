@@ -124,6 +124,17 @@ export const setSchemaType =
     // Elenchi puntati e numerati disegnano da soli il segno: un pallino scritto nel testo sarebbe doppio
     const marker = getSchemaType(typeId).marker;
     if (marker === 'bullet' || marker === 'number') for (const e of d.elements) e.text = e.text.replace(/^\s*[•●▪◦‣∙]\s*/, '');
+    if (to === 'canvas' && from !== 'canvas') {
+      // Passando a tela, togli eventuali righe vuote o solo pallino (evita nodi vuoti "•")
+      const drop = new Set(d.elements.filter((e) => e.kind !== 'image' && !e.text.replace(/^[•●▪◦‣∙-]\s*/, '').trim()).map((e) => e.id));
+      if (drop.size) {
+        d.elements = d.elements.filter((e) => !drop.has(e.id));
+        for (const e of d.elements) if (e.parentId && drop.has(e.parentId)) e.parentId = null;
+        d.links = d.links.filter((l) => !drop.has(l.source) && !drop.has(l.target));
+      }
+      delete d.arrangement;
+      for (const e of d.elements) delete e.position;
+    }
     if (to === 'table' && d.elements.every((e) => !e.cell)) {
       // Senza celle: le radici diventano le intestazioni, i figli scendono sotto la loro colonna
       const roots = d.elements.filter((e) => !e.parentId);
@@ -136,6 +147,69 @@ export const setSchemaType =
       });
     }
   };
+
+/** Accoda gli elementi, i collegamenti e i paragrafi sorgente di `incoming` sullo schema corrente. */
+export const appendFromSchema =
+  (incoming: StudySchema): Recipe =>
+  (d) => {
+    const sourceOffset = d.sources.length;
+    const editorKind = getSchemaType(d.schemaType).editor;
+    const rowOffset = editorKind === 'table' && d.elements.length > 0 ? tableSize(d).rows : 0;
+    const maxY =
+      editorKind === 'canvas' && d.elements.some((e) => e.position)
+        ? Math.max(...d.elements.map((e) => (e.position?.y ?? 0) + (e.look?.height ?? 60))) + 120
+        : 0;
+
+    const idMap = new Map<string, string>();
+    for (const e of incoming.elements) idMap.set(e.id, newId('el'));
+
+    const minIncomingY = incoming.elements.some((e) => e.position)
+      ? Math.min(...incoming.elements.map((e) => e.position?.y ?? 0))
+      : 0;
+
+    for (const e of incoming.elements) {
+      const cloned: SchemaElement = structuredClone(e);
+      cloned.id = idMap.get(e.id)!;
+      cloned.parentId = e.parentId ? (idMap.get(e.parentId) ?? null) : null;
+      if (cloned.sourceIndex !== undefined) cloned.sourceIndex += sourceOffset;
+      if (editorKind === 'table' && cloned.cell) {
+        cloned.cell = { row: cloned.cell.row + rowOffset, col: cloned.cell.col };
+      }
+      if (editorKind === 'canvas' && maxY > 0 && cloned.position) {
+        cloned.position = { x: cloned.position.x, y: cloned.position.y - minIncomingY + maxY };
+      }
+      d.elements.push(cloned);
+    }
+
+    for (const l of incoming.links) {
+      const src = idMap.get(l.source);
+      const tgt = idMap.get(l.target);
+      if (src && tgt) {
+        d.links.push({ ...structuredClone(l), id: newId('link'), source: src, target: tgt });
+      }
+    }
+
+    for (const src of incoming.sources) d.sources.push(structuredClone(src));
+    if (!d.sourceDocumentId && incoming.sourceDocumentId) d.sourceDocumentId = incoming.sourceDocumentId;
+  };
+
+/** Restituisce un nuovo schema che unisce più schemi dello stesso tipo nell'ordine indicato. */
+export function mergeSchemas(schemas: StudySchema[], title: string): StudySchema {
+  if (schemas.length === 0) throw new Error('Servono almeno due schemi da unire.');
+  const now = new Date().toISOString();
+  const base: StudySchema = {
+    ...structuredClone(schemas[0]),
+    id: newId('schema'),
+    title: title.trim() || `${schemas[0].title} (unito)`,
+    createdAt: now,
+    updatedAt: now,
+  };
+  delete base.collection;
+  for (let i = 1; i < schemas.length; i++) {
+    appendFromSchema(schemas[i])(base);
+  }
+  return base;
+}
 
 // ---------------------------------------------------------------------------
 // Elementi
@@ -193,7 +267,7 @@ export const setLookMany =
       if (Object.keys(next).length) el.look = next;
       else delete el.look;
       // Un formato dato all'intero elemento vale per tutte le sue lettere (come selezionare tutto in Word)
-      const markKeys = (['bold', 'italic', 'underline', 'font', 'fontSize', 'textColor'] as const).filter((k) => k in look);
+      const markKeys = (['bold', 'italic', 'underline', 'font', 'fontSize', 'textColor', 'lineSpacing'] as const).filter((k) => k in look);
       if (el.marks?.length && markKeys.length) {
         const clear = Object.fromEntries(markKeys.map((k) => [k, undefined])) as Partial<MarkStyle>;
         setMarks(el, applyStyle(el.text, el.marks, 0, el.text.length, clear));
@@ -514,6 +588,18 @@ export const setLinkLabel =
     if (!link) return;
     if (label.trim()) link.label = label.trim();
     else delete link.label;
+  };
+
+/** Sposta gli estremi di una freccia esistente verso nuovi elementi (senza doverla eliminare e rifare). */
+export const reconnectLink =
+  (id: string, source: string, target: string): Recipe =>
+  (d) => {
+    if (source === target) return;
+    const link = d.links.find((l) => l.id === id);
+    if (!link) return;
+    if (!d.elements.some((e) => e.id === source) || !d.elements.some((e) => e.id === target)) return;
+    link.source = source;
+    link.target = target;
   };
 
 // ---------------------------------------------------------------------------

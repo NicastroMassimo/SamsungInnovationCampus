@@ -22,7 +22,15 @@ import {
 } from '../../api/backend-client';
 import { TYPE_EXAMPLES } from '../../data/demo/type-examples';
 import { getSchemaType } from '../../domain/catalog';
-import { createStyleProfile, getStyleReadiness, mergeExamples, type StyleExample, type StyleProfile } from '../../domain/style-dna';
+import {
+  createStyleProfile,
+  getStyleReadiness,
+  isAnalysisStale,
+  mergeExamples,
+  uploadedExamplesSignature,
+  type StyleExample,
+  type StyleProfile,
+} from '../../domain/style-dna';
 import type { StudySchema } from '../../domain/study-schema';
 import { navigate } from '../../hooks/useHashRoute';
 import { useSettings } from '../../hooks/useSettings';
@@ -31,7 +39,7 @@ import { styleProfileRepository } from '../../repositories/style-repository';
 import { isComplete, listPairs } from '../../services/example-pairs';
 import { exportProfile, parseProfileFile } from '../../services/profile-file';
 import { EditableText } from '../common/EditableText';
-import { IconBook, IconChevronDown, IconEdit, IconSpark } from '../common/Icons';
+import { IconBook, IconChevronDown, IconEdit, IconPlus, IconSpark } from '../common/Icons';
 import { Button, Card, Modal, Toast } from '../common/ui';
 import { SchemaView } from '../editors/SchemaView';
 import { TypePicker } from '../editors/TypePicker';
@@ -61,6 +69,9 @@ export function StylePage() {
   const [toast, setToast] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [describeOpen, setDescribeOpen] = useState(false);
+  const [newStyleOpen, setNewStyleOpen] = useState(false);
+  const [newStyleName, setNewStyleName] = useState('');
+  const [newStyleType, setNewStyleType] = useState('indented_page');
   const importInput = useRef<HTMLInputElement>(null);
 
   const reload = useCallback(async () => {
@@ -74,8 +85,8 @@ export function StylePage() {
   }, [reload]);
 
   useEffect(() => {
-    if (job?.status === 'done' && job.unread) markRead();
-  }, [job, markRead]);
+    if (job?.status === 'done' && job.unread && profile && job.profileId === profile.id) markRead();
+  }, [job, markRead, profile]);
 
   const pairs = useLiveQuery(async () => (profile ? listPairs(profile.id) : []), [profile?.id]) ?? [];
 
@@ -110,19 +121,29 @@ export function StylePage() {
     setMenuOpen(false);
     const ok = window.confirm(`Eliminare lo stile «${profile.name}»? Gli schemi già creati restano nelle tue materie.`);
     if (!ok) return;
+    const deletedId = profile.id;
     const name = profile.name;
-    await styleProfileRepository.delete(profile.id);
+    if (job?.profileId === deletedId) clearJob();
+    await styleProfileRepository.delete(deletedId);
     await reload();
     showToast(`Stile «${name}» eliminato.`);
   };
 
-  const newProfile = async () => {
+  const openNewProfileModal = () => {
     setMenuOpen(false);
-    const name = window.prompt('Nome del nuovo stile:', '')?.trim();
-    if (!name) return;
-    const created = createStyleProfile(name);
+    setNewStyleName('');
+    setNewStyleType(profile.schemaType === 'indented_page' ? 'mind_map' : 'indented_page');
+    setNewStyleOpen(true);
+  };
+
+  const confirmNewProfile = async () => {
+    const clean = newStyleName.trim();
+    if (!clean) return;
+    const created = { ...createStyleProfile(clean), schemaType: newStyleType };
     await styleProfileRepository.save(created);
     await switchProfile(created.id);
+    setNewStyleOpen(false);
+    showToast(`Creato lo stile «${clean}».`);
   };
 
   const importFile = async (file: File) => {
@@ -143,104 +164,180 @@ export function StylePage() {
     }
   };
 
-  const applyChoice = async (patch: Choice, msg: string) => {
-    await save(patch);
+  const applyChoice = async (patch: Choice, msg: string, markAnalyzed = false) => {
+    const extra: Partial<StyleProfile> = markAnalyzed
+      ? {
+          analyzedSignature: job?.analyzedSignature ?? uploadedExamplesSignature(profile.uploadedExamples),
+          analyzedExamplesCount: profile.uploadedExamples?.length ?? 0,
+          ...(activeAnalysis?.stats ? { stats: activeAnalysis.stats } : {}),
+        }
+      : {};
+    await save({ ...patch, ...extra });
     clearJob();
     showToast(msg);
   };
 
   const header = (
-    <header className="flex flex-wrap items-center justify-between gap-3">
-      <div className="flex flex-wrap items-center gap-2.5">
-        <h1 className="text-3xl font-bold">Il mio stile</h1>
-        <div className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1">
-          <EditableText label="Nome dello stile" value={profile.name} onSave={(v) => v && void save({ name: v })} className="text-sm font-semibold" />
-          <IconEdit size={13} className="text-ink-soft" />
+    <header className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h1 className="text-3xl font-bold">I miei stili</h1>
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1">
+            <EditableText label="Nome dello stile attivo" value={profile.name} onSave={(v) => v && void save({ name: v })} className="text-sm font-semibold" />
+            <IconEdit size={13} className="text-ink-soft" />
+          </div>
+          <StatusBadge readiness={readiness} stale={isAnalysisStale(profile)} completePairs={completePairs} />
         </div>
-        <StatusBadge readiness={readiness} completePairs={completePairs} />
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="primary" onClick={openNewProfileModal}>
+            <IconPlus size={16} /> Nuovo stile
+          </Button>
+          <Button variant="secondary" onClick={() => navigate({ page: 'chat' })}>
+            Crea schema →
+          </Button>
+          <div className="relative">
+            <Button onClick={() => setMenuOpen((v) => !v)} aria-expanded={menuOpen}>
+              Gestisci <IconChevronDown size={15} />
+            </Button>
+            {menuOpen && (
+              <>
+                <div className="fixed inset-0 z-20" onClick={() => setMenuOpen(false)} />
+                <div className="absolute right-0 z-30 mt-2 flex w-64 flex-col gap-1 rounded-2xl border border-line bg-surface p-2 shadow-xl">
+                  {pieces > 0 && isBackendConfigured() && (
+                    <button
+                      type="button"
+                      className="w-full rounded-lg px-3 py-2 text-left text-sm font-medium text-accent hover:bg-surface-2"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        void startAnalysis(profile);
+                      }}
+                    >
+                      ✦ Rianalizza coppie caricate
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="w-full rounded-lg px-3 py-2 text-left text-sm font-medium hover:bg-surface-2"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      exportProfile(profile);
+                    }}
+                  >
+                    Salva stile su file
+                  </button>
+                  <button
+                    type="button"
+                    className="w-full rounded-lg px-3 py-2 text-left text-sm font-medium hover:bg-surface-2"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      importInput.current?.click();
+                    }}
+                  >
+                    Importa stile da file
+                  </button>
+                  <div className="my-0.5 h-px bg-line" />
+                  <button type="button" className="w-full rounded-lg px-3 py-2 text-left text-sm font-medium text-danger hover:bg-surface-2" onClick={() => void deleteProfile()}>
+                    Elimina questo stile
+                  </button>
+                </div>
+              </>
+            )}
+            <input
+              ref={importInput}
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              aria-label="File dello stile da importare"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (file) void importFile(file);
+              }}
+            />
+          </div>
+        </div>
       </div>
 
-      <div className="relative">
-        <Button onClick={() => setMenuOpen((v) => !v)} aria-expanded={menuOpen}>
-          Gestisci stili <IconChevronDown size={15} />
-        </Button>
-        {menuOpen && (
-          <>
-            <div className="fixed inset-0 z-20" onClick={() => setMenuOpen(false)} />
-            <div className="absolute right-0 z-30 mt-2 flex w-64 flex-col gap-1 rounded-2xl border border-line bg-surface p-2 shadow-xl">
-              {profiles.length > 1 && (
-                <div className="border-b border-line pb-1.5">
-                  <p className="px-3 py-1 text-xs font-semibold uppercase tracking-wider text-ink-soft">Cambia stile</p>
-                  {profiles.map((p) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => void switchProfile(p.id)}
-                      className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm ${
-                        p.id === profile.id ? 'bg-accent-soft font-semibold text-accent' : 'hover:bg-surface-2'
-                      }`}
-                    >
-                      <span className="truncate">{p.name}</span>
-                      {p.id === profile.id && <span>✓</span>}
-                    </button>
-                  ))}
-                </div>
-              )}
-              {pieces > 0 && isBackendConfigured() && (
-                <button
-                  type="button"
-                  className="w-full rounded-lg px-3 py-2 text-left text-sm font-medium text-accent hover:bg-surface-2"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    void startAnalysis(profile);
-                  }}
-                >
-                  ✦ Rianalizza coppie caricate
-                </button>
-              )}
-              <button type="button" className="w-full rounded-lg px-3 py-2 text-left text-sm font-medium hover:bg-surface-2" onClick={() => void newProfile()}>
-                + Nuovo stile
-              </button>
-              <button
-                type="button"
-                className="w-full rounded-lg px-3 py-2 text-left text-sm font-medium hover:bg-surface-2"
-                onClick={() => {
-                  setMenuOpen(false);
-                  exportProfile(profile);
-                }}
+      {/* Tutti gli stili sempre visibili in chiaro, uno accanto/sotto l'altro (mai nascosti nel menu!) */}
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" role="list" aria-label="Elenco dei tuoi stili">
+        {profiles.map((p) => {
+          const t = getSchemaType(p.schemaType);
+          const isCurrent = p.id === profile.id;
+          const r = getStyleReadiness(p);
+          const stale = isAnalysisStale(p);
+          return (
+            <button
+              key={p.id}
+              type="button"
+              role="listitem"
+              onClick={() => void switchProfile(p.id)}
+              aria-pressed={isCurrent}
+              className={`flex items-center justify-between gap-3 rounded-2xl border-2 p-3.5 text-left transition-colors ${
+                isCurrent ? 'border-accent bg-accent-soft shadow-xs' : 'border-line bg-surface hover:border-accent/40 hover:bg-surface-2'
+              }`}
+            >
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-bold text-ink">{p.name}</p>
+                <p className="truncate text-xs text-ink-soft">
+                  {t.icon} {t.name}
+                </p>
+              </div>
+              <span
+                className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                  stale
+                    ? 'bg-target text-question'
+                    : r === 'ready'
+                      ? 'bg-accent text-accent-ink'
+                      : r === 'needs_analysis'
+                        ? 'bg-target text-question'
+                        : 'bg-paper text-ink-soft'
+                }`}
               >
-                Esporta (.json)
-              </button>
-              <button
-                type="button"
-                className="w-full rounded-lg px-3 py-2 text-left text-sm font-medium hover:bg-surface-2"
-                onClick={() => {
-                  setMenuOpen(false);
-                  importInput.current?.click();
-                }}
-              >
-                Importa da file (.json)
-              </button>
-              <div className="my-0.5 h-px bg-line" />
-              <button type="button" className="w-full rounded-lg px-3 py-2 text-left text-sm font-medium text-danger hover:bg-surface-2" onClick={() => void deleteProfile()}>
-                Elimina stile
-              </button>
-            </div>
-          </>
-        )}
-        <input
-          ref={importInput}
-          type="file"
-          accept="application/json,.json"
-          className="hidden"
-          aria-label="File dello stile da importare"
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            e.target.value = '';
-            if (file) void importFile(file);
-          }}
-        />
+                {stale ? 'Da aggiornare' : r === 'ready' ? '✓ Pronto' : r === 'needs_analysis' ? 'Da analizzare' : 'Nuovo'}
+              </span>
+            </button>
+          );
+        })}
       </div>
+
+      {newStyleOpen && (
+        <Modal title="Crea un nuovo stile" onClose={() => setNewStyleOpen(false)}>
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void confirmNewProfile();
+            }}
+          >
+            <p className="text-sm text-ink-soft">
+              Puoi tenere uno stile per gli schemi a rientri e crearne un altro (es. per le mappe mentali o per una materia diversa) senza mescolarli.
+            </p>
+            <label className="flex flex-col gap-1.5 text-sm font-semibold">
+              Nome del nuovo stile
+              <input
+                autoFocus
+                value={newStyleName}
+                onChange={(e) => setNewStyleName(e.target.value)}
+                placeholder="Es. Mappe di Storia, Schemi rapidi…"
+                className="min-h-10 rounded-xl border border-line bg-paper px-3 font-normal outline-none focus:border-accent"
+              />
+            </label>
+            <div className="flex flex-col gap-1.5 text-sm font-semibold">
+              <span>Tipo di partenza</span>
+              <TypePicker id="new-style-type" value={newStyleType} onChange={setNewStyleType} />
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" onClick={() => setNewStyleOpen(false)}>
+                Annulla
+              </Button>
+              <Button type="submit" variant="primary" disabled={!newStyleName.trim()}>
+                Crea stile
+              </Button>
+            </div>
+          </form>
+        </Modal>
+      )}
     </header>
   );
 
@@ -257,9 +354,10 @@ export function StylePage() {
   // Risultato dell'analisi (ZERO papiro, 1 SOLA anteprima grande + pillole alternative compatte!)
   const analysisResultView = activeAnalysis ? (
     <SingleWinnerAnalysis
+      key={`${profile.id}:${job?.analyzedSignature ?? ''}`}
       profile={profile}
       analysis={activeAnalysis}
-      onChoose={(patch) => void applyChoice(patch, `Stile aggiornato: «${getSchemaType(patch.schemaType).name}».`)}
+      onChoose={(patch) => void applyChoice(patch, `Stile aggiornato: «${getSchemaType(patch.schemaType).name}».`, true)}
       onDismiss={clearJob}
     />
   ) : null;
@@ -375,6 +473,7 @@ export function StylePage() {
             <Card className="flex flex-col gap-3 rounded-2xl p-5">
               <span className="text-sm font-bold">Chiedi una modifica allo stile</span>
               <CompactDescribe
+                key={profile.id}
                 profile={profile}
                 onChoose={(patch) => void applyChoice(patch, 'Stile aggiornato.')}
               />
@@ -441,7 +540,10 @@ export function StylePage() {
   );
 }
 
-function StatusBadge({ readiness, completePairs }: { readiness: 'empty' | 'needs_analysis' | 'ready'; completePairs: number }) {
+function StatusBadge({ readiness, stale = false, completePairs }: { readiness: 'empty' | 'needs_analysis' | 'ready'; stale?: boolean; completePairs: number }) {
+  if (stale) {
+    return <span className="rounded-full bg-target px-3 py-1 text-xs font-semibold text-question">Da aggiornare · {completePairs} coppie</span>;
+  }
   if (readiness === 'ready') {
     return (
       <span className="rounded-full bg-accent-soft px-3 py-1 text-xs font-semibold text-accent">
@@ -453,6 +555,23 @@ function StatusBadge({ readiness, completePairs }: { readiness: 'empty' | 'needs
     return <span className="rounded-full bg-target px-3 py-1 text-xs font-semibold text-question">Da analizzare</span>;
   }
   return <span className="rounded-full bg-surface-2 px-3 py-1 text-xs font-semibold text-ink-soft">Non ancora allenato</span>;
+}
+
+/** Invia al backend solo max 6 esempi campionati + stats già calcolate (payload 50x più piccolo!). */
+function slimProfileForPreview(profile: StyleProfile, stats?: AnalyzeStyleResponse['stats']): StyleProfile {
+  const uploaded = profile.uploadedExamples ?? [];
+  let sampled: StyleExample[] = uploaded;
+  if (uploaded.length > 6) {
+    const step = Math.max(1, Math.floor(uploaded.length / 6));
+    sampled = uploaded.filter((_, i) => i % step === 0).slice(0, 6);
+  }
+  return {
+    ...profile,
+    stats: stats ?? profile.stats,
+    examples: profile.examples.slice(0, 3),
+    uploadedExamples: sampled,
+    corrections: [],
+  };
 }
 
 /**
@@ -483,26 +602,48 @@ function SingleWinnerAnalysis({
   const [cache, setCache] = useState<Record<string, PreviewResult>>({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const cacheRef = useRef<Record<string, PreviewResult>>({});
+  const inFlightRef = useRef<Map<string, Promise<PreviewResult>>>(new Map());
+  const slimProfileRef = useRef<StyleProfile>(slimProfileForPreview(profile, analysis.stats));
 
   useEffect(() => {
-    if (cache[selectedType]) return;
-    let cancelled = false;
+    if (cacheRef.current[selectedType]) {
+      setLoading(false);
+      setError(null);
+      return;
+    }
+    let active = true;
     setLoading(true);
     setError(null);
-    previewStyle({ styleProfile: profile, schemaType: selectedType, styleNotes: analysis.styleNotes })
+
+    let req = inFlightRef.current.get(selectedType);
+    if (!req) {
+      req = previewStyle({
+        styleProfile: slimProfileRef.current,
+        schemaType: selectedType,
+        styleNotes: analysis.styleNotes,
+      });
+      inFlightRef.current.set(selectedType, req);
+    }
+
+    req
       .then((r) => {
-        if (!cancelled) setCache((prev) => ({ ...prev, [selectedType]: r }));
+        cacheRef.current[selectedType] = r;
+        if (active) setCache((prev) => ({ ...prev, [selectedType]: r }));
       })
       .catch((err) => {
-        if (!cancelled) setError((err as Error).message);
+        if ((err as Error).name === 'AbortError') return;
+        inFlightRef.current.delete(selectedType);
+        if (active) setError((err as Error).message);
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (active) setLoading(false);
       });
+
     return () => {
-      cancelled = true;
+      active = false;
     };
-  }, [selectedType, profile, analysis.styleNotes, cache]);
+  }, [selectedType, analysis.styleNotes]);
 
   const currentType = getSchemaType(selectedType);
   const currentPreview = cache[selectedType];
@@ -553,7 +694,15 @@ function SingleWinnerAnalysis({
         {error ? (
           <p className="p-4 text-sm text-danger">{error}</p>
         ) : loading || !currentPreview ? (
-          <p className="py-12 text-center text-sm text-ink-soft">Sto preparando l’anteprima sul tuo testo…</p>
+          <div className="flex flex-col gap-3 px-4 py-8" aria-live="polite">
+            <p className="text-center text-sm font-medium text-ink-soft">Sto preparando una rapida anteprima sul tuo testo…</p>
+            <div className="mx-auto flex w-full max-w-md flex-col gap-2.5">
+              <div className="h-3.5 w-2/3 animate-pulse rounded-full bg-surface-2" />
+              <div className="ml-8 h-3 w-4/5 animate-pulse rounded-full bg-surface-2" />
+              <div className="ml-16 h-3 w-3/5 animate-pulse rounded-full bg-surface-2" />
+              <div className="h-3.5 w-1/2 animate-pulse rounded-full bg-surface-2" />
+            </div>
+          </div>
         ) : showMine && currentPreview.studentExample ? (
           <SchemaView schema={exampleAsSchema(currentPreview.studentExample)} readOnly canvasHeight={320} />
         ) : (
@@ -593,7 +742,6 @@ function SingleWinnerAnalysis({
 
         <Button
           variant="primary"
-          disabled={!currentPreview}
           onClick={() => onChoose({ schemaType: selectedType, styleNotes: analysis.styleNotes, description: analysis.description })}
         >
           Usa «{currentType.name}» ✓

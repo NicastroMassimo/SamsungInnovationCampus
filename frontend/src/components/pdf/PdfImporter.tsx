@@ -11,7 +11,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { correctText, generateSchema, isBackendConfigured, type WordChange } from '../../api/backend-client';
-import { getSchemaType } from '../../domain/catalog';
 import { getStyleReadiness } from '../../domain/style-dna';
 import { navigate } from '../../hooks/useHashRoute';
 import { useSettings } from '../../hooks/useSettings';
@@ -21,9 +20,12 @@ import { schemaRepository } from '../../repositories/schema-repository';
 import { styleProfileRepository } from '../../repositories/style-repository';
 import { subjectRepository } from '../../repositories/subject-repository';
 import { suggestSubject } from '../../services/auto-subject';
+import { checkLastWord, shouldTriggerLiveCorrect } from '../../services/auto-correct';
 import { createManualSchema } from '../../services/offline-draft';
+import { consumePendingPdf } from '../../services/pending-pdf';
 import { newId } from '../../services/schema-ops';
 import { SubjectPicker } from '../common/SubjectPicker';
+import { LongGraphicWarning, shouldWarnLongGraphic } from '../common/LongGraphicWarning';
 import { Button, Card } from '../common/ui';
 import { UntrainedStyleModal } from '../common/UntrainedStyleModal';
 import { TypeChooser } from '../editors/TypePicker';
@@ -42,9 +44,6 @@ type UploadState =
   | { kind: 'error'; message: string };
 
 const WORDS_PER_AI_CALL = 4000;
-/** Soglie oltre le quali un PDF viene considerato "lungo" per le mappe visuali. */
-const LONG_PDF_PAGES = 6;
-const LONG_PDF_WORDS = 1500;
 
 export function PdfImporter({ documentId }: { documentId?: string }) {
   const { settings, updateSettings } = useSettings();
@@ -71,6 +70,8 @@ export function PdfImporter({ documentId }: { documentId?: string }) {
   const [schemaType, setSchemaType] = useState<string | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
   const [popupReason, setPopupReason] = useState<'empty' | 'needs_analysis' | null>(null);
+  const [pageFrom, setPageFrom] = useState('1');
+  const [pageTo, setPageTo] = useState('');
   const selectionRef = useRef<HTMLDivElement>(null);
 
   const applyAutoSubject = (docTitle: string, sampleText: string, fileName?: string) => {
@@ -100,17 +101,22 @@ export function PdfImporter({ documentId }: { documentId?: string }) {
   };
 
   useEffect(() => {
-    if (!documentId) return;
-    void (async () => {
-      const doc = await documentRepository.get(documentId);
-      if (!doc) return;
-      const texts = await documentRepository.getTexts(documentId);
-      setUpload({ kind: 'done', fileName: doc.name, detail: `${doc.pageCount} pagine · ${texts.length} paragrafi` });
-      showDocument(
-        doc,
-        texts.map((t) => ({ key: t.id, page: t.page, text: t.text, box: t.box, words: t.words, isHeading: t.isHeading })),
-      );
-    })();
+    if (documentId) {
+      void (async () => {
+        const doc = await documentRepository.get(documentId);
+        if (!doc) return;
+        const texts = await documentRepository.getTexts(documentId);
+        setUpload({ kind: 'done', fileName: doc.name, detail: `${doc.pageCount} pagine · ${texts.length} paragrafi` });
+        showDocument(
+          doc,
+          texts.map((t) => ({ key: t.id, page: t.page, text: t.text, box: t.box, words: t.words, isHeading: t.isHeading })),
+        );
+      })();
+      return;
+    }
+    // Se lo studente arrivava dalla chat con un PDF già allegato, lo apriamo subito senza farglielo ricaricare
+    const pending = consumePendingPdf();
+    if (pending) void handlePdf(pending);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [documentId]);
 
@@ -178,6 +184,18 @@ export function PdfImporter({ documentId }: { documentId?: string }) {
 
   const toggleParagraph = (key: string) => toggleGroup([key]);
   const selectAll = () => setSelected(new Set(paragraphs.map((p) => p.key)));
+
+  const selectPageRange = () => {
+    const a = Number(pageFrom);
+    const b = Number(pageTo || pageFrom);
+    if (!Number.isFinite(a) || !Number.isFinite(b) || a < 1 || b < 1) return;
+    const lo = Math.min(a, b);
+    const hi = Math.max(a, b);
+    const keys = paragraphs.filter((p) => p.page >= lo && p.page <= hi).map((p) => p.key);
+    if (keys.length === 0) return;
+    setSelected(new Set(keys));
+    setNotice(`Selezionate le pagine da ${lo} a ${hi} (${keys.length} paragrafi).`);
+  };
 
   const [barHidden, setBarHidden] = useState(false);
   useEffect(() => {
@@ -248,7 +266,8 @@ export function PdfImporter({ documentId }: { documentId?: string }) {
   const [correcting, setCorrecting] = useState(false);
   const [correction, setCorrection] = useState<{ before: string; changes: WordChange[] } | null>(null);
   const [correctError, setCorrectError] = useState<string | null>(null);
-  const [liveCorrect, setLiveCorrect] = useState(true);
+  const liveCorrect = settings.autoCorrect ?? true;
+  const setLiveCorrect = (v: boolean) => updateSettings({ autoCorrect: v });
   const [lastFix, setLastFix] = useState<{ at: number; before: string; after: string } | null>(null);
   const pastedRef = useRef<HTMLTextAreaElement>(null);
 
@@ -268,26 +287,16 @@ export function PdfImporter({ documentId }: { documentId?: string }) {
   };
 
   const correctLastWord = async (value: string, caret: number) => {
-    const before = value.slice(0, caret - 1);
-    const m = before.match(/([A-Za-zÀ-ÿ]+['’])?([A-Za-zÀ-ÿ]+)$/);
-    if (!m) return;
-    const wordStart = before.length - m[0].length;
-    const sentenceStart = Math.max(before.lastIndexOf('.'), before.lastIndexOf('!'), before.lastIndexOf('?'), before.lastIndexOf('\n')) + 1;
-    try {
-      const { changes } = await correctText(before.slice(sentenceStart));
-      const change = changes.length ? changes[changes.length - 1] : undefined;
-      if (!change || change.before !== m[0]) return;
-      const ta = pastedRef.current;
-      if (!ta || ta.value.slice(wordStart, wordStart + m[0].length) !== m[0]) return;
-      const next = ta.value.slice(0, wordStart) + change.after + ta.value.slice(wordStart + m[0].length);
-      const delta = change.after.length - m[0].length;
-      const caretNow = ta.selectionStart;
-      setPasted(next);
-      setLastFix({ at: wordStart, before: m[0], after: change.after });
-      requestAnimationFrame(() => ta.setSelectionRange(caretNow + delta, caretNow + delta));
-    } catch {
-      /* backend non raggiungibile */
-    }
+    const fix = await checkLastWord(value, caret);
+    if (!fix) return;
+    const ta = pastedRef.current;
+    if (!ta || ta.value.slice(fix.at, fix.at + fix.before.length) !== fix.before) return;
+    const next = ta.value.slice(0, fix.at) + fix.after + ta.value.slice(fix.at + fix.before.length);
+    const delta = fix.after.length - fix.before.length;
+    const caretNow = ta.selectionStart;
+    setPasted(next);
+    setLastFix(fix);
+    requestAnimationFrame(() => ta.setSelectionRange(caretNow + delta, caretNow + delta));
   };
 
   const undoLastFix = () => {
@@ -350,8 +359,15 @@ export function PdfImporter({ documentId }: { documentId?: string }) {
   }, [paragraphs]);
 
   const showPdf = !!pdfFile && !listView;
-  const isVisualMap = !!schemaType && getSchemaType(schemaType).editor === 'canvas';
-  const showLongMapTip = isVisualMap && (pageCount >= LONG_PDF_PAGES || totalDocWords >= LONG_PDF_WORDS || wordCount >= LONG_PDF_WORDS);
+  const selectedPageCount = useMemo(
+    () => new Set(paragraphs.filter((p) => selected.has(p.key)).map((p) => p.page).filter((n) => n > 0)).size,
+    [paragraphs, selected],
+  );
+  const showLongMapTip = shouldWarnLongGraphic({
+    schemaType,
+    pages: selectedPageCount || pageCount,
+    words: wordCount || totalDocWords,
+  });
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6">
@@ -383,14 +399,7 @@ export function PdfImporter({ documentId }: { documentId?: string }) {
               const caret = e.target.selectionStart;
               setPasted(value);
               setCorrection(null);
-              if (
-                liveCorrect &&
-                isBackendConfigured() &&
-                value.length > pasted.length &&
-                /[\s.,;:!?)]/.test(value[caret - 1] ?? '') &&
-                /[A-Za-zÀ-ÿ]/.test(value[caret - 2] ?? '')
-              )
-                void correctLastWord(value, caret);
+              if (liveCorrect && shouldTriggerLiveCorrect(pasted, value, caret)) void correctLastWord(value, caret);
             }}
             rows={7}
             lang="it"
@@ -500,6 +509,40 @@ export function PdfImporter({ documentId }: { documentId?: string }) {
               <button type="button" onClick={selectAll} className="rounded-lg px-2 py-1 text-sm font-semibold text-accent hover:bg-surface-2">
                 {pdfFile ? 'Seleziona tutto' : 'Tutti'}
               </button>
+              {pageCount > 1 && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    selectPageRange();
+                  }}
+                  className="inline-flex flex-wrap items-center gap-1.5 rounded-xl border border-line bg-paper px-2.5 py-1 text-sm"
+                >
+                  <span className="text-ink-soft">Da pag.</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={pageCount}
+                    value={pageFrom}
+                    onChange={(e) => setPageFrom(e.target.value)}
+                    aria-label="Pagina iniziale"
+                    className="w-14 rounded-lg border border-line bg-surface px-2 py-0.5 text-center font-semibold"
+                  />
+                  <span className="text-ink-soft">a</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={pageCount}
+                    value={pageTo}
+                    placeholder={String(pageCount)}
+                    onChange={(e) => setPageTo(e.target.value)}
+                    aria-label="Pagina finale"
+                    className="w-14 rounded-lg border border-line bg-surface px-2 py-0.5 text-center font-semibold"
+                  />
+                  <button type="submit" className="rounded-lg bg-accent px-2.5 py-0.5 text-xs font-bold text-accent-ink hover:opacity-90">
+                    Seleziona
+                  </button>
+                </form>
+              )}
               {chosen.length > 0 && (
                 <button type="button" onClick={clearSelection} className="rounded-lg px-2 py-1 text-sm text-danger hover:bg-surface-2">
                   Deseleziona
@@ -556,11 +599,14 @@ export function PdfImporter({ documentId }: { documentId?: string }) {
               </div>
             </div>
 
-            {/* Avviso per PDF lunghi quando si usano mappe visuali (richiesta A3) */}
-            {showLongMapTip && (
-              <p className="rounded-xl bg-target px-3.5 py-2.5 text-sm text-question">
-                <strong>Documento lungo ({pageCount ? `${pageCount} pagine` : `${totalDocWords} parole`}):</strong> per ottenere una mappa chiara e leggibile, ti consigliamo di selezionare solo alcuni paragrafi o un capitolo alla volta prima di generare.
-              </p>
+            {/* Avviso per documenti/selezioni lunghe quando si usano schemi grafici o tabellari */}
+            {showLongMapTip && schemaType && (
+              <LongGraphicWarning
+                schemaType={schemaType}
+                pages={selectedPageCount || pageCount || undefined}
+                words={wordCount || totalDocWords || undefined}
+                context="create"
+              />
             )}
 
             {wordCount > WORDS_PER_AI_CALL && (

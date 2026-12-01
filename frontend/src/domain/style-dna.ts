@@ -73,7 +73,34 @@ export interface StyleProfile {
   /** Dai suoi schemi già fatti (pagina "Il mio stile"). Facoltativo: i profili salvati prima del 15/11 non lo hanno. */
   uploadedExamples?: StyleExample[];
   corrections: CorrectionEntry[];
+  /** Impronta deterministica di `uploadedExamples` al momento dell'ultima analisi AI. */
+  analyzedSignature?: string;
+  /** Numero di pezzi caricati inclusi nell'ultima analisi AI. */
+  analyzedExamplesCount?: number;
   updatedAt: string;
+}
+
+/** Firma deterministica degli esempi caricati: cambia se si aggiungono o tolgono coppie. */
+export function uploadedExamplesSignature(examples: StyleExample[] = []): string {
+  const byPair = new Map<string, number>();
+  let totalElements = 0;
+  for (const e of examples) {
+    const k = e.pairId ?? '__legacy__';
+    byPair.set(k, (byPair.get(k) ?? 0) + 1);
+    totalElements += e.elements.length;
+  }
+  const parts = [...byPair.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([k, count]) => `${k}=${count}`)
+    .join(',');
+  return `v1:${examples.length}:${totalElements}:${parts}`;
+}
+
+/** true se lo stile era già stato analizzato ma le coppie caricate sono cambiate dopo l'ultima analisi. */
+export function isAnalysisStale(profile: StyleProfile): boolean {
+  const hasAnalysis = profile.description.trim().length > 0 || profile.styleNotes.length > 0;
+  if (!hasAnalysis || !profile.analyzedSignature) return false;
+  return uploadedExamplesSignature(profile.uploadedExamples) !== profile.analyzedSignature;
 }
 
 /** Aggiunge in coda gli esempi nuovi, saltando quelli già presenti (stesso brano, stesso numero di elementi). Come `merge_examples` nel backend. */
@@ -100,7 +127,10 @@ export function getStyleReadiness(profile: StyleProfile): StyleReadiness {
 }
 
 /** Un profilo nuovo e vuoto: lo stile si costruisce caricando schemi o descrivendolo. */
-export function createStyleProfile(name: string, id = `style_${Date.now().toString(36)}`): StyleProfile {
+export function createStyleProfile(
+  name: string,
+  id = `style_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+): StyleProfile {
   return {
     id,
     name,

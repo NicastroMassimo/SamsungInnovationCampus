@@ -12,12 +12,18 @@ import { Button } from './ui';
 
 export function UntrainedStyleModal({
   reason = 'empty',
+  activeStyleName,
+  readyAlternative,
+  onUseAlternative,
   onGoToExamples,
   onAnalyzeNow,
   onContinueAnyway,
   onClose,
 }: {
   reason?: 'empty' | 'needs_analysis';
+  activeStyleName?: string;
+  readyAlternative?: { id: string; name: string };
+  onUseAlternative?: (id: string) => void;
   onGoToExamples: () => void;
   onAnalyzeNow?: () => void;
   onContinueAnyway: () => void;
@@ -32,6 +38,7 @@ export function UntrainedStyleModal({
   }, [onClose]);
 
   const needsAnalysis = reason === 'needs_analysis';
+  const styleLabel = activeStyleName ? `«${activeStyleName}»` : 'Il tuo stile';
 
   return (
     <div
@@ -54,24 +61,30 @@ export function UntrainedStyleModal({
         <p className="leading-relaxed text-ink-soft">
           {needsAnalysis ? (
             <>
-              Hai già caricato le tue coppie, ma <strong>l’IA non le ha ancora analizzate</strong>. Avvia l’analisi ora per generare uno schema davvero fedele al tuo stile.
+              Hai già caricato le tue coppie per <strong>{styleLabel}</strong>, ma <strong>l’IA non le ha ancora analizzate</strong>. Avvia l’analisi ora per generare uno schema davvero fedele al tuo stile.
             </>
           ) : (
             <>
-              Per un risultato migliore carica <strong>3–5 tuoi schemi</strong> già fatti e falli analizzare all’IA: così lo schema seguirà davvero il tuo metodo di studio.
+              Stai usando <strong>{styleLabel}</strong>, che non ha ancora esempi. Carica <strong>3–5 tuoi schemi</strong> già fatti e falli analizzare all’IA
+              {readyAlternative ? `, oppure passa subito allo stile già pronto «${readyAlternative.name}».` : ': così lo schema seguirà davvero il tuo metodo di studio.'}
             </>
           )}
         </p>
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
+        {readyAlternative && onUseAlternative && (
+          <Button variant="primary" onClick={() => onUseAlternative(readyAlternative.id)} className="w-full">
+            <IconSpark size={16} /> Usa «{readyAlternative.name}» (già pronto) →
+          </Button>
+        )}
+        <div className="mt-1 flex flex-wrap items-center justify-between gap-3">
           <Button variant="secondary" onClick={onContinueAnyway}>
             Continua comunque
           </Button>
           {needsAnalysis && onAnalyzeNow ? (
-            <Button variant="primary" onClick={onAnalyzeNow}>
+            <Button variant={readyAlternative ? 'secondary' : 'primary'} onClick={onAnalyzeNow}>
               <IconSpark size={16} /> Analizza ora →
             </Button>
           ) : (
-            <Button variant="primary" onClick={onGoToExamples}>
+            <Button variant={readyAlternative ? 'secondary' : 'primary'} onClick={onGoToExamples}>
               Carica 3–5 schemi →
             </Button>
           )}
