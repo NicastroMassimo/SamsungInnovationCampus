@@ -6,12 +6,13 @@
  */
 import type { CSSProperties, ReactNode } from 'react';
 import {
+  ACCENT_OPTIONS,
   DEFAULT_SETTINGS,
   FONT_OPTIONS,
   FONT_SIZE_OPTIONS,
   THEME_OPTIONS,
-  UI_VARIANT_LIST,
   UI_VARIANTS,
+  type AccentChoice,
   type AppSettings,
   type RailTone,
 } from '../../domain/settings';
@@ -62,8 +63,9 @@ function Toggle({ checked, onChange, children }: { checked: boolean; onChange: (
 }
 
 export function SettingsPage() {
-  const { settings, uiVariant, updateSettings, selectUiVariant } = useSettings();
+  const { settings, uiVariant, updateSettings } = useSettings();
   const railTone: RailTone = settings.railTone ?? UI_VARIANTS[uiVariant].railTone;
+  const accent: AccentChoice = settings.accent ?? 'default';
 
   const set =
     <K extends keyof AppSettings>(key: K) =>
@@ -73,44 +75,43 @@ export function SettingsPage() {
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6">
       <h1 className="text-3xl font-bold">Lettura e aspetto</h1>
-      <p className="text-ink-soft">Non esiste un’impostazione giusta per tutti: prova e scegli quella con cui leggi meglio.</p>
+      <p className="text-ink-soft">Non esiste un’impostazione giusta per tutti: scegli colori, carattere e spaziatura con cui studi meglio.</p>
 
-      {/* Selettore delle 3 proposte UI (comodo anche per la prova su tablet) */}
-      <Card className="flex flex-col gap-4">
-        <div>
-          <h2 className="text-xl font-semibold">Versione dell’interfaccia (A · B · C)</h2>
-          <p className="text-sm text-ink-soft">
-            Puoi provare le tre proposte e scegliere la tua preferita. Ogni proposta ha anche un link diretto (<code>?ui=a</code>, <code>?ui=b</code>, <code>?ui=c</code>).
-          </p>
-        </div>
-        <div className="grid gap-3 md:grid-cols-3">
-          {UI_VARIANT_LIST.map((v) => {
-            const active = uiVariant === v.id;
-            return (
-              <button
-                key={v.id}
-                type="button"
-                onClick={() => selectUiVariant(v.id)}
-                aria-pressed={active}
-                className={`flex flex-col gap-1.5 rounded-2xl border-2 p-4 text-left transition-colors ${
-                  active ? 'border-accent bg-accent-soft' : 'border-line bg-paper hover:bg-surface-2'
+      {/* Personalizzazione colori e aspetto */}
+      <Card className="flex flex-col gap-5">
+        <OptionGroup legend="Sfondo della pagina" name="theme" value={settings.theme} options={THEME_OPTIONS} onChange={set('theme')} />
+
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-2 text-lg font-semibold">Colore principale</legend>
+          <div className="flex flex-wrap gap-2">
+            {ACCENT_OPTIONS.map((o) => (
+              <label
+                key={o.value}
+                className={`inline-flex cursor-pointer items-center gap-2 rounded-xl border-2 px-3.5 py-2 ${
+                  accent === o.value ? 'border-accent bg-accent-soft font-semibold text-accent' : 'border-line bg-surface'
                 }`}
               >
-                <span className="text-xs font-bold uppercase tracking-wider text-accent">{v.shortLabel}</span>
-                <span className="text-lg font-bold">{v.name}</span>
-                <span className="text-sm text-ink-soft">{v.description}</span>
-              </button>
-            );
-          })}
-        </div>
+                <input
+                  type="radio"
+                  name="accent"
+                  className="sr-only"
+                  checked={accent === o.value}
+                  onChange={() => set('accent')(o.value)}
+                />
+                <span aria-hidden="true" className="h-4 w-4 rounded-full border border-black/15" style={{ background: o.swatch }} />
+                {o.label}
+              </label>
+            ))}
+          </div>
+        </fieldset>
 
         <OptionGroup<RailTone>
           legend="Barra laterale icone"
           name="railTone"
           value={railTone}
           options={[
-            { value: 'light', label: 'Chiara' },
             { value: 'dark', label: 'Scura' },
+            { value: 'light', label: 'Chiara' },
           ]}
           onChange={set('railTone')}
         />
@@ -131,7 +132,6 @@ export function SettingsPage() {
             <SpacingSlider id="settings-spacing" label="Trascina per allargare o stringere" />
           </div>
         </fieldset>
-        <OptionGroup legend="Sfondo" name="theme" value={settings.theme} options={THEME_OPTIONS} onChange={set('theme')} />
       </Card>
 
       <Card>
@@ -143,7 +143,10 @@ export function SettingsPage() {
 
       <Card className="flex flex-col gap-5">
         <Toggle checked={settings.spellcheck} onChange={set('spellcheck')}>
-          <strong>Controllo ortografico</strong> — mentre scrivi, le parole sbagliate vengono sottolineate (e sul tablet la tastiera le corregge).
+          <strong>Controllo ortografico</strong> — mentre scrivi (in chat, pagina e mappe), le parole sbagliate vengono sottolineate.
+        </Toggle>
+        <Toggle checked={settings.autoCorrect ?? true} onChange={set('autoCorrect')}>
+          <strong>Correggi errori mentre scrivo</strong> — sistema in automatico piccoli errori di battitura a fine frase (in locale, senza costi AI).
         </Toggle>
         <Toggle checked={settings.reduceMotion} onChange={set('reduceMotion')}>
           <strong>Riduci le animazioni</strong> — meno movimento sullo schermo.

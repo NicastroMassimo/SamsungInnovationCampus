@@ -58,6 +58,17 @@ export function AlignIcon({ align }: { align: 'left' | 'center' | 'right' }) {
   );
 }
 
+/** Icona di allineamento verticale del testo dentro un riquadro (in alto, al centro, in basso). */
+export function ValignIcon({ valign }: { valign: 'top' | 'middle' | 'bottom' }) {
+  const y1 = valign === 'top' ? 2 : valign === 'middle' ? 5 : 8;
+  return (
+    <svg width="18" height="14" viewBox="0 0 20 14" aria-hidden="true" fill="currentColor">
+      <rect x="2" y={y1} width="16" height="2" rx="1" />
+      <rect x="5" y={y1 + 3.5} width="10" height="2" rx="1" opacity="0.65" />
+    </svg>
+  );
+}
+
 export function Swatches({ colors, value, onPick, label }: { colors: string[]; value?: string; onPick: (c: string) => void; label: string }) {
   return (
     <div role="group" aria-label={label} className="flex flex-wrap items-center gap-1">
@@ -278,26 +289,72 @@ export function SizeMenu({ size, onStep, onSet, up, disabled }: { size: number; 
   );
 }
 
-/** Allineamento in una tendina: sul pulsante l'allineamento attuale. */
-export function AlignMenu({ value, onPick, up, disabled }: { value?: 'left' | 'center' | 'right'; onPick: (align: 'left' | 'center' | 'right') => void; up?: boolean; disabled?: boolean }) {
+/** Allineamento in una tendina: orizzontale e, sulla tela, anche verticale dentro il riquadro. */
+export function AlignMenu({
+  value,
+  onPick,
+  valign,
+  onPickValign,
+  up,
+  disabled,
+}: {
+  value?: 'left' | 'center' | 'right';
+  onPick: (align: 'left' | 'center' | 'right') => void;
+  valign?: 'top' | 'middle' | 'bottom';
+  onPickValign?: (valign: 'top' | 'middle' | 'bottom') => void;
+  up?: boolean;
+  disabled?: boolean;
+}) {
   const current = value ?? 'left';
+  const currentV = valign ?? 'middle';
   return (
     <Dropdown label="Allineamento" trigger={<AlignIcon align={current} />} up={up} disabled={disabled}>
       {(close) => (
-        <div className="flex gap-1">
-          {(['left', 'center', 'right'] as const).map((align) => (
-            <FormatTool
-              key={align}
-              active={current === align}
-              onClick={() => {
-                onPick(align);
-                close();
-              }}
-              label={align === 'left' ? 'Allinea a sinistra' : align === 'center' ? 'Centra' : 'Allinea a destra'}
-            >
-              <AlignIcon align={align} />
-            </FormatTool>
-          ))}
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-col gap-1">
+            {onPickValign && <span className="px-1 text-[11px] font-semibold uppercase tracking-wide text-ink-soft">Orizzontale</span>}
+            <div className="flex gap-1">
+              {(['left', 'center', 'right'] as const).map((align) => (
+                <FormatTool
+                  key={align}
+                  active={current === align}
+                  onClick={() => {
+                    onPick(align);
+                    close();
+                  }}
+                  label={align === 'left' ? 'Allinea a sinistra' : align === 'center' ? 'Centra' : 'Allinea a destra'}
+                >
+                  <AlignIcon align={align} />
+                </FormatTool>
+              ))}
+            </div>
+          </div>
+          {onPickValign && (
+            <div className="flex flex-col gap-1 border-t border-line pt-1.5">
+              <span className="px-1 text-[11px] font-semibold uppercase tracking-wide text-ink-soft">Verticale</span>
+              <div className="flex gap-1">
+                {(
+                  [
+                    ['top', 'In alto'],
+                    ['middle', 'Al centro'],
+                    ['bottom', 'In basso'],
+                  ] as const
+                ).map(([v, lbl]) => (
+                  <FormatTool
+                    key={v}
+                    active={currentV === v}
+                    onClick={() => {
+                      onPickValign(v);
+                      close();
+                    }}
+                    label={`Allineamento verticale: ${lbl}`}
+                  >
+                    <ValignIcon valign={v} />
+                  </FormatTool>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
     </Dropdown>

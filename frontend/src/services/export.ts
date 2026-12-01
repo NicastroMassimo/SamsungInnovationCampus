@@ -122,11 +122,13 @@ async function textParagraphs(schema: StudySchema): Promise<Paragraph[]> {
       continue;
     }
     const tabStops = Array.from({ length: 16 }, (_, i) => ({ type: 'left' as const, position: (i + 1) * TAB_TWIPS }));
+    const markSpacing = el.marks?.reduce((m, mk) => (mk.lineSpacing && mk.lineSpacing > m ? mk.lineSpacing : m), 0) || 0;
+    const ls = el.look?.lineSpacing ?? (markSpacing || undefined);
     out.push(
       new Paragraph({
         indent,
         tabStops,
-        spacing: { after: 80 },
+        spacing: { after: 80, ...(ls ? { line: Math.round(ls * 240) } : {}) },
         alignment: el.look?.align ? ALIGN[el.look.align] : undefined,
         children: textRuns(el, markers.get(el.id) ?? ''),
       }),

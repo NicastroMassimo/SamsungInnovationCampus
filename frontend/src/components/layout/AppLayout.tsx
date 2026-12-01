@@ -1,14 +1,15 @@
 /**
- * STRUTTURA PRINCIPALE — ICON RAIL CHIARA/SCURA + CASSETTO CONTESTUALE
- * --------------------------------------------------------------------
- * Barra icone sottile a sinistra (68px, sempre commutabile tra chiara e scura),
- * zero sovrastimolazione. Un clic sull'icona pannello (o su Materie/Chat) apre
- * il cassetto con Materie, Mappe recenti e Conversazioni, comodo anche su tablet.
+ * STRUTTURA PRINCIPALE — ICON RAIL CHIARA/SCURA + NAVIGAZIONE DIRETTA A TUTTO SCHERMO
+ * -----------------------------------------------------------------------------------
+ * Barra icone sottile a sinistra (68px, sempre commutabile tra chiara e scura), zero
+ * sovrastimolazione. Cliccando l'icona cartella "I miei schemi" si apre subito la pagina
+ * archivio a tutto schermo (niente cassetto stretto a colonna).
  */
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
+import { pingBackend } from '../../api/backend-client';
 import { APP_NAME } from '../../domain/app-info';
-import { UI_VARIANT_LIST, UI_VARIANTS } from '../../domain/settings';
+import { UI_VARIANTS } from '../../domain/settings';
 import { getStyleReadiness } from '../../domain/style-dna';
 import { NO_SUBJECT } from '../../domain/subject';
 import { navigate, type Route } from '../../hooks/useHashRoute';
@@ -23,37 +24,43 @@ import {
   IconFolder,
   IconMoon,
   IconPlus,
-  IconSidebar,
   IconSliders,
   IconSpark,
   IconSun,
   IconTrash,
 } from '../common/Icons';
-import { Sidebar } from './Sidebar';
 
 const PAGE_TITLES: Record<Route['page'], string> = {
   chat: 'Nuovo schema',
-  library: 'Tutte le materie',
+  library: 'I miei schemi',
   editor: 'Schema',
   import: 'Selezione avanzata',
-  settings: 'Lettura',
-  style: 'Il mio stile',
+  settings: 'Lettura e aspetto',
+  style: 'I miei stili',
   examples: 'Appunti e schemi caricati',
   trash: 'Cestino',
   onboarding: 'Presentazione',
 };
 
 export function AppLayout({ route, children }: { route: Route; children: ReactNode }) {
-  const { settings, uiVariant, updateSettings, selectUiVariant } = useSettings();
-  const { job, clearJob } = useStyleAnalysis();
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const { settings, uiVariant, updateSettings } = useSettings();
+  const { job, clearJob, markRead } = useStyleAnalysis();
 
+  // Sveglia Render appena si apre l'app e lo tiene attivo finché la scheda è visibile
   useEffect(() => {
-    if (!drawerOpen) return;
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setDrawerOpen(false);
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [drawerOpen]);
+    void pingBackend();
+    const id = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void pingBackend();
+    }, 10 * 60 * 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // La notifica "Analisi completata!" si chiude da sola dopo 10s
+  useEffect(() => {
+    if (!job || job.status !== 'done' || !job.unread || route.page === 'style') return;
+    const timer = window.setTimeout(() => markRead(), 10_000);
+    return () => window.clearTimeout(timer);
+  }, [job, route.page, markRead]);
 
   const subjectName = useLiveQuery(
     async () => (route.page === 'library' && route.subjectId && route.subjectId !== NO_SUBJECT ? (await subjectRepository.get(route.subjectId))?.name : undefined),
@@ -64,20 +71,16 @@ export function AppLayout({ route, children }: { route: Route; children: ReactNo
     [route],
   );
   const trashedCount = useLiveQuery(async () => (await conversationRepository.listDeleted()).length, []) ?? 0;
-  const untrainedStyle = useLiveQuery(async () => {
-    const p = await styleProfileRepository.getActive();
-    return getStyleReadiness(p) !== 'ready';
-  }, []) ?? false;
+  // Lettura pura (getActiveReadOnly): mai scrivere in IndexedDB dentro useLiveQuery!
+  const untrainedStyle =
+    useLiveQuery(async () => {
+      const p = await styleProfileRepository.getActiveReadOnly();
+      return p ? getStyleReadiness(p) !== 'ready' : false;
+    }, []) ?? false;
 
   const title = route.page === 'library' && route.subjectId === NO_SUBJECT ? 'Senza materia' : (subjectName ?? conversationTitle ?? PAGE_TITLES[route.page]);
   const railTone = settings.railTone ?? UI_VARIANTS[uiVariant].railTone;
-
   const toggleRailTone = () => updateSettings({ railTone: railTone === 'dark' ? 'light' : 'dark' });
-
-  const go = (r: Route) => {
-    navigate(r);
-    setDrawerOpen(false);
-  };
 
   return (
     <div className="flex min-h-screen bg-paper text-ink">
@@ -92,39 +95,34 @@ export function AppLayout({ route, children }: { route: Route; children: ReactNo
       >
         <button
           type="button"
-          onClick={() => go({ page: 'chat' })}
+          onClick={() => navigate({ page: 'chat' })}
           title={`${APP_NAME} — Nuovo schema`}
           aria-label={`${APP_NAME} — torna alla home`}
           className="mb-1 flex h-11 w-11 items-center justify-center rounded-xl bg-accent font-bold text-accent-ink shadow-sm hover:opacity-90"
         >
-          {uiVariant === 'b' ? <span className="text-lg">m</span> : <IconSpark size={20} />}
+          <span className="text-lg">m</span>
         </button>
 
         <div className="my-1 h-px w-8 bg-rail-line" aria-hidden="true" />
 
-        <RailButton label="Nuovo schema" active={route.page === 'chat' || route.page === 'import'} onClick={() => go({ page: 'chat' })}>
+        <RailButton label="Nuovo schema" active={route.page === 'chat' || route.page === 'import'} onClick={() => navigate({ page: 'chat' })}>
           <IconPlus size={20} />
         </RailButton>
 
-        <RailButton
-          label="Materie e conversazioni"
-          active={drawerOpen || route.page === 'library'}
-          onClick={() => setDrawerOpen((v) => !v)}
-          ariaExpanded={drawerOpen}
-        >
+        <RailButton label="I miei schemi e archivio" active={route.page === 'library'} onClick={() => navigate({ page: 'library' })}>
           <IconFolder size={20} />
         </RailButton>
 
         <RailButton
-          label="Il mio stile"
+          label="I miei stili"
           active={route.page === 'style'}
           badge={untrainedStyle ? '!' : undefined}
-          onClick={() => go({ page: 'style' })}
+          onClick={() => navigate({ page: 'style' })}
         >
           <IconSpark size={20} />
         </RailButton>
 
-        <RailButton label="Appunti e schemi caricati" active={route.page === 'examples'} onClick={() => go({ page: 'examples' })}>
+        <RailButton label="Appunti e schemi caricati" active={route.page === 'examples'} onClick={() => navigate({ page: 'examples' })}>
           <IconBook size={20} />
         </RailButton>
 
@@ -134,12 +132,12 @@ export function AppLayout({ route, children }: { route: Route; children: ReactNo
             label={trashedCount > 0 ? `Cestino (${trashedCount})` : 'Cestino'}
             active={route.page === 'trash'}
             badge={trashedCount > 0 ? String(trashedCount) : undefined}
-            onClick={() => go({ page: 'trash' })}
+            onClick={() => navigate({ page: 'trash' })}
           >
             <IconTrash size={20} />
           </RailButton>
 
-          <RailButton label="Lettura, font e temi" active={route.page === 'settings'} onClick={() => go({ page: 'settings' })}>
+          <RailButton label="Lettura, font e colori" active={route.page === 'settings'} onClick={() => navigate({ page: 'settings' })}>
             <IconSliders size={20} />
           </RailButton>
 
@@ -153,55 +151,21 @@ export function AppLayout({ route, children }: { route: Route; children: ReactNo
         </div>
       </nav>
 
-      {/* Cassetto contestuale (Materie, Mappe recenti, Conversazioni) */}
-      {drawerOpen && (
-        <div className="fixed inset-y-0 left-[68px] right-0 z-30 print:hidden">
-          <div aria-hidden="true" className="absolute inset-0 bg-ink/25" onClick={() => setDrawerOpen(false)} />
-          <aside className="relative h-full w-72 max-w-[82vw] border-r border-line bg-surface shadow-xl">
-            <Sidebar route={route} onNavigate={() => setDrawerOpen(false)} onClose={() => setDrawerOpen(false)} />
-          </aside>
-        </div>
-      )}
-
-      {/* Contenuto principale */}
+      {/* Contenuto principale a tutto schermo */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex flex-wrap items-center gap-2 border-b border-line/70 bg-surface/80 px-4 py-2.5 backdrop-blur-sm print:hidden">
-          <button
-            type="button"
-            onClick={() => setDrawerOpen((v) => !v)}
-            aria-label="Apri o chiudi materie e conversazioni"
-            title="Materie e conversazioni"
-            className="flex h-10 w-10 items-center justify-center rounded-lg text-ink-soft hover:bg-surface-2 hover:text-ink"
-          >
-            <IconSidebar size={19} />
-          </button>
+        <header className="flex flex-wrap items-center gap-2 border-b border-line/70 bg-surface/80 px-5 py-2.5 backdrop-blur-sm print:hidden">
+          {route.page === 'library' && route.subjectId && (
+            <button
+              type="button"
+              onClick={() => navigate({ page: 'library' })}
+              className="rounded-lg px-2 py-1 text-sm font-semibold text-accent hover:bg-surface-2"
+            >
+              ← I miei schemi
+            </button>
+          )}
           <span className="truncate font-semibold text-ink">{title}</span>
 
-          {/* Selettore compatto Proposte A / B / C per test comparativi su tablet */}
           <div className="ml-auto flex items-center gap-2">
-            <div
-              role="group"
-              aria-label="Scegli versione dell'interfaccia"
-              className="hidden items-center gap-0.5 rounded-full border border-line bg-paper p-0.5 sm:flex"
-            >
-              {UI_VARIANT_LIST.map((v) => {
-                const active = uiVariant === v.id;
-                return (
-                  <button
-                    key={v.id}
-                    type="button"
-                    onClick={() => selectUiVariant(v.id)}
-                    title={`${v.shortLabel} — ${v.name}: ${v.description}`}
-                    aria-pressed={active}
-                    className={`rounded-full px-2.5 py-1 text-xs font-semibold transition-colors ${
-                      active ? 'bg-accent text-accent-ink' : 'text-ink-soft hover:text-ink'
-                    }`}
-                  >
-                    {v.id.toUpperCase()}
-                  </button>
-                );
-              })}
-            </div>
             <button
               type="button"
               onClick={() => updateSettings({ tourDone: false })}
@@ -238,7 +202,7 @@ export function AppLayout({ route, children }: { route: Route; children: ReactNo
                 onClick={() => navigate({ page: 'style' })}
                 className="rounded-xl bg-accent px-3 py-1.5 text-xs font-bold text-accent-ink hover:opacity-90"
               >
-                Vedi in «Il mio stile» →
+                Vedi in «I miei stili» →
               </button>
               <button type="button" onClick={clearJob} aria-label="Chiudi notifica" className="px-1 text-ink-soft hover:text-ink">
                 ✕
@@ -274,14 +238,12 @@ function RailButton({
   label,
   active,
   badge,
-  ariaExpanded,
   onClick,
   children,
 }: {
   label: string;
   active: boolean;
   badge?: string;
-  ariaExpanded?: boolean;
   onClick: () => void;
   children: ReactNode;
 }) {
@@ -289,20 +251,16 @@ function RailButton({
     <button
       type="button"
       onClick={onClick}
-      title={label}
       aria-label={label}
       aria-current={active ? 'page' : undefined}
-      aria-expanded={ariaExpanded}
+      title={label}
       className={`relative flex h-11 w-11 items-center justify-center rounded-xl transition-colors ${
         active ? 'bg-rail-active text-rail-ink' : 'text-rail-muted hover:bg-rail-active/60 hover:text-rail-ink'
       }`}
     >
       {children}
       {badge && (
-        <span
-          aria-hidden="true"
-          className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[10px] font-bold text-accent-ink"
-        >
+        <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[10px] font-bold text-accent-ink">
           {badge}
         </span>
       )}

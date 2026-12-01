@@ -1,7 +1,7 @@
 /** Le tendine compatte (colori, dimensione) usate dalle barre di tutti gli editor. */
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ColorMenu, SizeMenu } from '../controls';
+import { AlignMenu, ColorMenu, SizeMenu } from '../controls';
 
 afterEach(cleanup);
 
@@ -40,5 +40,17 @@ describe('tendine compatte', () => {
     expect(step).toHaveBeenCalledWith(1);
     fireEvent.click(screen.getByRole('button', { name: '24 px' }));
     expect(set).toHaveBeenCalledWith(24);
+  });
+
+  it('AlignMenu mostra allineamento verticale solo quando richiesto (tela)', () => {
+    const onAlign = vi.fn();
+    const onValign = vi.fn();
+    const { rerender } = render(<AlignMenu value="left" onPick={onAlign} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Allineamento' }));
+    expect(screen.queryByRole('button', { name: /Allineamento verticale/ })).toBeNull();
+
+    rerender(<AlignMenu value="left" onPick={onAlign} valign="middle" onPickValign={onValign} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Allineamento verticale: In alto' }));
+    expect(onValign).toHaveBeenCalledWith('top');
   });
 });

@@ -125,7 +125,7 @@ function TypeCard({ type, mine }: { type: SchemaTypeInfo; mine: boolean }) {
  * Anteprima che si disegna solo quando entra nello schermo. È solo da guardare: non si
  * trascina e non ruba lo scorrimento della pagina (`pointer-events: none`).
  */
-export function LazyPreview({ children, label }: { children: ReactNode; label: string }) {
+export function LazyPreview({ children, label, height = 220 }: { children: ReactNode; label: string; height?: number }) {
   const box = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
   useEffect(() => {
@@ -140,7 +140,7 @@ export function LazyPreview({ children, label }: { children: ReactNode; label: s
     return () => observer.disconnect();
   }, [visible]);
   return (
-    <div ref={box} role="img" aria-label={label} className="pointer-events-none h-[220px] select-none overflow-hidden rounded-lg">
+    <div ref={box} role="img" aria-label={label} style={{ height }} className="pointer-events-none select-none overflow-hidden rounded-lg">
       {visible ? children : <div className="h-full w-full animate-pulse rounded-lg bg-surface-2" />}
     </div>
   );

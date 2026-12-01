@@ -11,9 +11,10 @@
  */
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { learnFromCorrection } from '../../api/backend-client';
+import { generateSchema, isBackendConfigured, learnFromCorrection } from '../../api/backend-client';
 import { getSchemaType } from '../../domain/catalog';
 import { UI_VARIANTS } from '../../domain/settings';
+import { createStyleProfile, type StyleProfile } from '../../domain/style-dna';
 import { navigate } from '../../hooks/useHashRoute';
 import { useSchemaEditor, type SaveStatus } from '../../hooks/useSchemaEditor';
 import { useSettings } from '../../hooks/useSettings';
@@ -21,16 +22,17 @@ import { schemaRepository } from '../../repositories/schema-repository';
 import { styleProfileRepository } from '../../repositories/style-repository';
 import { countCorrections, totalCorrections } from '../../services/correction-stats';
 import { exportDocx, exportJson } from '../../services/export';
-import { addChild, insertLine, setBackground, setCellText, setSchemaType, setTitle, tableSize } from '../../services/schema-ops';
+import { addChild, appendFromSchema, insertLine, newId, setBackground, setCellText, setSchemaType, setTitle, tableSize } from '../../services/schema-ops';
 import { EditableText } from '../common/EditableText';
-import { IconClose, IconDownload, IconExpand, IconFileText, IconRedo, IconShrink, IconSpark, IconUndo } from '../common/Icons';
+import { IconClose, IconDownload, IconExpand, IconFileText, IconPlus, IconRedo, IconShrink, IconSpark, IconUndo } from '../common/Icons';
 import { SubjectPicker } from '../common/SubjectPicker';
-import { Button, Toast } from '../common/ui';
+import { Button, Modal, Toast } from '../common/ui';
 import { type CanvasExporter } from '../editors/CanvasEditor';
 import { BACKGROUNDS, ColorMenu } from '../editors/controls';
 import { SchemaView } from '../editors/SchemaView';
 import { SourcePanel } from '../editors/SourcePanel';
 import { TypeChooser } from '../editors/TypePicker';
+import { AppendNotesModal } from './AppendNotesModal';
 
 const SAVE_LABEL: Record<SaveStatus, string> = {
   saved: '✓ Salvato',
@@ -40,13 +42,18 @@ const SAVE_LABEL: Record<SaveStatus, string> = {
 };
 
 export function EditorPage({ schemaId }: { schemaId: string }) {
-  const { uiVariant } = useSettings();
+  const { settings, uiVariant, updateSettings } = useSettings();
   const { editor, notFound } = useSchemaEditor(schemaId);
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [showSource, setShowSource] = useState(true);
   const subjectId = useLiveQuery(async () => (await schemaRepository.get(schemaId))?.subjectId, [schemaId]);
+  const profiles = useLiveQuery(() => styleProfileRepository.list(), []) ?? [];
   const [toast, setToast] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [pendingType, setPendingType] = useState<string | null>(null);
+  const [convertingType, setConvertingType] = useState(false);
+  const [styleMismatch, setStyleMismatch] = useState<{ currentProfile: StyleProfile; matchingProfiles: StyleProfile[] } | null>(null);
+  const [appendOpen, setAppendOpen] = useState(false);
   // Variante C: apre subito lo schema a schermo intero (sempre uscibile con il pulsante "Esci")
   const [fullScreen, setFullScreen] = useFullScreen(UI_VARIANTS[uiVariant].autoFullScreenEditor);
   const exporter = useRef<CanvasExporter | null>(null);
@@ -98,22 +105,29 @@ export function EditorPage({ schemaId }: { schemaId: string }) {
     else apply(setCellText({ row: tableSize(schema).rows, col: 0 }, text));
   };
 
-  const learn = async () => {
-    await editor.flush();
-    const correction = countCorrections(editor.initialAiSchema, schema);
-    if (totalCorrections(correction) === 0 && schema.mode === 'draft') {
-      showToast('Nessuna modifica rispetto alla proposta: non c’è niente di nuovo da imparare.');
-      return;
-    }
+  const linkedProfile =
+    (schema.styleProfileId ? profiles.find((p) => p.id === schema.styleProfileId) : undefined) ??
+    profiles.find((p) => p.id === settings.activeStyleProfileId) ??
+    profiles[0];
+  const isWrongStyleType = !!linkedProfile && linkedProfile.schemaType !== schema.schemaType;
+
+  const saveCorrectionIntoProfile = async (targetProfile: StyleProfile, makeActive = false) => {
+    setStyleMismatch(null);
     setBusy(true);
     try {
-      const profile = (schema.styleProfileId && (await styleProfileRepository.get(schema.styleProfileId))) || (await styleProfileRepository.getActive());
-      const updated = await learnFromCorrection(profile, schema, correction);
+      await editor.flush();
+      const correction = countCorrections(editor.initialAiSchema, schema);
+      const updated = await learnFromCorrection(targetProfile, { ...schema, styleProfileId: targetProfile.id }, correction);
       await styleProfileRepository.save(updated);
+      if (makeActive) await styleProfileRepository.setActive(updated.id);
+      if (schema.styleProfileId !== updated.id) {
+        apply((d) => {
+          d.styleProfileId = updated.id;
+        }, { history: false });
+      }
       await editor.rebaseInitial();
       showToast(
-        `Imparato! ${correction.added} aggiunte, ${correction.removed} tolte, ${correction.changed} cambiate, ${correction.moved} spostate. ` +
-          `Dalla prossima generazione l’AI userà questo schema come esempio del tuo stile.`,
+        `Imparato in «${updated.name}»! ${correction.added} aggiunte, ${correction.removed} tolte, ${correction.changed} cambiate, ${correction.moved} spostate.`,
         7000,
       );
     } catch (err) {
@@ -121,6 +135,86 @@ export function EditorPage({ schemaId }: { schemaId: string }) {
     } finally {
       setBusy(false);
     }
+  };
+
+  const learn = async () => {
+    await editor.flush();
+    const profile = (schema.styleProfileId && (await styleProfileRepository.get(schema.styleProfileId))) || (await styleProfileRepository.getActive());
+    // Impossibile contaminare uno stile con uno schema di tipo diverso!
+    if (profile.schemaType !== schema.schemaType) {
+      const matching = (await styleProfileRepository.list()).filter((p) => p.schemaType === schema.schemaType);
+      setStyleMismatch({ currentProfile: profile, matchingProfiles: matching });
+      return;
+    }
+    const correction = countCorrections(editor.initialAiSchema, schema);
+    if (totalCorrections(correction) === 0 && schema.mode === 'draft') {
+      showToast('Nessuna modifica rispetto alla proposta: non c’è niente di nuovo da imparare.');
+      return;
+    }
+    await saveCorrectionIntoProfile(profile);
+  };
+
+  const createStyleFromSchema = async () => {
+    const newProfile = { ...createStyleProfile(`${type.name} (personale)`), schemaType: schema.schemaType };
+    await styleProfileRepository.save(newProfile);
+    await saveCorrectionIntoProfile(newProfile, true);
+  };
+
+  const copyToTypeOffline = async (nextTypeId: string) => {
+    await editor.flush();
+    const targetName = getSchemaType(nextTypeId).name;
+    const now = new Date().toISOString();
+    const copy = structuredClone(schema);
+    copy.id = newId('schema');
+    copy.title = `${schema.title} (${targetName})`;
+    copy.createdAt = now;
+    copy.updatedAt = now;
+    delete copy.collection;
+    setSchemaType(nextTypeId)(copy);
+    // Se esiste uno stile dello stesso tipo lo colleghiamo, altrimenti lo stacchiamo dallo stile vecchio
+    const matching = profiles.find((p) => p.schemaType === nextTypeId);
+    copy.styleProfileId = matching?.id;
+    await schemaRepository.create(copy, 'ai', subjectId);
+    updateSettings({ typeSwitchGuideDone: true });
+    setPendingType(null);
+    navigate({ page: 'editor', schemaId: copy.id });
+  };
+
+  const copyToTypeWithAi = async (nextTypeId: string) => {
+    if (!schema.sources.length || !isBackendConfigured()) {
+      await copyToTypeOffline(nextTypeId);
+      return;
+    }
+    setConvertingType(true);
+    try {
+      const targetName = getSchemaType(nextTypeId).name;
+      const matching = profiles.find((p) => p.schemaType === nextTypeId);
+      const baseProfile = matching ?? { ...createStyleProfile(targetName), schemaType: nextTypeId };
+      const generated = await generateSchema({
+        title: `${schema.title} (${targetName})`,
+        paragraphs: schema.sources.map((s) => s.text),
+        userKeywords: schema.sources.map(() => []),
+        sourceDocumentId: schema.sourceDocumentId,
+        styleProfile: baseProfile,
+        schemaType: nextTypeId,
+        mode: 'draft',
+      });
+      generated.styleProfileId = matching?.id;
+      await schemaRepository.create(generated, 'ai', subjectId);
+      updateSettings({ typeSwitchGuideDone: true });
+      setPendingType(null);
+      navigate({ page: 'editor', schemaId: generated.id });
+    } catch (err) {
+      showToast(`Non ho potuto rigenerare nel nuovo formato: ${(err as Error).message}`, 6000);
+    } finally {
+      setConvertingType(false);
+    }
+  };
+
+  const handleAppendedSchema = (incoming: typeof schema) => {
+    apply(appendFromSchema(incoming));
+    setAppendOpen(false);
+    showToast(`Aggiunti ${incoming.elements.length} nuovi elementi allo schema!`);
   };
 
   const downloadDocx = async () => {
@@ -133,7 +227,15 @@ export function EditorPage({ schemaId }: { schemaId: string }) {
   };
 
   const printSchema = async () => {
+    const prevTitle = document.title;
+    const restoreTitle = () => {
+      document.title = prevTitle;
+      window.removeEventListener('afterprint', restoreTitle);
+    };
+    document.title = schema.title || prevTitle;
+
     if (type.editor !== 'canvas' || !exporter.current) {
+      window.addEventListener('afterprint', restoreTitle);
       window.print();
       return;
     }
@@ -149,11 +251,11 @@ export function EditorPage({ schemaId }: { schemaId: string }) {
       sheet.append(title, img);
       const pageStyle = document.createElement('style');
       pageStyle.textContent = `
-        @page { size: A4 landscape; margin: 8mm; }
+        @page { size: A4 landscape; margin: 0; }
         @media print {
-          html, body { height: auto !important; min-height: 0 !important; margin: 0 !important; }
+          html, body { height: auto !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; }
           body.printing-map > *:not(#print-map) { display: none !important; }
-          #print-map { display: flex !important; flex-direction: column; height: 190mm; overflow: hidden; break-after: avoid; }
+          #print-map { display: flex !important; flex-direction: column; height: 210mm; padding: 10mm; box-sizing: border-box; overflow: hidden; break-after: avoid; }
           #print-map h1 { margin: 0 0 3mm; font-size: 14pt; font-weight: 600; }
           #print-map img { flex: 1; min-height: 0; width: 100%; object-fit: contain; }
         }
@@ -165,12 +267,14 @@ export function EditorPage({ schemaId }: { schemaId: string }) {
         pageStyle.remove();
         sheet.remove();
         document.body.classList.remove('printing-map');
+        document.title = prevTitle;
         window.removeEventListener('afterprint', cleanup);
       };
       window.addEventListener('afterprint', cleanup);
       await img.decode();
       requestAnimationFrame(() => window.print());
     } catch (err) {
+      document.title = prevTitle;
       showToast(`Stampa non riuscita: ${(err as Error).message}`);
     }
   };
@@ -223,13 +327,13 @@ export function EditorPage({ schemaId }: { schemaId: string }) {
     </div>
   );
 
-  // Pannello "Testo originale" SEMPRE A SINISTRA, con la X di chiusura integrata nella sua intestazione!
+  // Pannello "Testo originale" SEMPRE A SINISTRA, con la X di chiusura in alto e "+ Aggiungi altri appunti" fisso in basso!
   const sourcePanel = sourceShown && (
     <aside
       aria-label="Testo originale"
-      className={`flex flex-col overflow-y-auto rounded-2xl border border-line bg-surface p-4 print:hidden ${fullScreen ? 'max-h-full' : 'max-h-[78vh] lg:sticky lg:top-0'}`}
+      className={`flex flex-col overflow-hidden rounded-2xl border border-line bg-surface p-4 print:hidden ${fullScreen ? 'max-h-full' : 'max-h-[78vh] lg:sticky lg:top-0'}`}
     >
-      <div className="mb-3 flex items-center justify-between gap-2 border-b border-line/70 pb-2.5">
+      <div className="mb-3 flex shrink-0 items-center justify-between gap-2 border-b border-line/70 pb-2.5">
         <h2 className="text-base font-bold">Testo originale</h2>
         <button
           type="button"
@@ -241,7 +345,20 @@ export function EditorPage({ schemaId }: { schemaId: string }) {
           <IconClose size={16} />
         </button>
       </div>
-      <SourcePanel schema={schema} onAdd={addFromSource} />
+      <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+        <SourcePanel schema={schema} onAdd={addFromSource} />
+      </div>
+      <div className="mt-3 shrink-0 border-t border-line/70 pt-3">
+        <Button
+          variant="secondary"
+          className="min-h-10 w-full border-accent/35 bg-accent-soft/60 text-sm text-accent hover:bg-accent-soft"
+          onClick={() => setAppendOpen(true)}
+          disabled={!isBackendConfigured()}
+          title="Continua dal PDF iniziale, incolla altro testo o carica un nuovo PDF scegliendo solo le pagine che vuoi"
+        >
+          <IconPlus size={15} /> Aggiungi altri appunti
+        </Button>
+      </div>
     </aside>
   );
 
@@ -273,6 +390,16 @@ export function EditorPage({ schemaId }: { schemaId: string }) {
               <IconFileText size={13} /> Testo
             </button>
           )}
+          {!sourceShown && (
+            <button
+              type="button"
+              onClick={() => setAppendOpen(true)}
+              disabled={!isBackendConfigured()}
+              className="inline-flex items-center gap-1 rounded-full bg-accent-soft px-2.5 py-1 text-xs font-semibold text-accent hover:opacity-90 disabled:opacity-40"
+            >
+              <IconPlus size={13} /> Appunti
+            </button>
+          )}
         </div>
 
         <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1.5 shadow-md">
@@ -301,6 +428,25 @@ export function EditorPage({ schemaId }: { schemaId: string }) {
           {sourcePanel}
           <div className="min-h-0 min-w-0">{view}</div>
         </div>
+        {styleMismatch && (
+          <Modal title="Per non contaminare il tuo stile" onClose={() => setStyleMismatch(null)}>
+            <p className="text-sm leading-relaxed text-ink-soft">
+              Questo schema è di tipo <strong>{type.name}</strong>, mentre <strong>«{styleMismatch.currentProfile.name}»</strong> usa{' '}
+              <strong>{getSchemaType(styleMismatch.currentProfile.schemaType).name}</strong>. Per non contaminare il tuo stile non li mescoliamo.
+            </p>
+            <div className="flex flex-col gap-2.5">
+              {styleMismatch.matchingProfiles.map((p) => (
+                <Button key={p.id} variant="primary" onClick={() => void saveCorrectionIntoProfile(p)} className="w-full justify-start">
+                  <IconSpark size={16} /> Insegna a «{p.name}» ({getSchemaType(p.schemaType).name})
+                </Button>
+              ))}
+              <Button variant={styleMismatch.matchingProfiles.length ? 'secondary' : 'primary'} onClick={() => void createStyleFromSchema()} className="w-full justify-start">
+                <IconPlus size={16} /> Crea un nuovo stile «{type.name}» da questo schema
+              </Button>
+            </div>
+          </Modal>
+        )}
+        {appendOpen && <AppendNotesModal schema={schema} onClose={() => setAppendOpen(false)} onAppend={handleAppendedSchema} />}
         <Toast message={toast} />
       </div>
     );
@@ -316,7 +462,12 @@ export function EditorPage({ schemaId }: { schemaId: string }) {
           <EditableText label="Titolo dello schema" value={schema.title} onSave={(v) => v && apply(setTitle(v))} className="text-lg font-bold" />
         </div>
 
-        <TypeChooser value={schema.schemaType} onChange={(id) => apply(setSchemaType(id))} />
+        <TypeChooser
+          value={schema.schemaType}
+          onChange={(id) => {
+            if (id !== schema.schemaType) setPendingType(id);
+          }}
+        />
         <SubjectPicker id="editor-subject" label="Materia dello schema" value={subjectId} onChange={(id) => void schemaRepository.setSubject(schemaId, id)} />
         <ColorMenu label="Sfondo dello schema" icon={<span className="text-xs font-medium">Sfondo</span>} colors={BACKGROUNDS} value={schema.background} onPick={(c) => apply(setBackground(c))} />
 
@@ -326,12 +477,34 @@ export function EditorPage({ schemaId }: { schemaId: string }) {
           </Button>
         )}
 
+        {!sourceShown && (
+          <Button
+            variant="secondary"
+            className="min-h-9 px-3 py-1 text-sm"
+            onClick={() => setAppendOpen(true)}
+            disabled={!isBackendConfigured()}
+            title="Continua dal PDF iniziale, incolla altro testo o carica un nuovo PDF scegliendo solo le pagine che vuoi"
+          >
+            <IconPlus size={14} /> Aggiungi appunti
+          </Button>
+        )}
+
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <span className="hidden sm:inline">{saveLabel}</span>
           {undoRedoControls}
           {exportMenu}
-          <Button variant="primary" className="min-h-9 px-3.5 py-1.5 text-sm" onClick={learn} disabled={busy} title="Lo schema corretto diventa un esempio del tuo stile">
-            <IconSpark size={15} /> {busy ? 'Imparo…' : 'Salva e insegna'}
+          <Button
+            variant={isWrongStyleType ? 'secondary' : 'primary'}
+            className="min-h-9 px-3.5 py-1.5 text-sm"
+            onClick={learn}
+            disabled={busy}
+            title={
+              isWrongStyleType
+                ? `Questo schema è ${type.name}, diverso dal tuo stile attuale: clicca per salvarlo in uno stile separato senza contaminazioni`
+                : 'Lo schema corretto diventa un esempio del tuo stile'
+            }
+          >
+            <IconSpark size={15} /> {busy ? 'Imparo…' : isWrongStyleType ? 'Salva come stile…' : 'Salva e insegna'}
           </Button>
           <button
             type="button"
@@ -350,6 +523,68 @@ export function EditorPage({ schemaId }: { schemaId: string }) {
         {sourcePanel}
         <div className="min-w-0">{view}</div>
       </div>
+
+      {/* Modale cambio tipo non distruttivo (con spiegazione chiara la prima volta) */}
+      {pendingType && (
+        <Modal
+          title={`Provare questo schema come «${getSchemaType(pendingType).name}»?`}
+          onClose={() => !convertingType && setPendingType(null)}
+        >
+          {!settings.typeSwitchGuideDone && (
+            <div className="rounded-xl border-2 border-accent bg-accent-soft p-3.5 text-sm text-ink">
+              <p className="font-bold text-accent">Come funziona provare altri tipi senza rovinare il tuo stile</p>
+              <p className="mt-1 text-ink-soft">
+                Puoi giocare e provare qualsiasi formato: creiamo una <strong>copia separata</strong>, così lo schema originale in <strong>{type.name}</strong> resta intatto e il tuo stile non viene contaminato.
+              </p>
+            </div>
+          )}
+          <p className="text-sm text-ink-soft">
+            Lo schema attuale resta salvato nei tuoi schemi così com’è. Come vuoi creare la nuova versione in <strong>{getSchemaType(pendingType).name}</strong>?
+          </p>
+          <div className="flex flex-col gap-2.5">
+            {schema.sources.length > 0 && isBackendConfigured() && (
+              <Button variant="primary" disabled={convertingType} onClick={() => void copyToTypeWithAi(pendingType)} className="w-full justify-start">
+                <IconSpark size={16} />
+                {convertingType ? 'Ricreo con l’AI nel nuovo formato…' : `Ricrea con l’AI in «${getSchemaType(pendingType).name}» (consigliato)`}
+              </Button>
+            )}
+            <Button variant="secondary" disabled={convertingType} onClick={() => void copyToTypeOffline(pendingType)} className="w-full justify-start">
+              Crea copia subito (senza AI) per giocarci a mano
+            </Button>
+          </div>
+        </Modal>
+      )}
+
+      {/* Guardia anti-contaminazione per "Salva e insegna" */}
+      {styleMismatch && (
+        <Modal title="Per non contaminare il tuo stile" onClose={() => setStyleMismatch(null)}>
+          <p className="text-sm leading-relaxed text-ink-soft">
+            Questo schema è di tipo <strong>{type.name}</strong>, mentre il tuo stile <strong>«{styleMismatch.currentProfile.name}»</strong> usa{' '}
+            <strong>{getSchemaType(styleMismatch.currentProfile.schemaType).name}</strong>.
+          </p>
+          <p className="text-sm leading-relaxed text-ink-soft">
+            Per evitare di mescolare formati diversi e confondere l’AI, non lo salviamo nello stile vecchio. Scegli dove insegnarlo:
+          </p>
+          <div className="flex flex-col gap-2.5">
+            {styleMismatch.matchingProfiles.map((p) => (
+              <Button key={p.id} variant="primary" onClick={() => void saveCorrectionIntoProfile(p)} className="w-full justify-start">
+                <IconSpark size={16} /> Insegna a «{p.name}» ({getSchemaType(p.schemaType).name})
+              </Button>
+            ))}
+            <Button
+              variant={styleMismatch.matchingProfiles.length ? 'secondary' : 'primary'}
+              onClick={() => void createStyleFromSchema()}
+              className="w-full justify-start"
+            >
+              <IconPlus size={16} /> Crea un nuovo stile «{type.name}» da questo schema
+            </Button>
+          </div>
+        </Modal>
+      )}
+
+      {/* Modale "Continua questo schema": continua dal PDF iniziale, incolla testo o scegli pagine da un nuovo PDF */}
+      {appendOpen && <AppendNotesModal schema={schema} onClose={() => setAppendOpen(false)} onAppend={handleAppendedSchema} />}
+
       <Toast message={toast} />
     </div>
   );
@@ -379,7 +614,7 @@ function ExportMenu({ onDocx, onPng, onPrint, onJson }: { onDocx: () => void; on
               Stampa o salva come PDF
             </button>
             <button type="button" className={item} onClick={onJson}>
-              JSON (importare / esportare nell’app)
+              File per altro dispositivo (importa/esporta)
             </button>
           </div>
         </>

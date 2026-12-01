@@ -12,10 +12,17 @@
  * mancante la coppia viene riletta.
  */
 import { learnFromFiles, type UploadSummary } from '../api/backend-client';
-import { mergeExamples, type StyleExample, type StyleProfile } from '../domain/style-dna';
+import { mergeExamples, uploadedExamplesSignature, type StyleExample, type StyleProfile } from '../domain/style-dna';
 import { db, type ExamplePairRecord, type StoredFile } from '../repositories/db';
 import { styleProfileRepository } from '../repositories/style-repository';
 import { newId } from './schema-ops';
+
+/** Se il profilo era già analizzato senza impronta salvata, fissa l'impronta PRIMA della modifica così diventa subito "da aggiornare". */
+function preserveAnalyzedSignature(profile: StyleProfile): string | undefined {
+  if (profile.analyzedSignature) return profile.analyzedSignature;
+  const hasAnalysis = profile.description.trim().length > 0 || profile.styleNotes.length > 0;
+  return hasAnalysis ? uploadedExamplesSignature(profile.uploadedExamples) : undefined;
+}
 
 export type PairPart = 'source' | 'schema' | 'both';
 
@@ -51,12 +58,17 @@ export async function readPair(pairId: string): Promise<{ added: number; summary
   const summary = await learnFromFiles(toFile(pair.source), pair.schema.map(toFile));
   const profile = await styleProfileRepository.get(pair.profileId);
   if (!profile) throw new Error('Lo stile di questa coppia non esiste più.');
+  const analyzedSignature = preserveAnalyzedSignature(profile);
   const others = withoutPair(profile, pairId);
   const merged = mergeExamples(
     others,
     summary.examples.map((e) => ({ ...e, pairId })),
   );
-  await styleProfileRepository.save({ ...profile, uploadedExamples: merged });
+  await styleProfileRepository.save({
+    ...profile,
+    uploadedExamples: merged,
+    ...(analyzedSignature ? { analyzedSignature } : {}),
+  });
   return { added: merged.length - others.length, summary };
 }
 
@@ -96,7 +108,14 @@ export async function removeFromPair(pairId: string, part: PairPart): Promise<vo
   const pair = await db.examplePairs.get(pairId);
   if (!pair) return;
   const profile = await styleProfileRepository.get(pair.profileId);
-  if (profile) await styleProfileRepository.save({ ...profile, uploadedExamples: withoutPair(profile, pairId) });
+  if (profile) {
+    const analyzedSignature = preserveAnalyzedSignature(profile);
+    await styleProfileRepository.save({
+      ...profile,
+      uploadedExamples: withoutPair(profile, pairId),
+      ...(analyzedSignature ? { analyzedSignature } : {}),
+    });
+  }
   const next: ExamplePairRecord = {
     ...pair,
     source: part === 'schema' ? pair.source : undefined,
@@ -122,5 +141,10 @@ export async function removeOlderExamples(profileId: string): Promise<void> {
   const profile = await styleProfileRepository.get(profileId);
   if (!profile) return;
   const known = new Set((await listPairs(profileId)).map((p) => p.id));
-  await styleProfileRepository.save({ ...profile, uploadedExamples: (profile.uploadedExamples ?? []).filter((e) => e.pairId && known.has(e.pairId)) });
+  const analyzedSignature = preserveAnalyzedSignature(profile);
+  await styleProfileRepository.save({
+    ...profile,
+    uploadedExamples: (profile.uploadedExamples ?? []).filter((e) => e.pairId && known.has(e.pairId)),
+    ...(analyzedSignature ? { analyzedSignature } : {}),
+  });
 }

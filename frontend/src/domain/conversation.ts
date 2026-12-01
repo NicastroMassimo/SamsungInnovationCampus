@@ -14,6 +14,8 @@ export interface ChatRequest {
   fileName?: string;
   subjectId?: string;
   styleProfileId: string;
+  /** Se valorizzato, i nuovi appunti vengono integrati/accodati in questo schema esistente. */
+  appendToSchemaId?: string;
 }
 
 /** Il testo letto dalla richiesta: serve a "Riprova" e a "Costruiscilo a mano" dopo un errore. */

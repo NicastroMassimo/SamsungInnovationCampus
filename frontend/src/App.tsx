@@ -23,12 +23,17 @@ export default function App() {
   useEffect(() => {
     if (!loaded || ready) return;
     void (async () => {
-      const [schemas, profile] = await Promise.all([schemaRepository.list(), styleProfileRepository.getActive()]);
-      if (!settings.onboardingDone) {
-        if (isExistingUser(schemas.length, profile)) updateSettings({ onboardingDone: true });
-        else navigate({ page: 'onboarding' });
+      try {
+        const [schemas, profile] = await Promise.all([schemaRepository.list(), styleProfileRepository.getActive()]);
+        if (!settings.onboardingDone) {
+          if (isExistingUser(schemas.length, profile)) updateSettings({ onboardingDone: true });
+          else navigate({ page: 'onboarding' });
+        }
+      } catch {
+        /* se IndexedDB non risponde, apriamo comunque l'app senza schermata bianca */
+      } finally {
+        setReady(true);
       }
-      setReady(true);
     })();
   }, [loaded, ready, settings.onboardingDone, updateSettings]);
 
@@ -38,7 +43,9 @@ export default function App() {
   return (
     <AppLayout route={route}>
       {route.page === 'chat' && <ChatPage key={route.conversationId ?? 'nuova'} conversationId={route.conversationId} />}
-      {route.page === 'library' && <LibraryPage key={route.subjectId ?? 'tutte'} subjectId={route.subjectId} />}
+      {route.page === 'library' && (
+        <LibraryPage key={`${route.subjectId ?? 'tutte'}:${route.tab ?? 'schemi'}`} subjectId={route.subjectId} initialTab={route.tab} />
+      )}
       {route.page === 'editor' && <EditorPage key={route.schemaId} schemaId={route.schemaId} />}
       {route.page === 'import' && <PdfImporter key={route.documentId ?? 'new'} documentId={route.documentId} />}
       {route.page === 'settings' && <SettingsPage />}

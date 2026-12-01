@@ -31,6 +31,8 @@ export interface SchemaRecord {
   origin: 'demo' | 'offline_draft' | 'ai' | 'import';
   /** Materia (cartella) in cui sta lo schema; assente = "Senza materia". Solo nel browser. */
   subjectId?: string;
+  /** Preferito (stellina): resta in cima e filtrabile in "I miei schemi". Solo nel browser. */
+  favorite?: boolean;
 }
 
 /** Un file salvato nel browser, con il suo nome. */

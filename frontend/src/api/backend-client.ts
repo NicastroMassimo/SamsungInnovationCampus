@@ -18,11 +18,33 @@ export function isBackendConfigured(): boolean {
   return BASE_URL.length > 0;
 }
 
+/** Sveglia il backend (es. Render free tier) o lo tiene attivo mentre lo studente lavora. */
+export async function pingBackend(): Promise<boolean> {
+  if (!isBackendConfigured()) return false;
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15_000);
+    try {
+      const res = await fetch(`${BASE_URL}/api/health`, { signal: controller.signal });
+      return res.ok;
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {
+    return false;
+  }
+}
+
 export class BackendError extends Error {}
 
-async function request<T>(path: string, init: RequestInit, timeoutMs: number): Promise<T> {
+async function request<T>(path: string, init: RequestInit, timeoutMs: number, externalSignal?: AbortSignal): Promise<T> {
   if (!isBackendConfigured()) throw new BackendError('Backend non configurato (VITE_API_BASE_URL vuoto).');
   const controller = new AbortController();
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) controller.abort();
+    else externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+  }
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(`${BASE_URL}${path}`, { ...init, signal: controller.signal });
@@ -34,15 +56,19 @@ async function request<T>(path: string, init: RequestInit, timeoutMs: number): P
     return body as T;
   } catch (err) {
     if (err instanceof BackendError) throw err;
-    if ((err as Error).name === 'AbortError') throw new BackendError('Il backend non ha risposto in tempo.');
+    if ((err as Error).name === 'AbortError') {
+      if (externalSignal?.aborted) throw err;
+      throw new BackendError('Il backend non ha risposto in tempo.');
+    }
     throw new BackendError('Backend non raggiungibile: è avviato? (uvicorn app.main:app --port 8000)');
   } finally {
     clearTimeout(timer);
+    externalSignal?.removeEventListener('abort', onExternalAbort);
   }
 }
 
-const postJson = <T>(path: string, body: unknown, timeoutMs = 120_000) =>
-  request<T>(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, timeoutMs);
+const postJson = <T>(path: string, body: unknown, timeoutMs = 120_000, signal?: AbortSignal) =>
+  request<T>(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, timeoutMs, signal);
 
 function validSchema(raw: unknown): StudySchema {
   const parsed = parseStudySchema(raw);
@@ -108,13 +134,16 @@ export interface PreviewResult {
   studentExample?: StyleExample;
 }
 
-export async function previewStyle(body: {
-  styleProfile: StyleProfile;
-  schemaType: string;
-  styleNotes?: string[];
-  sampleText?: string;
-}): Promise<PreviewResult> {
-  const raw = await postJson<{ schema: unknown; studentExample?: StyleExample }>('/api/style/preview', body, 180_000);
+export async function previewStyle(
+  body: {
+    styleProfile: StyleProfile;
+    schemaType: string;
+    styleNotes?: string[];
+    sampleText?: string;
+  },
+  signal?: AbortSignal,
+): Promise<PreviewResult> {
+  const raw = await postJson<{ schema: unknown; studentExample?: StyleExample }>('/api/style/preview', body, 120_000, signal);
   return { schema: validSchema(raw.schema), studentExample: raw.studentExample };
 }
 

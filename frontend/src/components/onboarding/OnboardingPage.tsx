@@ -153,7 +153,7 @@ function ExamplesStep({ heading, onBack, onFinish }: { heading: RefObject<HTMLHe
 
       {!backend && (
         <p className="rounded-xl border border-line bg-target px-4 py-3 text-sm">
-          <strong>Il server dell’app non è collegato:</strong> per leggere i tuoi schemi serve l’AI. Puoi saltare questo passo e caricarli più tardi in «Il mio stile».
+          <strong>Il server dell’app non è collegato:</strong> per leggere i tuoi schemi serve l’AI. Puoi saltare questo passo e caricarli più tardi in «I miei stili».
         </p>
       )}
 
@@ -174,7 +174,7 @@ function ExamplesStep({ heading, onBack, onFinish }: { heading: RefObject<HTMLHe
       {reading && <p className="text-ink-soft">Sto leggendo i tuoi schemi… Se sono fatti di immagini, l’AI può metterci qualche minuto.</p>}
 
       <footer className="flex flex-wrap items-center justify-between gap-4 pt-2">
-        <p className="text-sm text-ink-soft">Puoi aggiungere o cambiare i tuoi schemi quando vuoi in «Il mio stile».</p>
+        <p className="text-sm text-ink-soft">Puoi aggiungere o cambiare i tuoi schemi quando vuoi in «I miei stili».</p>
         <div className="ml-auto flex flex-wrap justify-end gap-3">
           <Button className="px-6 py-3" onClick={onBack} disabled={reading}>
             Indietro
@@ -214,7 +214,7 @@ function PairCard({
       </div>
       <div className="grid gap-4 md:grid-cols-2">
         <DropZone label="1. Appunti di partenza (PDF)" accept="application/pdf" files={pair.source ? [pair.source] : []} disabled={locked} onFiles={(f) => onFiles({ source: f[0] })} />
-        <DropZone label="2. Schema associato (PDF o foto)" accept="application/pdf,image/*" multiple files={pair.schema} disabled={locked} onFiles={(f) => onFiles({ schema: f })} />
+        <DropZone label="2. Schema associato (PDF o foto)" accept="application/pdf,image/png,image/jpeg,image/webp" multiple files={pair.schema} disabled={locked} onFiles={(f) => onFiles({ schema: f })} />
       </div>
       {pair.status === 'reading' && <p className="text-ink-soft">Sto leggendo questa coppia…</p>}
       {pair.status === 'done' && <p className="font-semibold text-accent">✓ Letto: {pair.found} pezzi di schema aggiunti al tuo stile.</p>}

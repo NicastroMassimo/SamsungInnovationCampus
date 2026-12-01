@@ -19,7 +19,7 @@ interface Step {
 const STEPS: Step[] = [
   {
     badge: 'Guida rapida · 1 di 3',
-    title: 'Parti da «Il mio stile»',
+    title: 'Parti da «I miei stili»',
     body: 'Dalla stellina nella barra a sinistra carichi 3–5 schemi già fatti da te. Più esempi dai a marIA, più le proposte ti somigliano.',
     positionClass: 'md:left-24 md:top-36',
     icon: 'style',
@@ -33,8 +33,8 @@ const STEPS: Step[] = [
   },
   {
     badge: 'Guida rapida · 3 di 3',
-    title: 'Materie, Cestino e Lettura',
-    body: 'Nella barra a sinistra trovi l’archivio per materia, il Cestino per recuperare chat eliminate, le impostazioni di lettura e il tasto per la barra chiara o scura.',
+    title: 'Archivio, Cestino e Lettura',
+    body: 'Dalla cartella nella barra a sinistra apri l’archivio a tutto schermo (schemi per materia, chat e PDF); sotto trovi il Cestino e le impostazioni di lettura.',
     positionClass: 'md:bottom-16 md:left-24',
     icon: 'archive',
   },

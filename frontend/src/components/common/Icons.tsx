@@ -166,3 +166,18 @@ export const IconImage = (p: Props) => (
     <path d="M21 15l-5-5L5 21" />
   </Base>
 );
+
+export const IconHand = (p: Props) => (
+  <Base {...p}>
+    <path d="M18 11V6a2 2 0 0 0-4 0v4" />
+    <path d="M14 10V4a2 2 0 0 0-4 0v6" />
+    <path d="M10 10.5V6a2 2 0 0 0-4 0v8" />
+    <path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.9-5.9-2.4L3.3 16.5a2 2 0 0 1 2.9-2.8L8 15" />
+  </Base>
+);
+
+export const IconSelectBox = (p: Props) => (
+  <Base {...p}>
+    <rect x="4" y="4" width="16" height="16" rx="2" strokeDasharray="3.5 2.5" />
+  </Base>
+);

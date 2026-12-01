@@ -56,6 +56,8 @@ const StyleProfileSchema = z.object({
   examples: z.array(StyleExampleSchema).default([]),
   uploadedExamples: z.array(StyleExampleSchema).default([]),
   corrections: z.array(CorrectionEntrySchema).default([]),
+  analyzedSignature: z.string().optional(),
+  analyzedExamplesCount: z.number().optional(),
   updatedAt: z.string().default(() => new Date().toISOString()),
 });
 

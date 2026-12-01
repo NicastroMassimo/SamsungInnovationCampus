@@ -10,6 +10,8 @@ export interface StyleProfileRepository {
   delete(id: string): Promise<void>;
   /** Restituisce il profilo attivo; al primo avvio crea un profilo vuoto "Il mio stile". */
   getActive(): Promise<StyleProfile>;
+  /** Lettura pura senza scritture: sicura dentro `useLiveQuery` (evita ReadOnlyError di Dexie). */
+  getActiveReadOnly(): Promise<StyleProfile | undefined>;
   setActive(id: string): Promise<void>;
 }
 
@@ -57,20 +59,38 @@ export class DexieStyleProfileRepository implements StyleProfileRepository {
   }
 
   /**
-   * Elimina lo stile e le sue coppie "testo + schema" (con i file). Gli schemi già fatti restano.
-   * Se era lo stile attivo diventa attivo un altro; se non ne resta nessuno, `getActive`
-   * ne creerà uno nuovo e vuoto (come al primo avvio).
+   * Elimina lo stile e le sue coppie "testo + schema" (con i file) in UNA SOLA transazione atomica.
+   * Gli schemi già fatti restano. Se era lo stile attivo passa subito a un altro stile rimasto;
+   * se era l'ultimo stile, crea subito un nuovo profilo vuoto "Il mio stile" dentro la stessa
+   * transazione, così nessun `useLiveQuery` vede mai uno stato inconsistente.
    */
   async delete(id: string) {
-    await this.database.transaction('rw', this.database.styleProfiles, this.database.examplePairs, async () => {
+    await this.database.transaction('rw', this.database.styleProfiles, this.database.examplePairs, this.database.settings, async () => {
       await this.database.examplePairs.where('profileId').equals(id).delete();
       await this.database.styleProfiles.delete(id);
+      const savedSettings = await this.database.settings.get('app');
+      const merged: AppSettings = { ...DEFAULT_SETTINGS, ...savedSettings };
+      if (merged.activeStyleProfileId === id || !merged.activeStyleProfileId) {
+        const remaining = await this.database.styleProfiles.toArray();
+        let next = remaining[0];
+        if (!next) {
+          next = createStyleProfile('Il mio stile');
+          await this.database.styleProfiles.put(next);
+        }
+        await this.database.settings.put({ ...merged, activeStyleProfileId: next.id });
+      }
     });
-    const settings = await this.settings.get();
-    if (settings.activeStyleProfileId === id) {
-      const next = (await this.list())[0];
-      await this.settings.save({ ...settings, activeStyleProfileId: next?.id });
+  }
+
+  async getActiveReadOnly() {
+    const saved = await this.database.settings.get('app');
+    const activeId = saved?.activeStyleProfileId;
+    if (activeId) {
+      const found = await this.database.styleProfiles.get(activeId);
+      if (found) return found;
     }
+    const all = await this.database.styleProfiles.toArray();
+    return all[0];
   }
 
   async getActive() {

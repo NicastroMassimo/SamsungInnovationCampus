@@ -15,6 +15,8 @@ import { stepFontSizes, TextFormatBar } from './controls';
 import type { Cell as CellPos, Look, SchemaElement, StudySchema, TextMark } from '../../domain/study-schema';
 import { cellElement, insertTableLine, removeTableLine, setCellRich, setLookMany, styleRange, tableSize, type Recipe } from '../../services/schema-ops';
 
+const escId = (id: string) => (typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(id) : id.replace(/["\\]/g, '\\$&'));
+
 type Apply = (recipe: Recipe, options?: { history?: boolean }) => void;
 
 export function TableEditor({ schema, apply, readOnly = false }: { schema: StudySchema; apply?: Apply; readOnly?: boolean }) {
@@ -50,7 +52,7 @@ export function TableEditor({ schema, apply, readOnly = false }: { schema: Study
     });
     // La selezione torna visibile nella cella (anche dopo aver usato un menu)
     requestAnimationFrame(() => {
-      const box = tableRef.current?.querySelector<HTMLElement>(`[role="textbox"][data-id="${part.el.id}"]`);
+      const box = tableRef.current?.querySelector<HTMLElement>(`[role="textbox"][data-id="${escId(part.el.id)}"]`);
       if (!box) return;
       box.focus();
       setOffsets(box, part.start, part.end);
@@ -194,7 +196,7 @@ function Cell({
   onShortcut: (key: 'bold' | 'italic' | 'underline', start: number, end: number) => void;
 }) {
   const typed = useRef(false);
-  const { spellcheck } = useSettings().settings;
+  const { spellcheck, autoCorrect } = useSettings().settings;
   return (
     <RichLine
       editable
@@ -203,6 +205,7 @@ function Cell({
       marks={el?.marks}
       label={label}
       spellCheck={spellcheck}
+      autoCorrect={autoCorrect ?? true}
       onFocus={() => {
         typed.current = false;
         onFocus();

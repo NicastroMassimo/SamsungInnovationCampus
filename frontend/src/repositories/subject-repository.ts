@@ -35,11 +35,17 @@ export class DexieSubjectRepository implements SubjectRepository {
   }
 
   async delete(id: string) {
-    await this.database.transaction('rw', this.database.subjects, this.database.schemas, async () => {
+    await this.database.transaction('rw', this.database.subjects, this.database.schemas, this.database.settings, async () => {
       await this.database.schemas.where('subjectId').equals(id).modify((record) => {
         delete record.subjectId;
       });
       await this.database.subjects.delete(id);
+      const settings = await this.database.settings.get('app');
+      if (settings?.lastSubjectId === id) {
+        const next = { ...settings };
+        delete next.lastSubjectId;
+        await this.database.settings.put(next);
+      }
     });
   }
 }
