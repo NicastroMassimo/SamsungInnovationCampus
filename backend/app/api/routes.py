@@ -53,6 +53,42 @@ router = APIRouter(prefix="/api")
 
 MAX_PROFILE_EXAMPLES = 20          # esempi dalle correzioni tenuti nel profilo
 MAX_ANALYSIS_EXAMPLES = 8          # esempi mostrati all'LLM per descrivere lo stile
+MAX_PREVIEW_EXAMPLES = 3           # l'anteprima deve essere rapidissima (3 esempi bastano)
+MAX_UPLOAD_FILES = 12
+MAX_UPLOAD_BYTES = 15 * 1024 * 1024
+MAX_CORRECT_TEXT_CHARS = 50_000
+
+
+def _is_valid_pdf(data: bytes) -> bool:
+    return data[:5] == b"%PDF-"
+
+
+def _is_valid_image(data: bytes) -> bool:
+    return (
+        data[:8] == b"\x89PNG\r\n\x1a\n"
+        or data[:3] == b"\xff\xd8\xff"
+        or (data[:4] == b"RIFF" and data[8:12] == b"WEBP")
+    )
+
+
+def _pick_preview_example(candidates: list) -> object:
+    """Sceglie un esempio breve e rappresentativo (80-220 parole) per un'anteprima veloce."""
+    scored = []
+    for idx, ex_item in enumerate(candidates):
+        words = len(ex_item.text.split())
+        in_range = 80 <= words <= 220 and 2 <= len(ex_item.elements) <= 18
+        scored.append((0 if in_range else 1, abs(words - 140), idx, ex_item))
+    scored.sort(key=lambda t: (t[0], t[1], t[2]))
+    return scored[0][3]
+
+
+def _truncate_sample(text: str, max_words: int = 240) -> str:
+    words = text.split()
+    if len(words) <= max_words:
+        return text
+    chunk = " ".join(words[:max_words])
+    cut = max(chunk.rfind("."), chunk.rfind("!"), chunk.rfind("?"))
+    return chunk[: cut + 1] if cut > len(chunk) // 2 else chunk
 
 
 def _llm_error(error: LLMError) -> HTTPException:
@@ -88,7 +124,13 @@ def catalog() -> list[dict]:
 # Generazione
 # ---------------------------------------------------------------------------
 
-def _generate(request: GenerateSchemaRequest, exclude_text: str | None = None, operation: str | None = None) -> StudySchema:
+def _generate(
+    request: GenerateSchemaRequest,
+    exclude_text: str | None = None,
+    operation: str | None = None,
+    max_examples: int | None = None,
+    thinking_budget: int | None = None,
+) -> StudySchema:
     settings = get_settings()
     usage.start(operation or ("suggerimenti" if request.mode == "assist" else "genera_schema"))
     profile = request.styleProfile
@@ -99,8 +141,10 @@ def _generate(request: GenerateSchemaRequest, exclude_text: str | None = None, o
     keywords = list(request.userKeywords or [])[: len(paragraphs)]
     keywords += [[] for _ in range(len(paragraphs) - len(keywords))]
 
-    examples = ex.choose_examples(profile, settings.max_examples, exclude_text=exclude_text)
-    stats = measure(ex.all_examples(profile))
+    all_ex = ex.all_examples(profile)
+    examples = ex.choose_examples(profile, max_examples or settings.max_examples, exclude_text=exclude_text)
+    # In anteprima, se `profile.stats` è già calcolato evitiamo di ritokenizzare centinaia di esempi
+    stats = profile.stats if (operation == "anteprima" and profile.stats and profile.stats.examples > 0) else measure(all_ex)
     common = dict(
         title=request.title, paragraphs=paragraphs, schema_type=schema_type.id, style_profile_id=profile.id,
         source_document_id=request.sourceDocumentId, mode=request.mode,
@@ -111,14 +155,15 @@ def _generate(request: GenerateSchemaRequest, exclude_text: str | None = None, o
             candidates = [w + k for w, k in zip(words, keywords)]     # le parole dello studente restano
             return build_schema(elements=[], links=[], candidates=candidates, **common)
         raw_elements, raw_links = llm_client.generate_elements(
-            paragraphs, schema_type, examples, profile.styleNotes, stats, keywords, settings
+            paragraphs, schema_type, examples, profile.styleNotes, stats, keywords, settings,
+            thinking_budget=thinking_budget,
         )
     except LLMError as error:
         raise _llm_error(error) from error
     elements, links = raw_to_elements(raw_elements, raw_links, schema_type.editor, paragraphs, schema_type.id)
     schema = build_schema(elements=elements, links=links, **common)
     # Disposizione, colori e forme come nei suoi schemi (se li abbiamo letti dalle immagini)
-    types_seen = {e.schemaType for e in ex.all_examples(profile) if e.schemaType}
+    types_seen = {e.schemaType for e in all_ex if e.schemaType}
     apply_layout_style(schema, stats.layout, schema_type.editor, types_seen)
     return schema
 
@@ -143,14 +188,28 @@ async def learn_from_files(
     """
     settings = get_settings()
     usage.start("lettura_immagini")              # solo gli schemi fatti di immagini chiamano l'AI
-    files = [(f.filename or "schema", await f.read()) for f in schemaFiles]
+    if len(schemaFiles) > MAX_UPLOAD_FILES:
+        raise HTTPException(status_code=422, detail=f"Troppi file caricati insieme (massimo {MAX_UPLOAD_FILES}).")
+    orig_bytes = await originalPdf.read(MAX_UPLOAD_BYTES + 1)
+    if len(orig_bytes) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=422, detail="Il PDF degli appunti supera il limite di 15 MB.")
+    if not _is_valid_pdf(orig_bytes):
+        raise HTTPException(status_code=422, detail="Il file degli appunti non è un PDF valido.")
+    files: list[tuple[str, bytes]] = []
+    for f in schemaFiles:
+        data = await f.read(MAX_UPLOAD_BYTES + 1)
+        if len(data) > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=422, detail=f"Il file «{f.filename or 'schema'}» supera il limite di 15 MB.")
+        if not (_is_valid_pdf(data) or _is_valid_image(data)):
+            raise HTTPException(status_code=422, detail="Formato file non supportato: carica solo PDF o immagini PNG/JPG/WebP.")
+        files.append((f.filename or "schema", data))
     try:
         examples, summary = ex.examples_from_files(
-            await originalPdf.read(), files, transcribe=lambda images: llm_client.transcribe_images(images, settings)
+            orig_bytes, files, transcribe=lambda images: llm_client.transcribe_images(images, settings)
         )
     except LLMError as error:
         raise _llm_error(error) from error
-    except ValueError as error:
+    except (ValueError, RuntimeError) as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
     if not examples:
         raise HTTPException(status_code=422, detail="Non ho trovato parti dello schema collegate a questo testo.")
@@ -207,15 +266,17 @@ def style_preview(request: PreviewRequest) -> PreviewResponse:
         with_text = [e for e in ex.all_examples(request.styleProfile) if e.text.strip()]
         if not with_text:
             raise HTTPException(status_code=422, detail="Serve un brano di prova: carica un tuo schema o incolla un testo.")
-        student_example = with_text[len(with_text) // 2]
-        sample = student_example.text
+        student_example = _pick_preview_example(with_text)
+        sample = _truncate_sample(student_example.text)
     profile = request.styleProfile.model_copy(update={"schemaType": request.schemaType})
     if request.styleNotes is not None:
         profile.styleNotes = request.styleNotes
     schema = _generate(
         GenerateSchemaRequest(title="Anteprima", paragraphs=[sample], styleProfile=profile, schemaType=request.schemaType),
-        exclude_text=sample,
+        exclude_text=student_example.text if student_example else sample,
         operation="anteprima",
+        max_examples=MAX_PREVIEW_EXAMPLES,
+        thinking_budget=0,
     )
     return PreviewResponse(schema=schema, studentExample=student_example)
 
@@ -314,5 +375,7 @@ def correct_text(request: CorrectTextRequest) -> CorrectTextResponse:
     """
     if not request.text.strip():
         raise HTTPException(status_code=422, detail="Il testo è vuoto.")
+    if len(request.text) > MAX_CORRECT_TEXT_CHARS:
+        raise HTTPException(status_code=422, detail="Il testo da correggere è troppo lungo.")
     text, changes = spelling.correct_text(request.text)
     return CorrectTextResponse(text=text, changes=[WordChange(before=b, after=a) for b, a in changes])

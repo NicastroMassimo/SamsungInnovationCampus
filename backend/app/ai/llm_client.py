@@ -14,6 +14,7 @@ Due scelte importanti:
 from __future__ import annotations
 
 import json
+import logging
 import time
 
 from google import genai
@@ -26,51 +27,93 @@ from ..schemas.catalog import SchemaType, get_type
 from ..schemas.style_dna import ExampleLayout, StyleExample, StyleStats
 from . import prompt_builder as pb
 
+logger = logging.getLogger("maria.llm")
+
 MAX_WORDS_PER_CALL = 4000
+MAX_BATCHES_PER_CALL = 6
 MAX_IMAGES_PER_CALL = 6
 TEMPORARY_ERROR_RETRIES = 2          # solo per errori temporanei (503, timeout)
+SHORT_PROMPT_WORDS = 500
+SHORT_ATTEMPT_TIMEOUT_S = 45         # evita di aspettare 120s su un testo breve appeso
 
 
 class LLMError(Exception):
     """L'LLM non ha potuto rispondere. Il messaggio è pensato per essere mostrato."""
 
 
-def _client(settings: Settings) -> genai.Client:
+def _client(settings: Settings, timeout_seconds: int | None = None) -> genai.Client:
     if not settings.gemini_api_key:
-        raise LLMError("Chiave GEMINI_API_KEY assente in backend/.env.")
+        raise LLMError("Servizio AI non configurato sul server.")
+    timeout = timeout_seconds if timeout_seconds is not None else settings.llm_timeout_seconds
     return genai.Client(
         api_key=settings.gemini_api_key,
-        http_options=types.HttpOptions(timeout=settings.llm_timeout_seconds * 1000),   # millisecondi
+        http_options=types.HttpOptions(timeout=timeout * 1000),   # millisecondi
     )
 
 
-def _call_json(settings: Settings, system: str, contents, response_schema: dict, temperature: float = 0.0) -> dict:
-    client = _client(settings)
+def _call_json(
+    settings: Settings,
+    system: str,
+    contents,
+    response_schema: dict,
+    temperature: float = 0.0,
+    first_attempt_timeout: int | None = None,
+    thinking_budget: int | None = None,
+) -> dict:
+    op = usage.current_operation.get()
     last_error = ""
-    for attempt in range(TEMPORARY_ERROR_RETRIES + 1):
+    total_attempts = TEMPORARY_ERROR_RETRIES + 1
+    for attempt in range(total_attempts):
+        # Primo tentativo più reattivo per richieste brevi; eventuali retry usano il timeout pieno
+        timeout_s = (
+            min(settings.llm_timeout_seconds, first_attempt_timeout)
+            if (attempt == 0 and first_attempt_timeout)
+            else settings.llm_timeout_seconds
+        )
+        client = _client(settings, timeout_seconds=timeout_s)
+        t0 = time.monotonic()
+        logger.info("op=%s model=%s attempt=%d/%d timeout=%ds thinking=%s", op, settings.gemini_model, attempt + 1, total_attempts, timeout_s, thinking_budget)
+        config_kwargs: dict = dict(
+            system_instruction=system,
+            temperature=temperature,
+            response_mime_type="application/json",
+            response_schema=response_schema,
+        )
+        if thinking_budget is not None:
+            config_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=thinking_budget)
         try:
             response = client.models.generate_content(
                 model=settings.gemini_model,
                 contents=contents,
-                config=types.GenerateContentConfig(
-                    system_instruction=system,
-                    temperature=temperature,
-                    response_mime_type="application/json",
-                    response_schema=response_schema,
-                ),
+                config=types.GenerateContentConfig(**config_kwargs),
             )
-            usage.record(settings.gemini_model, response.usage_metadata)   # anche se poi il JSON fosse rovinato
+            elapsed = time.monotonic() - t0
+            meta = response.usage_metadata
+            logger.info(
+                "op=%s ok in %.2fs (in=%s out=%s thoughts=%s)",
+                op,
+                elapsed,
+                getattr(meta, "prompt_token_count", 0) if meta else 0,
+                getattr(meta, "candidates_token_count", 0) if meta else 0,
+                getattr(meta, "thoughts_token_count", 0) if meta else 0,
+            )
+            usage.record(settings.gemini_model, meta)   # anche se poi il JSON fosse rovinato
             return json.loads(response.text)
         except json.JSONDecodeError as exc:
+            elapsed = time.monotonic() - t0
             last_error = f"risposta non in formato JSON ({exc})"
+            logger.warning("op=%s attempt=%d/%d json error in %.2fs: %s", op, attempt + 1, total_attempts, elapsed, last_error)
         except Exception as exc:
+            elapsed = time.monotonic() - t0
             last_error = str(exc)
+            logger.warning("op=%s attempt=%d/%d error in %.2fs: %s", op, attempt + 1, total_attempts, elapsed, last_error[:240])
             if "RESOURCE_EXHAUSTED" in last_error:
                 raise LLMError("Quota o credito dell'API Gemini esauriti per questo modello.") from exc
             if "NOT_FOUND" in last_error or "PERMISSION_DENIED" in last_error or "API key" in last_error:
-                raise LLMError(f"Modello o chiave non validi ({settings.gemini_model}): {last_error[:200]}") from exc
-        time.sleep(5 * (attempt + 1))
-    raise LLMError(f"Il modello {settings.gemini_model} non risponde: {last_error[:200]}")
+                raise LLMError("Configurazione del modello AI non valida sul server.") from exc
+        if attempt + 1 < total_attempts:
+            time.sleep(2 * (attempt + 1))
+    raise LLMError("Il modello AI non ha risposto in tempo. Riprova tra qualche secondo.")
 
 
 def _batches(paragraphs: list[str]) -> list[list[int]]:
@@ -99,17 +142,30 @@ def generate_elements(
     stats: StyleStats | None,
     user_keywords: list[list[str]],
     settings: Settings,
+    thinking_budget: int | None = None,
 ) -> tuple[list[dict], list[dict]]:
     """
     Restituisce (elementi, collegamenti) nel formato del prompt, con 'brano' già
     riportato all'indice del paragrafo (da 0) e id unici su tutti i gruppi.
     """
+    batches = _batches(paragraphs)
+    if len(batches) > MAX_BATCHES_PER_CALL:
+        raise LLMError(f"Il testo è troppo lungo per una sola richiesta (massimo {MAX_BATCHES_PER_CALL * MAX_WORDS_PER_CALL} parole): seleziona un capitolo alla volta.")
     system = pb.generation_system(schema_type)
     elements: list[dict] = []
     links: list[dict] = []
-    for g, group in enumerate(_batches(paragraphs)):
-        prompt = pb.generation_user([paragraphs[i] for i in group], examples, notes, stats, [user_keywords[i] for i in group])
-        data = _call_json(settings, system, prompt, pb.SCHEMA_RESPONSE)
+    for g, group in enumerate(batches):
+        batch_paragraphs = [paragraphs[i] for i in group]
+        batch_words = sum(len(p.split()) for p in batch_paragraphs)
+        prompt = pb.generation_user(batch_paragraphs, examples, notes, stats, [user_keywords[i] for i in group])
+        data = _call_json(
+            settings,
+            system,
+            prompt,
+            pb.SCHEMA_RESPONSE,
+            first_attempt_timeout=SHORT_ATTEMPT_TIMEOUT_S if batch_words <= SHORT_PROMPT_WORDS else None,
+            thinking_budget=thinking_budget,
+        )
         prefix = f"g{g}_" if g else ""
         for item in data.get("elementi", []):
             item = dict(item)

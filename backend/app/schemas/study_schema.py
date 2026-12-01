@@ -56,6 +56,8 @@ class Look(BaseModel):
     fontSize: Optional[float] = None                              # dimensione del testo in px (vince su `size`)
     textColor: Optional[str] = None
     align: Optional[Literal["left", "center", "right"]] = None
+    valign: Optional[Literal["top", "middle", "bottom"]] = None   # allineamento verticale nei riquadri sulla tela
+    lineSpacing: Optional[float] = None                           # interlinea (es. 1, 1.5, 2)
     bold: Optional[bool] = None
     italic: Optional[bool] = None
     underline: Optional[bool] = None
@@ -78,6 +80,7 @@ class TextMark(BaseModel):
     font: Optional[str] = None
     fontSize: Optional[float] = None
     textColor: Optional[str] = None
+    lineSpacing: Optional[float] = None                           # interlinea sulla porzione selezionata (es. 1, 1.5, 2)
 
 
 class LinkLook(BaseModel):
@@ -87,6 +90,7 @@ class LinkLook(BaseModel):
     width: Optional[float] = None                                 # spessore della linea (px)
     color: Optional[str] = None
     arrow: Optional[Literal["none", "end", "both"]] = None        # punta: nessuna, alla fine, a entrambi i capi
+    curve: Optional[Literal["smooth", "straight"]] = None         # forma: curva o dritta
 
 
 class SchemaElement(BaseModel):

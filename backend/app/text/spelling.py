@@ -31,8 +31,8 @@ def _checker() -> SpellChecker:
 
 
 def _fix(word: str, sentence_start: bool) -> str:
-    if len(word) < 3 or word.isupper():
-        return word                                   # parole cortissime e sigle
+    if len(word) < 3 or len(word) > 30 or word.isupper():
+        return word                                   # parole cortissime, lunghissime e sigle
     if word[0].isupper() and not sentence_start:
         return word                                   # probabile nome proprio
     lower = word.lower()
@@ -50,9 +50,11 @@ def correct_text(text: str) -> tuple[str, list[tuple[str, str]]]:
     out: list[str] = []
     changes: list[tuple[str, str]] = []
     last = 0
+    seen_non_space = False
     for m in _WORD.finditer(text):
-        before = text[: m.start()]
-        sentence_start = not before.strip() or bool(_SENTENCE_END.search(before))
+        tail = text[max(0, m.start() - 16) : m.start()]
+        sentence_start = not seen_non_space or bool(_SENTENCE_END.search(tail))
+        seen_non_space = True
         word = m.group("word")
         fixed = _fix(word, sentence_start)
         out.append(text[last : m.start("word")])
