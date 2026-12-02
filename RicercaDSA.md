@@ -81,9 +81,6 @@ Il nostro progetto ha come obiettivo principale quello di sviluppare un'app che 
 
 Il punto di partenza è rappresentato da layout generici, che diventano sempre più personalizzati man mano che l'utente utilizza il servizio. Si vuole creare uno strumento che impari dalle modifiche effettuate ai modelli di base e dagli esempi caricati dall'utente: in questo modo i prodotti saranno customizzati direttamente per l'utente.
 
-Da definire:
-- il nostro prodotto dovrebbe essere utilizzato *per studiare*, ovvero per comprendere i concetti delle lezioni, oppure dopo la fase di elaborazione delle informazioni? Quindi, lo schema con le parole chiave utilizzato in fase d'esame è realizzato per comprendere i concetti o solo per avere una base per l'esame? (chiarisci metodo di studio per intero: dalla lezione allo schema)
-
 ## Specifiche
 Si presentano ora risultati di varie ricerche che possono avere un riscontro pratico nel nostro progetto.
 
@@ -93,8 +90,6 @@ Nello studio ci si interfaccia soprattutto con testi e mappe. Nella loro analisi
 + **accessibilità cognitiva:** quanto è facile comprendere, organizzare, collegare e ricordare quelle informazioni.
 
 Un testo può essere graficamente leggibile ma cognitivamente difficile; viceversa, una mappa può rendere evidenti le relazioni tra i concetti pur risultando visivamente troppo complessa. La progettazione dovrebbe quindi tenere conto di entrambe le dimensioni.
-
-**!!(cercare parametri numerici che quantificano questi elementi)!!**
 
 ### Mappe e schemi
 Esistono vari metodi di rappresentazione delle informazioni:
