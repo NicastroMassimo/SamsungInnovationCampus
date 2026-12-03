@@ -126,4 +126,4 @@ Un secondo caso disponibile usa **mappe mentali radiali con frasi quasi complete
 - `docs/` — un documento per ogni modifica importante, con una parte tecnica e una per tutto il gruppo.
 - `RicercaDSA.md` — ricerca su DSA, accessibilità e strumenti compensativi.
 - `Specifiche.md`, `Architettura_App_Mappe_Concettuali_Local_First.md`, `Spiegazione_Modifiche_Architettura.md` — validi per obiettivi generali, scelte del frontend e contratto dati; **superati** dove descrivono lo stile di Maria o indicano spaCy/KeyBERT come obbligatori.
- .  
+ .   
