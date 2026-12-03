@@ -6,6 +6,7 @@
  */
 import { useEffect, useState } from 'react';
 import { IconFolder, IconSpark, IconTrash } from './Icons';
+import { MariaLogo, MariaMascot } from './MariaMascot';
 import { Button } from './ui';
 
 interface Step {
@@ -19,8 +20,8 @@ interface Step {
 const STEPS: Step[] = [
   {
     badge: 'Guida rapida · 1 di 3',
-    title: 'Parti da «I miei stili»',
-    body: 'Dalla stellina nella barra a sinistra carichi 3–5 schemi già fatti da te. Più esempi dai a marIA, più le proposte ti somigliano.',
+    title: 'Il tuo stile è qui',
+    body: 'Dalla stellina nella barra a sinistra apri «I miei stili»: aggiungi schemi già fatti da te o cambi il tipo di schema. Più esempi dai a marIA, più le proposte ti somigliano.',
     positionClass: 'md:left-24 md:top-36',
     icon: 'style',
   },
@@ -75,13 +76,16 @@ export function FirstTimeTour({ onDone, onGoToStyle }: { onDone: () => void; onG
           visible ? 'translate-y-0 scale-100 opacity-100' : 'translate-y-2 scale-[0.98] opacity-0'
         }`}
       >
-        <div className="mb-3 flex items-center gap-2.5">
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent-soft text-accent">
-            {step.icon === 'style' && <IconSpark size={18} />}
-            {step.icon === 'create' && <IconFolder size={18} />}
-            {step.icon === 'archive' && <IconTrash size={18} />}
-          </span>
-          <span className="text-xs font-semibold uppercase tracking-wider text-accent">{step.badge}</span>
+        <div className="mb-3 flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent-soft text-accent">
+              {step.icon === 'style' && <IconSpark size={18} />}
+              {step.icon === 'create' && <IconFolder size={18} />}
+              {step.icon === 'archive' && <IconTrash size={18} />}
+            </span>
+            <span className="text-xs font-semibold uppercase tracking-wider text-accent">{step.badge}</span>
+          </div>
+          <MariaMascot mood={index === 0 ? 'base' : index === 1 ? 'entusiasta' : 'base'} size="xs" fallback={<MariaLogo size={34} />} />
         </div>
 
         <h2 className="mb-2 text-xl font-bold">{step.title}</h2>

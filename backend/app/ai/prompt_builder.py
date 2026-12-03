@@ -152,6 +152,14 @@ TRANSCRIBE_RESPONSE = {
     },
     "required": ["schemi"],
 }
+EXTRACT_TEXT_RESPONSE = {
+    "type": "OBJECT",
+    "properties": {
+        "titolo": {"type": "STRING", "description": "titolo principale della pagina o dell'argomento, se presente"},
+        "paragrafi": {"type": "ARRAY", "items": {"type": "STRING"}},
+    },
+    "required": ["paragrafi"],
+}
 
 # ---------------------------------------------------------------------------
 # Esempi nel formato del prompt
@@ -205,7 +213,8 @@ _TYPE_RULES = {
     "text": "Usa 'rientro' (0 = margine sinistro) per disporre le righe; 'padre' è la riga sopra con rientro minore. "
     "Nel 'testo' puoi separare più gruppi di parole sulla stessa riga con dei TAB (\\t): ogni TAB è un passo "
     "della stessa griglia del rientro, quindi più TAB consecutivi = gruppi più distanti, come negli esempi.",
-    "canvas": "Usa 'padre' per i rami; aggiungi 'collegamenti' solo per relazioni che non sono già un ramo.",
+    "canvas": "Usa 'padre' per tutti i rami principali (anche frecce verso destra o verso il basso che collegano un titolo ai suoi paragrafi); "
+    "aggiungi 'collegamenti' solo per vere relazioni trasversali tra rami diversi e solo se lo studente le usa davvero nei suoi esempi (altrimenti lascia 'collegamenti' vuoto).",
     "table": "Usa 'riga' e 'colonna' (da 0). La riga 0 contiene le intestazioni.",
 }
 
@@ -214,8 +223,10 @@ def generation_system(schema_type: SchemaType) -> str:
     extra = ""
     if "date" in schema_type.uses:
         extra = " Metti la data di ogni evento nel campo 'data'."
-    if "links" in schema_type.uses:
+    if schema_type.id == "concept_map":
         extra += " Le frecce hanno un'etichetta breve che dice la relazione."
+    elif "links" in schema_type.uses:
+        extra += " Aggiungi un'etichetta su una freccia solo se lo studente usa etichette sulle frecce nei suoi esempi."
     return (
         "Aiuti uno studente con DSA a preparare i suoi schemi di studio, nel SUO stile personale.\n"
         f"Tipo di schema da produrre: {schema_type.name}. {schema_type.description}\n"
@@ -341,8 +352,8 @@ TRANSCRIBE_SYSTEM = (
     "Ricevi immagini di schemi di studio fatti a mano o con un programma (mappe, elenchi, disegni). "
     "Per OGNI immagine trascrivi lo schema così com'è, senza correggerlo né completarlo:\n"
     "- ogni nodo, riquadro o riga è un elemento con il suo 'testo' esatto;\n"
-    "- 'padre' indica da quale elemento parte il ramo o la riga (vuoto per le radici);\n"
-    "- frecce che non sono rami vanno in 'collegamenti', con l'etichetta se scritta;\n"
+    "- 'padre' indica da quale elemento parte il ramo o la riga (vuoto per le radici); anche una freccia verso destra o verso il basso da un titolo al suo blocco di testo è un normale rapporto 'padre', NON un collegamento trasversale;\n"
+    "- 'collegamenti' solo per vere frecce trasversali tra due rami distinti (non ripetere mai un rapporto già espresso da 'padre'), con l'etichetta solo se scritta;\n"
     "- per gli elenchi e le pagine a rientri usa 'rientro';\n"
     "- disegni senza testo: un elemento con testo tra parentesi quadre che descrive il disegno, es. [disegno di un cuore];\n"
     "- 'tipo' è l'id del catalogo che descrive meglio lo schema;\n"
@@ -359,6 +370,22 @@ TRANSCRIBE_SYSTEM = (
 
 def with_catalog(system: str) -> str:
     return system + catalog_for_prompt()
+
+
+# ---------------------------------------------------------------------------
+# 5b. Trascrizione di foto di pagine di libro o appunti in testo pulito
+# ---------------------------------------------------------------------------
+
+EXTRACT_TEXT_SYSTEM = (
+    "Ricevi una o più foto di pagine di un libro, dispensa o appunti di studio, nell'ordine in cui vanno lette. "
+    "Trascrivi fedelmente tutto il testo leggibile in ordine naturale di lettura, diviso in paragrafi puliti:\n"
+    "- se la pagina ha più colonne o riquadri di approfondimento, segui l'ordine di lettura naturale (colonna sinistra poi destra, dall'alto in basso);\n"
+    "- conserva titoli, sottotitoli, elenchi puntati/numerati e didascalie utili allo studio come paragrafi separati;\n"
+    "- riunisci le parole spezzate con il trattino a fine riga;\n"
+    "- ignora numeri di pagina isolati, intestazioni ripetute del libro e margini tagliati fuori tema;\n"
+    "- NON riassumere, NON commentare e NON inventare parole che non si vedono;\n"
+    "- in 'titolo' metti il titolo principale visibile sulla pagina (oppure lascia vuoto se non c'è)."
+)
 
 
 # ---------------------------------------------------------------------------

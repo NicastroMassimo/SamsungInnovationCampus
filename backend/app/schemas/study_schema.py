@@ -83,6 +83,9 @@ class TextMark(BaseModel):
     lineSpacing: Optional[float] = None                           # interlinea sulla porzione selezionata (es. 1, 1.5, 2)
 
 
+HandleSide = Literal["t", "r", "b", "l"]
+
+
 class LinkLook(BaseModel):
     """Aspetto di una freccia o di un ramo sulla tela."""
 
@@ -91,6 +94,8 @@ class LinkLook(BaseModel):
     color: Optional[str] = None
     arrow: Optional[Literal["none", "end", "both"]] = None        # punta: nessuna, alla fine, a entrambi i capi
     curve: Optional[Literal["smooth", "straight"]] = None         # forma: curva o dritta
+    sourceSide: Optional[HandleSide] = None                       # lato di partenza scelto dallo studente (t/r/b/l)
+    targetSide: Optional[HandleSide] = None                       # lato di arrivo scelto dallo studente (t/r/b/l)
 
 
 class SchemaElement(BaseModel):

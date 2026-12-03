@@ -28,7 +28,9 @@ import {
 import { DropZone, formatSize } from '../common/DropZone';
 import { EditableText } from '../common/EditableText';
 import { IconEdit, IconPlus, IconSpark, IconTrash } from '../common/Icons';
+import { MariaMascot, useMascotMode, type MascotMood } from '../common/MariaMascot';
 import { Button, Card, Toast } from '../common/ui';
+import { plural } from '../../services/plural';
 
 const SOURCE_ACCEPT = 'application/pdf';
 const SCHEMA_ACCEPT = 'application/pdf,image/png,image/jpeg,image/webp';
@@ -47,6 +49,7 @@ export function ExamplesPage() {
   const [adding, setAdding] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const { job, startAnalysis } = useStyleAnalysis();
+  const { pick } = useMascotMode();
   const backend = isBackendConfigured();
   const analyzing = job?.status === 'analyzing';
 
@@ -72,7 +75,7 @@ export function ExamplesPage() {
     try {
       const { added, summary } = await readPair(pairId);
       setReading((r) => ({ ...r, [pairId]: { busy: false } }));
-      showToast(added ? `Letto! ${added} pezzi di schema aggiunti al tuo stile.` : `Letto, ma i ${summary.esempi} pezzi erano già nel tuo stile.`);
+      showToast(added ? `Letto! ${plural(added, 'pezzo di schema aggiunto', 'pezzi di schema aggiunti')} al tuo stile.` : `Letto, ma ${summary.esempi === 1 ? 'il pezzo era' : `i ${summary.esempi} pezzi erano`} già nel tuo stile.`);
     } catch (err) {
       setReading((r) => ({ ...r, [pairId]: { busy: false, error: (err as Error).message } }));
     }
@@ -111,13 +114,28 @@ export function ExamplesPage() {
     showToast(`Stile rinominato in «${clean}».`);
   };
 
+  const pieceCount = profile.uploadedExamples?.length ?? 0;
+  const readiness = getStyleReadiness(profile);
+  const stale = isAnalysisStale(profile);
+  const currentSig = uploadedExamplesSignature(profile.uploadedExamples);
+  const justFinished = job?.status === 'done' && job.profileId === profile.id && job.analyzedSignature === currentSig;
+  const readingCount = Object.values(reading).filter((s) => s.busy).length;
+  const readingAny = readingCount > 0;
+  const headerMood: MascotMood =
+    readingAny || analyzing ? 'mastica' : pieceCount === 0 ? 'affamata' : justFinished || (readiness === 'ready' && !stale) ? 'entusiasta' : 'base';
+
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6">
       <header className="flex flex-col gap-3">
-        <h1 className="text-3xl font-bold">Appunti e schemi caricati</h1>
-        <p className="text-ink-soft">
-          Carica <strong>3–5 coppie</strong> di appunti e schema già fatto: così marIA impara davvero come studi. I file restano solo nel tuo browser.
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex min-w-0 flex-1 flex-col gap-2">
+            <h1 className="text-3xl font-bold md:text-4xl">Appunti e schemi caricati</h1>
+            <p className="text-ink-soft">
+              Carica <strong>3–5 coppie</strong> di appunti e schema già fatto (anche <strong>foto di schemi scritti a mano</strong>): così marIA impara davvero come studi. I file si salvano solo nel tuo browser; per leggerli passano dal nostro server, che non ne tiene copia, e il loro contenuto arriva all’AI (Google Gemini).
+            </p>
+          </div>
+          <MariaMascot mood={headerMood} size="lg" animate={headerMood === 'mastica' ? 'chew' : 'float'} />
+        </div>
 
         {/* Selettore stile + Rinomina stile direttamente da qui */}
         <div className="flex flex-wrap items-center gap-2.5">
@@ -142,21 +160,16 @@ export function ExamplesPage() {
             <EditableText label="Rinomina questo stile" value={profile.name} onSave={(v) => void renameCurrentStyle(v)} className="text-sm font-semibold" />
             <IconEdit size={13} className="text-ink-soft" />
           </div>
-          <span className="text-sm text-ink-soft">
-            · {pairs.length === 1 ? '1 coppia' : `${pairs.length} coppie`} · {profile.uploadedExamples?.length ?? 0} pezzi nello stile
+          <span className="rounded-full bg-pink-badge px-3 py-1 text-xs font-semibold text-pink-badge-ink">
+            {pairs.length === 1 ? '1 coppia' : `${pairs.length} coppie`}
+          </span>
+          <span className="rounded-full bg-ink px-3 py-1 text-xs font-semibold text-paper">
+            {plural(pieceCount, 'pezzo', 'pezzi')} nello stile
           </span>
         </div>
 
         {/* Banner stato analisi: bloccato finché almeno una coppia è ancora in lettura */}
         {(() => {
-          const pieceCount = profile.uploadedExamples?.length ?? 0;
-          const readiness = getStyleReadiness(profile);
-          const stale = isAnalysisStale(profile);
-          const currentSig = uploadedExamplesSignature(profile.uploadedExamples);
-          const justFinished = job?.status === 'done' && job.profileId === profile.id && job.analyzedSignature === currentSig;
-          const readingCount = Object.values(reading).filter((s) => s.busy).length;
-          const readingAny = readingCount > 0;
-
           if (readingAny) {
             return (
               <div
@@ -164,12 +177,21 @@ export function ExamplesPage() {
                 className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-line bg-surface px-5 py-4 text-ink shadow-sm"
               >
                 <div className="flex items-center gap-3">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent">
-                    <IconSpark size={20} />
-                  </span>
+                  <MariaMascot
+                    mood="mastica"
+                    size="sm"
+                    fallback={
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent">
+                        <IconSpark size={20} />
+                      </span>
+                    }
+                  />
                   <div>
                     <p className="font-bold">
-                      Sto leggendo {readingCount === 1 ? '1 coppia' : `${readingCount} coppie`}…
+                      {pick(
+                        `marIA sta masticando ${readingCount === 1 ? '1 coppia' : `${readingCount} coppie`}…`,
+                        `Sto leggendo ${readingCount === 1 ? '1 coppia' : `${readingCount} coppie`}…`,
+                      )}
                     </p>
                     <p className="text-sm text-ink-soft">
                       Attendi che siano letti tutti gli appunti e gli schemi caricati prima di avviare l’analisi dello stile.
@@ -187,11 +209,17 @@ export function ExamplesPage() {
             return (
               <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-accent px-5 py-4 text-accent-ink shadow-sm">
                 <div className="flex items-center gap-3">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/15">
-                    <IconSpark size={20} />
-                  </span>
+                  <MariaMascot
+                    mood="mastica"
+                    size="sm"
+                    fallback={
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/15">
+                        <IconSpark size={20} />
+                      </span>
+                    }
+                  />
                   <div>
-                    <p className="font-bold">Analisi in corso…</p>
+                    <p className="font-bold">{pick('marIA sta masticando le tue coppie…', 'Analisi in corso…')}</p>
                     <p className="text-sm opacity-90">L’IA sta studiando le tue coppie: puoi continuare a navigare, ti avviseremo appena pronta.</p>
                   </div>
                 </div>
@@ -203,9 +231,9 @@ export function ExamplesPage() {
             return (
               <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-line bg-surface px-5 py-4">
                 <div>
-                  <p className="font-bold">Passo 1: carica la tua prima coppia</p>
+                  <p className="font-bold">{pick('marIA ha fame di appunti! Carica la tua prima coppia', 'Passo 1: carica la tua prima coppia')}</p>
                   <p className="text-sm text-ink-soft">
-                    Clicca <strong>«Aggiungi una coppia»</strong> qui sotto e carica un file di appunti insieme allo schema che avevi già fatto.
+                    Clicca <strong>«Aggiungi una coppia»</strong> qui sotto e carica un PDF di appunti insieme allo schema che avevi già fatto (anche una foto di uno schema scritto a mano).
                   </p>
                 </div>
               </div>
@@ -222,7 +250,7 @@ export function ExamplesPage() {
                   <div>
                     <p className="font-bold text-question">Hai modificato le coppie: aggiorna il tuo stile</p>
                     <p className="text-sm text-ink-soft">
-                      Ora hai <strong>{pieceCount} pezzi</strong> caricati. Avvia una nuova analisi così marIA impara anche dagli ultimi appunti aggiunti.
+                      Ora hai <strong>{plural(pieceCount, 'pezzo', 'pezzi')}</strong> caricati. Avvia una nuova analisi così marIA impara anche dagli ultimi appunti aggiunti.
                     </p>
                   </div>
                 </div>
@@ -242,12 +270,20 @@ export function ExamplesPage() {
             return (
               <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-accent/40 bg-accent-soft px-5 py-4 text-ink">
                 <div className="flex items-center gap-3">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent text-accent-ink">
-                    <IconSpark size={20} />
-                  </span>
+                  <MariaMascot
+                    mood="entusiasta"
+                    size="sm"
+                    fallback={
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent text-accent-ink">
+                        <IconSpark size={20} />
+                      </span>
+                    }
+                  />
                   <div>
                     <p className="font-bold text-accent">
-                      {justFinished ? 'Analisi completata!' : '✓ Stile già imparato e pronto all’uso'}
+                      {justFinished
+                        ? pick('marIA è sazia! Analisi completata!', 'Analisi completata!')
+                        : pick('marIA è sazia! Stile imparato e pronto all’uso', '✓ Stile già imparato e pronto all’uso')}
                     </p>
                     <p className="text-sm text-ink-soft">
                       {justFinished
@@ -335,13 +371,13 @@ export function ExamplesPage() {
       {older > 0 && (
         <Card className="flex flex-wrap items-center gap-3">
           <p className="flex-1 text-sm">
-            <strong>{older} pezzi di schema caricati in precedenza.</strong>{' '}
+            <strong>{plural(older, 'pezzo di schema caricato', 'pezzi di schema caricati')} in precedenza.</strong>{' '}
             <span className="text-ink-soft">Vengono da coppie caricate prima che l’app conservasse i file.</span>
           </p>
           <Button
             variant="danger"
             onClick={async () => {
-              if (!window.confirm(`Togliere dal tuo stile i ${older} pezzi di schema caricati in precedenza?`)) return;
+              if (!window.confirm(`Togliere dal tuo stile ${older === 1 ? 'il pezzo di schema caricato' : `i ${older} pezzi di schema caricati`} in precedenza?`)) return;
               await removeOlderExamples(profileId);
               showToast('Pezzi di schema rimossi.');
             }}
@@ -396,7 +432,7 @@ function PairCard({
       <div className="grid gap-4 md:grid-cols-2">
         <Part
           title="Appunti"
-          hint="Il testo di partenza (PDF)"
+          hint="Il testo di partenza (PDF con testo)"
           files={pair.source ? [pair.source] : []}
           accept={SOURCE_ACCEPT}
           disabled={busy}
@@ -404,7 +440,7 @@ function PairCard({
         />
         <Part
           title="Schema"
-          hint="Lo schema che ne hai fatto (PDF o immagini)"
+          hint="Lo schema che ne hai fatto (PDF o foto, anche scritto a mano)"
           files={pair.schema}
           accept={SCHEMA_ACCEPT}
           multiple
@@ -539,8 +575,8 @@ function NewPair({ onStart, onCancel }: { onStart: (part: 'source' | 'schema', f
     <section aria-label="Nuova coppia" className="flex flex-col gap-3 rounded-2xl border-2 border-dashed border-accent bg-surface p-5">
       <h2 className="text-xl font-bold">Nuova coppia</h2>
       <div className="grid gap-4 md:grid-cols-2">
-        <DropZone label="1. Appunti (PDF)" accept={SOURCE_ACCEPT} files={[]} disabled={false} onFiles={(f) => void onStart('source', f.slice(0, 1))} />
-        <DropZone label="2. Schema (PDF o immagini)" accept={SCHEMA_ACCEPT} multiple files={[]} disabled={false} onFiles={(f) => void onStart('schema', f)} />
+        <DropZone label="1. Appunti (PDF con testo)" accept={SOURCE_ACCEPT} files={[]} disabled={false} onFiles={(f) => void onStart('source', f.slice(0, 1))} />
+        <DropZone label="2. Schema (PDF o foto, anche scritto a mano)" accept={SCHEMA_ACCEPT} multiple files={[]} disabled={false} onFiles={(f) => void onStart('schema', f)} />
       </div>
       <div>
         <Button variant="ghost" onClick={onCancel}>

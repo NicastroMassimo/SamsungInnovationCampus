@@ -11,12 +11,15 @@ POST   /api/style/preview               anteprima di un tipo su un brano (con lo
 POST   /api/style/from-description      descrizione a parole -> tipo + indicazioni
 POST   /api/learn-from-correction       schema corretto -> profilo con nuovi esempi
 POST   /api/correct-text                ortografia corretta in locale (pyspellchecker), senza AI e senza costi
+POST   /api/extract-text-from-images    foto di pagine di libro/appunti -> testo trascritto con Gemini
 POST   /api/suggest-sections            testo lungo -> sezioni di significato (uno schema per sezione)
 
 Il backend non conserva dati degli studenti: profilo ed esempi arrivano con ogni
 richiesta dal browser. Su disco scrive solo il registro dei costi (local_data/usage.csv).
 """
 from __future__ import annotations
+
+import asyncio
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
 
@@ -31,6 +34,7 @@ from ..schemas.style_dna import (
     AnalyzeStyleRequest,
     CorrectTextRequest,
     CorrectTextResponse,
+    ExtractTextResponse,
     WordChange,
     AnalyzeStyleResponse,
     DescribeStyleRequest,
@@ -204,8 +208,12 @@ async def learn_from_files(
             raise HTTPException(status_code=422, detail="Formato file non supportato: carica solo PDF o immagini PNG/JPG/WebP.")
         files.append((f.filename or "schema", data))
     try:
-        examples, summary = ex.examples_from_files(
-            orig_bytes, files, transcribe=lambda images: llm_client.transcribe_images(images, settings)
+        # Esecuzione in thread separato: la trascrizione delle immagini è sincrona e non deve bloccare l'event loop
+        examples, summary = await asyncio.to_thread(
+            ex.examples_from_files,
+            orig_bytes,
+            files,
+            lambda images: llm_client.transcribe_images(images, settings),
         )
     except LLMError as error:
         raise _llm_error(error) from error
@@ -379,3 +387,47 @@ def correct_text(request: CorrectTextRequest) -> CorrectTextResponse:
         raise HTTPException(status_code=422, detail="Il testo da correggere è troppo lungo.")
     text, changes = spelling.correct_text(request.text)
     return CorrectTextResponse(text=text, changes=[WordChange(before=b, after=a) for b, a in changes])
+
+
+# ---------------------------------------------------------------------------
+# Trascrizione testo da foto di libro o appunti
+# ---------------------------------------------------------------------------
+
+@router.post("/extract-text-from-images", response_model=ExtractTextResponse)
+async def extract_text_from_images(
+    images: list[UploadFile] = File(..., description="Foto di pagine di libro o appunti (PNG/JPG/WebP)"),
+) -> ExtractTextResponse:
+    """
+    Trasforma una o più foto di pagine di un libro o appunti in testo pulito usando Gemini.
+    Non salva nulla su disco: restituisce titolo e paragrafi pronti per essere revisionati e schematizzati.
+    """
+    if not images:
+        raise HTTPException(status_code=422, detail="Carica almeno una foto.")
+    if len(images) > MAX_UPLOAD_FILES:
+        raise HTTPException(status_code=422, detail=f"Troppe foto caricate insieme (massimo {MAX_UPLOAD_FILES}).")
+    raw_images: list[bytes] = []
+    for f in images:
+        data = await f.read(MAX_UPLOAD_BYTES + 1)
+        if len(data) > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=422, detail=f"La foto «{f.filename or 'immagine'}» supera il limite di 15 MB.")
+        if not _is_valid_image(data):
+            raise HTTPException(status_code=422, detail="Formato non supportato: carica solo foto PNG, JPG o WebP.")
+        raw_images.append(data)
+
+    settings = get_settings()
+    usage.start("trascrizione_foto")
+    try:
+        title, paragraphs = await asyncio.to_thread(llm_client.extract_text_from_images, raw_images, settings)
+    except LLMError as error:
+        raise _llm_error(error) from error
+    if not paragraphs:
+        raise HTTPException(
+            status_code=422,
+            detail="Non ho trovato testo leggibile nelle foto caricate. Prova con una foto più nitida o ben illuminata.",
+        )
+    return ExtractTextResponse(
+        title=title,
+        text="\n\n".join(paragraphs),
+        paragraphs=paragraphs,
+        pages=len(raw_images),
+    )

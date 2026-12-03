@@ -8,9 +8,11 @@
  */
 import { useRef, useState, type CSSProperties } from 'react';
 import { RichLine } from './RichLine';
-import { markPatch, selectionLooks, setOffsets } from '../../services/rich-text';
+import { adjustMarks, getOffsets, markPatch, selectionLooks, setOffsets } from '../../services/rich-text';
+import { readClipboard, writeClipboard } from '../../services/clipboard';
 import { fontCss } from '../../domain/fonts';
 import { useSettings } from '../../hooks/useSettings';
+import { IconCopy, IconPaste, IconScissors } from '../common/Icons';
 import { stepFontSizes, TextFormatBar } from './controls';
 import type { Cell as CellPos, Look, SchemaElement, StudySchema, TextMark } from '../../domain/study-schema';
 import { cellElement, insertTableLine, removeTableLine, setCellRich, setLookMany, styleRange, tableSize, type Recipe } from '../../services/schema-ops';
@@ -26,7 +28,12 @@ export function TableEditor({ schema, apply, readOnly = false }: { schema: Study
   const [focus, setFocus] = useState<CellPos | null>(null);
   const focusedEl = focus ? cellElement(schema, focus) : undefined;
   const [sel, setSel] = useState<{ start: number; end: number } | null>(null);
+  const [clipNotice, setClipNotice] = useState<string | null>(null);
   const tableRef = useRef<HTMLDivElement>(null);
+  const notifyClip = (msg: string) => {
+    setClipNotice(msg);
+    window.setTimeout(() => setClipNotice((cur) => (cur === msg ? null : cur)), 2000);
+  };
   const part =
     focusedEl && sel && sel.end > sel.start
       ? { el: focusedEl, start: Math.min(sel.start, focusedEl.text.length), end: Math.min(sel.end, focusedEl.text.length) }
@@ -63,6 +70,53 @@ export function TableEditor({ schema, apply, readOnly = false }: { schema: Study
     if (start === end) apply(setLookMany([el.id], { [key]: el.look?.[key] ? undefined : true }));
     else apply(styleRange(el.id, start, end, markPatch(el.look, { [key]: !selectionLooks(el.look, el.text, el.marks, start, end).every((l) => !!l[key]) })));
   };
+  const copyCell = async () => {
+    const text = part ? part.el.text.slice(part.start, part.end) : (focusedEl?.text ?? '');
+    if (!text) return;
+    await writeClipboard(text);
+    notifyClip('Copiato');
+  };
+  const cutCell = async () => {
+    if (!apply || !focus || !focusedEl) return;
+    if (part) {
+      await writeClipboard(part.el.text.slice(part.start, part.end));
+      const nextText = part.el.text.slice(0, part.start) + part.el.text.slice(part.end);
+      const nextMarks = adjustMarks(part.el.text, nextText, part.el.marks) ?? [];
+      apply(setCellRich(focus, nextText, nextMarks));
+      setSel(null);
+      requestAnimationFrame(() => {
+        const box = tableRef.current?.querySelector<HTMLElement>(`[role="textbox"][data-id="${escId(part.el.id)}"]`);
+        if (box) {
+          box.focus();
+          setOffsets(box, part.start);
+        }
+      });
+      notifyClip('Tagliato');
+      return;
+    }
+    if (!focusedEl.text) return;
+    await writeClipboard(focusedEl.text);
+    apply(setCellRich(focus, '', []));
+    notifyClip('Tagliato');
+  };
+  const pasteCell = async () => {
+    if (!apply || !focus) return;
+    const text = await readClipboard();
+    if (!text) {
+      notifyClip('Nessun testo negli appunti');
+      return;
+    }
+    const curText = focusedEl?.text ?? '';
+    const box = focusedEl ? tableRef.current?.querySelector<HTMLElement>(`[role="textbox"][data-id="${escId(focusedEl.id)}"]`) : null;
+    const live = box && document.activeElement === box ? getOffsets(box) : null;
+    const start = live ? live.start : sel ? Math.min(sel.start, curText.length) : curText.length;
+    const end = live ? live.end : sel ? Math.min(sel.end, curText.length) : start;
+    const nextText = curText.slice(0, start) + text + curText.slice(end);
+    const nextMarks = adjustMarks(curText, nextText, focusedEl?.marks) ?? [];
+    apply(setCellRich(focus, nextText, nextMarks));
+    setSel(null);
+    notifyClip('Incollato');
+  };
   return (
     <div className="flex flex-col gap-3">
       {editable && (
@@ -81,6 +135,48 @@ export function TableEditor({ schema, apply, readOnly = false }: { schema: Study
           >
             ＋ Colonna
           </button>
+          <span aria-hidden="true" className="mx-1 h-6 w-px self-center bg-line" />
+          <button
+            type="button"
+            title="Copia"
+            aria-label="Copia"
+            disabled={!focusedEl?.text}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => void copyCell()}
+            className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-line bg-surface px-2 text-xs font-semibold hover:bg-surface-2 disabled:opacity-40"
+          >
+            <IconCopy size={15} />
+            <span className="hidden sm:inline">Copia</span>
+          </button>
+          <button
+            type="button"
+            title="Taglia"
+            aria-label="Taglia"
+            disabled={!focusedEl?.text}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => void cutCell()}
+            className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-line bg-surface px-2 text-xs font-semibold hover:bg-surface-2 disabled:opacity-40"
+          >
+            <IconScissors size={15} />
+            <span className="hidden sm:inline">Taglia</span>
+          </button>
+          <button
+            type="button"
+            title="Incolla"
+            aria-label="Incolla"
+            disabled={!focus}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => void pasteCell()}
+            className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-line bg-surface px-2 text-xs font-semibold hover:bg-surface-2 disabled:opacity-40"
+          >
+            <IconPaste size={15} />
+            <span className="hidden sm:inline">Incolla</span>
+          </button>
+          {clipNotice && (
+            <span role="status" aria-live="polite" className="self-center rounded-full bg-accent-soft px-2.5 py-0.5 text-xs font-semibold text-accent">
+              {clipNotice}
+            </span>
+          )}
           <span aria-hidden="true" className="mx-1 h-6 w-px self-center bg-line" />
           <div className="flex flex-col gap-1">
             <TextFormatBar

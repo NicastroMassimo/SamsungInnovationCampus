@@ -10,7 +10,7 @@
  *      (non genera mai l'intero PDF di colpo).
  */
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { generateSchema, isBackendConfigured } from '../../api/backend-client';
+import { extractTextFromImages, generateSchema, isBackendConfigured } from '../../api/backend-client';
 import type { StudySchema } from '../../domain/study-schema';
 import { useSettings } from '../../hooks/useSettings';
 import { documentRepository } from '../../repositories/document-repository';
@@ -19,7 +19,7 @@ import { checkLastWord, shouldTriggerLiveCorrect } from '../../services/auto-cor
 import { paragraphsFromText } from '../../services/chat-request';
 import { newId } from '../../services/schema-ops';
 import { DropZone } from '../common/DropZone';
-import { IconClose, IconSpark } from '../common/Icons';
+import { IconClose, IconImage, IconSpark } from '../common/Icons';
 import { LongGraphicWarning, shouldWarnLongGraphic } from '../common/LongGraphicWarning';
 import { Button } from '../common/ui';
 import type { SelectableParagraph, SelectionMode } from '../pdf/PdfSelector';
@@ -72,8 +72,32 @@ export function AppendNotesModal({ schema, onClose, onAppend }: Props) {
   const [pageTo, setPageTo] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
 
-  // Stato della scheda "Incolla o scrivi testo"
+  // Stato della scheda "Incolla o scrivi testo" (+ lettura da foto di un libro)
   const [pastedText, setPastedText] = useState('');
+  const [readingPhoto, setReadingPhoto] = useState(false);
+  const photoInputRef = useRef<HTMLInputElement>(null);
+
+  const handlePhotoToText = async (files: File[]) => {
+    if (!files.length) return;
+    if (!isBackendConfigured()) {
+      setError('Il server dell’app non è collegato: per leggere il testo dalle foto serve l’AI.');
+      return;
+    }
+    setError(null);
+    setReadingPhoto(true);
+    try {
+      const res = await extractTextFromImages(files);
+      const body = res.text.trim();
+      const title = res.title.trim();
+      const block = title && !body.toLowerCase().startsWith(title.toLowerCase()) ? `${title}\n\n${body}` : body;
+      setPastedText((prev) => (prev.trim() ? `${prev.trim()}\n\n${block}` : block));
+      requestAnimationFrame(() => textareaRef.current?.focus());
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setReadingPhoto(false);
+    }
+  };
 
   // Invio all'AI
   const [busy, setBusy] = useState(false);
@@ -402,6 +426,25 @@ export function AppendNotesModal({ schema, onClose, onAppend }: Props) {
 
           {tab === 'paste' && (
             <div className="flex flex-col gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Button className="min-h-9 rounded-full px-3.5 py-1.5 text-sm" disabled={readingPhoto || busy} onClick={() => photoInputRef.current?.click()}>
+                  <IconImage size={15} /> {readingPhoto ? 'Leggo la foto…' : 'Allega foto'}
+                </Button>
+                <input
+                  ref={photoInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  multiple
+                  className="hidden"
+                  aria-label="Foto di un libro da trascrivere"
+                  onChange={(e) => {
+                    const files = Array.from(e.target.files ?? []);
+                    e.target.value = '';
+                    if (files.length > 0) void handlePhotoToText(files);
+                  }}
+                />
+                {readingPhoto && <span className="text-xs font-medium text-accent">Trascrivo il testo dalla foto con l’AI…</span>}
+              </div>
               <textarea
                 ref={textareaRef}
                 value={pastedText}

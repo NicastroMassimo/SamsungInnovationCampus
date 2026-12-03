@@ -10,14 +10,17 @@ import {
   DEFAULT_SETTINGS,
   FONT_OPTIONS,
   FONT_SIZE_OPTIONS,
+  MASCOT_MODE_OPTIONS,
   THEME_OPTIONS,
   UI_VARIANTS,
   type AccentChoice,
   type AppSettings,
+  type MascotMode,
   type RailTone,
 } from '../../domain/settings';
 import { navigate } from '../../hooks/useHashRoute';
 import { useSettings } from '../../hooks/useSettings';
+import { MariaLogo, MariaMascot } from '../common/MariaMascot';
 import { SpacingSlider } from '../common/SpacingSlider';
 import { Button, Card } from '../common/ui';
 
@@ -66,6 +69,7 @@ export function SettingsPage() {
   const { settings, uiVariant, updateSettings } = useSettings();
   const railTone: RailTone = settings.railTone ?? UI_VARIANTS[uiVariant].railTone;
   const accent: AccentChoice = settings.accent ?? 'default';
+  const mascotMode: MascotMode = settings.mascotMode ?? 'playful';
 
   const set =
     <K extends keyof AppSettings>(key: K) =>
@@ -136,8 +140,55 @@ export function SettingsPage() {
 
       <Card>
         <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-soft">Anteprima</p>
+        <h3 className="mb-1 text-2xl font-bold">La fotosintesi</h3>
         <p className="max-w-prose text-lg">
           <strong>La fotosintesi</strong> trasforma la luce del Sole, acqua e anidride carbonica in <strong>glucosio</strong> e libera <strong>ossigeno</strong> nell’aria.
+        </p>
+      </Card>
+
+      {/* Personalizzazione personalità e presenza della mascotte marIA */}
+      <Card className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <fieldset className="flex min-w-0 flex-1 flex-col gap-2">
+            <legend className="mb-2 text-lg font-semibold">Mascotte marIA</legend>
+            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+              {MASCOT_MODE_OPTIONS.map((o) => (
+                <label
+                  key={o.value}
+                  className={`flex cursor-pointer flex-col gap-0.5 rounded-xl border-2 px-4 py-2.5 sm:min-w-44 sm:flex-1 ${
+                    mascotMode === o.value ? 'border-accent bg-accent-soft text-accent' : 'border-line bg-surface'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="mascotMode"
+                    className="sr-only"
+                    checked={mascotMode === o.value}
+                    onChange={() => set('mascotMode')(o.value)}
+                  />
+                  <span className="font-semibold">{o.label}</span>
+                  <span className="text-xs font-normal text-ink-soft">{o.description}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <div className="flex flex-col items-center gap-1 rounded-2xl border border-line bg-paper px-4 py-3 text-center">
+            {mascotMode === 'logo_only' ? (
+              <MariaLogo variant="icona" size={56} />
+            ) : (
+              <MariaMascot mood={mascotMode === 'playful' ? 'entusiasta' : 'base'} size="md" forceShow />
+            )}
+            <span className="max-w-36 text-xs text-ink-soft">
+              {mascotMode === 'playful'
+                ? '«marIA ha fame di appunti!»'
+                : mascotMode === 'calm'
+                  ? '«Cosa vuoi schematizzare oggi?»'
+                  : 'Solo il logo nella barra'}
+            </span>
+          </div>
+        </div>
+        <p className="text-xs text-ink-soft">
+          Nota: mentre lavori dentro l’editor di uno schema, la mascotte non appare mai per evitare distrazioni.
         </p>
       </Card>
 

@@ -60,7 +60,10 @@ async function request<T>(path: string, init: RequestInit, timeoutMs: number, ex
       if (externalSignal?.aborted) throw err;
       throw new BackendError('Il backend non ha risposto in tempo.');
     }
-    throw new BackendError('Backend non raggiungibile: è avviato? (uvicorn app.main:app --port 8000)');
+    const msg = import.meta.env.DEV
+      ? 'Backend non raggiungibile: è avviato? (uvicorn app.main:app --port 8000)'
+      : 'Impossibile raggiungere il server (potrebbe essersi riavviato o aver impiegato troppo tempo). Riprova tra qualche secondo.';
+    throw new BackendError(msg);
   } finally {
     clearTimeout(timer);
     externalSignal?.removeEventListener('abort', onExternalAbort);
@@ -178,3 +181,17 @@ export interface WordChange {
  * Le parole e il significato restano quelli dello studente.
  */
 export const correctText = (text: string) => postJson<{ text: string; changes: WordChange[] }>('/api/correct-text', { text }, 30_000);
+
+export interface ExtractTextFromImagesResponse {
+  title: string;
+  text: string;
+  paragraphs: string[];
+  pages: number;
+}
+
+/** Trascrive una o più foto di pagine di libro o appunti in testo pulito usando Gemini sul backend. */
+export async function extractTextFromImages(images: File[]): Promise<ExtractTextFromImagesResponse> {
+  const form = new FormData();
+  for (const img of images) form.append('images', img);
+  return request<ExtractTextFromImagesResponse>('/api/extract-text-from-images', { method: 'POST', body: form }, 180_000);
+}

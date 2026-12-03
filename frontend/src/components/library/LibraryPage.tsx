@@ -28,6 +28,7 @@ import { installDemoSchema } from '../../services/demo-loader';
 import { mergeSchemas, newId } from '../../services/schema-ops';
 import { SchemaPreview } from '../chat/ChatPage';
 import { IconChat, IconDownload, IconFileText, IconPlus, IconSpark, IconTrash } from '../common/Icons';
+import { MariaMascot, useMascotMode } from '../common/MariaMascot';
 import { SubjectPicker } from '../common/SubjectPicker';
 import { Button, Card, Modal, Toast } from '../common/ui';
 import { TypeGallery } from './TypeGallery';
@@ -60,6 +61,7 @@ export function LibraryPage({ subjectId, initialTab = 'schemi' }: { subjectId?: 
   const profiles = useLiveQuery(() => styleProfileRepository.list(), []) ?? [];
   const { remove: removeChat } = useChat();
   const { updateSettings } = useSettings();
+  const { pick } = useMascotMode();
 
   const [tab, setTab] = useState<LibraryTab>(subjectId ? 'schemi' : initialTab);
   const [onlyFavorites, setOnlyFavorites] = useState(false);
@@ -472,15 +474,16 @@ export function LibraryPage({ subjectId, initialTab = 'schemi' }: { subjectId?: 
             {schemas === undefined ? (
               <p className="text-ink-soft">Caricamento…</p>
             ) : schemas.length === 0 ? (
-              <Card className="py-12 text-center">
-                <p className="mb-2 text-xl font-semibold">
+              <Card className="flex flex-col items-center gap-3 py-12 text-center">
+                <MariaMascot mood="affamata" size="lg" animate="float" />
+                <p className="text-xl font-semibold">
                   {onlyFavorites
                     ? 'Non hai ancora nessun preferito.'
                     : query.trim()
                       ? 'Nessuno schema corrisponde alla ricerca.'
                       : subjectId
-                        ? 'Qui non c’è ancora nessuno schema.'
-                        : 'Non hai ancora nessuno schema.'}
+                        ? pick('marIA ha fame di appunti anche qui!', 'Qui non c’è ancora nessuno schema.')
+                        : pick('marIA ha fame di appunti! Qui è ancora tutto vuoto.', 'Non hai ancora nessuno schema.')}
                 </p>
                 <p className="text-ink-soft">
                   {onlyFavorites

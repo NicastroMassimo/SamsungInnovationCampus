@@ -181,3 +181,26 @@ export const IconSelectBox = (p: Props) => (
     <rect x="4" y="4" width="16" height="16" rx="2" strokeDasharray="3.5 2.5" />
   </Base>
 );
+
+export const IconCopy = (p: Props) => (
+  <Base {...p}>
+    <rect x="9" y="9" width="11" height="11" rx="2" />
+    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+  </Base>
+);
+
+export const IconScissors = (p: Props) => (
+  <Base {...p}>
+    <circle cx="6" cy="6" r="2.5" />
+    <circle cx="6" cy="18" r="2.5" />
+    <path d="M20 4L8.12 15.88M14.47 14.48L20 20M8.12 8.12L12 12" />
+  </Base>
+);
+
+export const IconPaste = (p: Props) => (
+  <Base {...p}>
+    <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2" />
+    <rect x="9" y="3" width="6" height="4" rx="1" />
+    <path d="M9 12h6M9 16h4" />
+  </Base>
+);

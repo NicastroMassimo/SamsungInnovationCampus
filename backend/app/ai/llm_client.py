@@ -258,3 +258,27 @@ def transcribe_images(images: list[bytes], settings: Settings) -> list[StyleExam
             examples.append(StyleExample(elements=elements, links=links, schemaType=type_id,
                                          layout=layout if layout.model_dump(exclude_none=True) else None))
     return examples
+
+
+def extract_text_from_images(images: list[bytes], settings: Settings) -> tuple[str, list[str]]:
+    """Trascrive foto di pagine di libro o appunti in (titolo, lista di paragrafi) usando Gemini."""
+    title = ""
+    paragraphs: list[str] = []
+    for start in range(0, len(images), MAX_IMAGES_PER_CALL):
+        batch = images[start : start + MAX_IMAGES_PER_CALL]
+        parts = [types.Part.from_text(text=f"Ci sono {len(batch)} foto di pagine di studio, nell'ordine di lettura.")]
+        parts += [types.Part.from_bytes(data=img, mime_type=_mime(img)) for img in batch]
+        data = _call_json(
+            settings,
+            pb.EXTRACT_TEXT_SYSTEM,
+            parts,
+            pb.EXTRACT_TEXT_RESPONSE,
+            thinking_budget=0,
+        )
+        if not title:
+            title = str(data.get("titolo") or "").strip()
+        for p in data.get("paragrafi") or []:
+            clean = str(p).strip()
+            if clean:
+                paragraphs.append(clean)
+    return title, paragraphs

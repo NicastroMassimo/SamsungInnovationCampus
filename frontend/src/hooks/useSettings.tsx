@@ -49,8 +49,11 @@ function applyToDocument(s: AppSettings) {
   const size = FONT_SIZE_OPTIONS.find((f) => f.value === s.fontSize) ?? FONT_SIZE_OPTIONS[0];
   const spacing = spacingFor(s.spacingLevel);
   root.style.setProperty('--app-font', font.css);
-  // Nella Variante C i titoli usano DM Sans mentre il corpo resta nel font scelto per la lettura (Lexend)
-  root.style.setProperty('--app-heading-font', variant === 'c' ? preset.headingFontCss : font.css);
+  // Fredoka sui titoli per l'identità morbida di marIA; se lo studente sceglie OpenDyslexic o Atkinson
+  // rispettiamo la sua scelta di accessibilità anche sui titoli.
+  const keepAccessibleHeadings = s.font === 'opendyslexic' || s.font === 'atkinson';
+  const headingFont = keepAccessibleHeadings ? font.css : "'SimboliLogici', 'Fredoka', 'Lexend', system-ui, sans-serif";
+  root.style.setProperty('--app-heading-font', headingFont);
   root.style.fontSize = `${size.px}px`;
   root.style.setProperty('--app-letter-spacing', `${spacing.letter}em`);
   root.style.setProperty('--app-word-spacing', `${spacing.word}em`);
@@ -80,9 +83,11 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const saving = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
+    let active = true;
     settingsRepository
       .get()
       .then((saved) => {
+        if (!active) return;
         const req = resolveRequestedUiVariant();
         let merged: AppSettings = { ...DEFAULT_SETTINGS, ...saved, ...early.current };
         // Se l'URL chiede esplicitamente `?ui=a|b|c`, applichiamo il preset di quella proposta
@@ -98,9 +103,13 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         setLoaded(true);
       })
       .catch(() => {
+        if (!active) return;
         early.current = null;
         setLoaded(true);
       });
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => applyToDocument(settings), [settings]);

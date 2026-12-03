@@ -40,10 +40,12 @@ import { isComplete, listPairs } from '../../services/example-pairs';
 import { exportProfile, parseProfileFile } from '../../services/profile-file';
 import { EditableText } from '../common/EditableText';
 import { IconBook, IconChevronDown, IconEdit, IconPlus, IconSpark } from '../common/Icons';
+import { MariaMascot, useMascotMode } from '../common/MariaMascot';
 import { Button, Card, Modal, Toast } from '../common/ui';
 import { SchemaView } from '../editors/SchemaView';
 import { TypePicker } from '../editors/TypePicker';
 import { LazyPreview } from '../library/TypeGallery';
+import { plural } from '../../services/plural';
 
 const SAMPLE_TEXT =
   "La fotosintesi è il processo con cui le piante verdi producono il proprio nutrimento. Nelle foglie la clorofilla cattura la luce del Sole; " +
@@ -63,6 +65,7 @@ type Choice = Pick<StyleProfile, 'schemaType'> & Partial<Pick<StyleProfile, 'sty
 
 export function StylePage() {
   const { uiVariant } = useSettings();
+  const { pick } = useMascotMode();
   const { job, startAnalysis, markRead, clearJob } = useStyleAnalysis();
   const [profiles, setProfiles] = useState<StyleProfile[]>([]);
   const [profile, setProfile] = useState<StyleProfile | null>(null);
@@ -153,7 +156,7 @@ export function StylePage() {
         const known = profile.uploadedExamples ?? [];
         const merged = mergeExamples(known, parsed.examples);
         await save({ uploadedExamples: merged });
-        showToast(`Aggiunti ${merged.length - known.length} pezzi allo stile «${profile.name}».`);
+        showToast(`Aggiunti ${plural(merged.length - known.length, 'pezzo', 'pezzi')} allo stile «${profile.name}».`);
         return;
       }
       await styleProfileRepository.save(parsed.profile);
@@ -344,11 +347,18 @@ export function StylePage() {
   // Stato analisi in corso o errore
   const analysisBanner = isAnalyzing ? (
     <div className="flex items-center gap-3 rounded-2xl border border-accent/40 bg-accent-soft px-5 py-4">
-      <span aria-hidden="true" className="h-3 w-3 animate-pulse rounded-full bg-accent" />
-      <span className="font-semibold text-accent">Sto analizzando i tuoi schemi…</span>
+      <MariaMascot
+        mood="mastica"
+        size="sm"
+        fallback={<span aria-hidden="true" className="h-3 w-3 animate-pulse rounded-full bg-accent" />}
+      />
+      <span className="font-semibold text-accent">{pick('marIA sta masticando i tuoi schemi…', 'Sto analizzando i tuoi schemi…')}</span>
     </div>
   ) : job?.profileId === profile.id && job.status === 'error' ? (
-    <p className="rounded-xl border border-danger px-4 py-3 text-sm text-danger">Analisi non riuscita: {job.error}</p>
+    <div className="flex items-center gap-3 rounded-xl border border-danger px-4 py-3 text-sm text-danger">
+      <MariaMascot mood="affamata" size="xs" />
+      <span>Analisi non riuscita: {job.error}</span>
+    </div>
   ) : null;
 
   // Risultato dell'analisi (ZERO papiro, 1 SOLA anteprima grande + pillole alternative compatte!)
@@ -462,7 +472,7 @@ export function StylePage() {
               <div className="flex items-center justify-between">
                 <span className="text-sm font-bold">Esempi caricati</span>
                 <span className="rounded-full bg-accent-soft px-2.5 py-0.5 text-xs font-bold text-accent">
-                  {completePairs} {completePairs === 1 ? 'coppia' : 'coppie'} · {pieces} pezzi
+                  {plural(completePairs, 'coppia', 'coppie')} · {plural(pieces, 'pezzo', 'pezzi')}
                 </span>
               </div>
               <Button variant="primary" className="w-full" onClick={() => navigate({ page: 'examples' })}>

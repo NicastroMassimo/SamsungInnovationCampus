@@ -265,6 +265,14 @@ describe('correzioni e schema senza AI', () => {
     expect(countCorrections(initial, current)).toMatchObject({ added: 1, removed: 1, changed: 1, moved: 1 });
   });
 
+  it('conta anche le frecce (links) rimosse, aggiunte o modificate', () => {
+    const initial = run(page([el('a', 'A', 0), el('b', 'B', 0)], 'free_canvas'), addLink('a', 'b', 'causa'));
+    const withoutLink = { ...initial, links: [] };
+    expect(countCorrections(initial, withoutLink)).toMatchObject({ added: 0, removed: 1, changed: 0, moved: 0 });
+    const addedLink = run(initial, addLink('b', 'a'));
+    expect(countCorrections(initial, addedLink)).toMatchObject({ added: 1, removed: 0, changed: 0, moved: 0 });
+  });
+
   it('senza AI lo schema parte dalle parole evidenziate, con il testo accanto', () => {
     const schema = createManualSchema([{ text: 'Hegel critica il romanticismo.', keywords: ['Hegel'] }], { title: 'T', schemaType: 'bullet_list' });
     expect(schema.elements.map((e) => e.text)).toEqual(['Hegel']);

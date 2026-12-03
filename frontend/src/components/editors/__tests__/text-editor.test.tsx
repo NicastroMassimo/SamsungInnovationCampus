@@ -1,10 +1,11 @@
 /** L'editor di testo usato come farebbe lo studente: scrive, va a capo, rientra. */
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { produce } from 'immer';
 import { useState } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { StudySchema } from '../../../domain/study-schema';
 import type { Recipe } from '../../../services/schema-ops';
+import { clearInternalClipboard } from '../../../services/clipboard';
 import { TextEditor } from '../TextEditor';
 import { SettingsProvider } from '../../../hooks/useSettings';
 import { setOffsets } from '../../../services/rich-text';
@@ -37,7 +38,10 @@ const renderEditor = () =>
     </SettingsProvider>,
   );
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  clearInternalClipboard();
+});
 
 describe('TextEditor', () => {
   it('Invio crea una riga, Tab a inizio riga la rientra', () => {
@@ -114,5 +118,43 @@ describe('TextEditor', () => {
     fireEvent.pointerUp(window, { clientY: 45 });
 
     expect(screen.getAllByText(/2 righe selezionate/).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('i pulsanti Copia, Taglia e Incolla funzionano sulle parole selezionate anche senza scorciatoie da tastiera', async () => {
+    const twoLines: StudySchema = {
+      ...start,
+      elements: [
+        { id: 'a', parentId: null, text: 'Utopia Controriforma', kind: 'text', indent: 0 },
+        { id: 'b', parentId: null, text: 'Storia ', kind: 'text', indent: 0 },
+      ],
+    };
+    function ClipHarness() {
+      const [schema, setSchema] = useState(twoLines);
+      const [focused, setFocused] = useState<string | null>(null);
+      latest = schema;
+      return <TextEditor schema={schema} apply={(r: Recipe) => setSchema((s) => produce(s, r))} focusedId={focused} onFocusChange={setFocused} />;
+    }
+    render(
+      <SettingsProvider>
+        <ClipHarness />
+      </SettingsProvider>,
+    );
+
+    const [first, second] = screen.getAllByRole('textbox');
+    // Seleziona "Controriforma" (caratteri 7..20) e premi Taglia
+    fireEvent.focus(first);
+    setOffsets(first, 7, 20);
+    fireEvent.mouseUp(first);
+    fireEvent.click(screen.getByRole('button', { name: 'Taglia il testo selezionato' }));
+
+    await waitFor(() => expect(latest.elements[0].text).toBe('Utopia '));
+
+    // Sposta il cursore alla fine della seconda riga e premi Incolla
+    fireEvent.focus(second);
+    setOffsets(second, 7, 7);
+    fireEvent.mouseUp(second);
+    fireEvent.click(screen.getByRole('button', { name: 'Incolla' }));
+
+    await waitFor(() => expect(latest.elements[1].text).toBe('Storia Controriforma'));
   });
 });

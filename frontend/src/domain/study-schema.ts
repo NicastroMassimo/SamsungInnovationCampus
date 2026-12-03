@@ -104,6 +104,11 @@ export const TextMarkSchema = z.object({
 });
 export type TextMark = z.infer<typeof TextMarkSchema>;
 
+/** Lato di aggancio di una freccia su un elemento: sopra, destra, sotto, sinistra. */
+export const HANDLE_SIDES = ['t', 'r', 'b', 'l'] as const;
+export const HandleSideSchema = z.enum(HANDLE_SIDES);
+export type HandleSide = z.infer<typeof HandleSideSchema>;
+
 /** Aspetto di una freccia o di un ramo sulla tela. */
 export const LinkLookSchema = z.object({
   line: z.enum(['solid', 'dashed', 'dotted']).optional(),
@@ -114,6 +119,9 @@ export const LinkLookSchema = z.object({
   arrow: z.enum(['none', 'end', 'both']).optional(),
   /** Forma: curva (smooth) o dritta (straight). */
   curve: z.enum(['smooth', 'straight']).optional(),
+  /** Lato scelto dallo studente per la partenza e l'arrivo della freccia (se assenti: automatico). */
+  sourceSide: HandleSideSchema.optional(),
+  targetSide: HandleSideSchema.optional(),
 });
 export type LinkLook = z.infer<typeof LinkLookSchema>;
 

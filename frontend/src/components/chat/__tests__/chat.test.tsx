@@ -16,10 +16,11 @@ import { paragraphsFromText, titleFor } from '../../../services/chat-request';
 import { ChatPage } from '../ChatPage';
 
 // Il backend è finto: nessuna chiamata vera all'AI nei test
-const backend = vi.hoisted(() => ({ configured: true, generate: vi.fn() }));
+const backend = vi.hoisted(() => ({ configured: true, generate: vi.fn(), extractPhotos: vi.fn() }));
 vi.mock('../../../api/backend-client', () => ({
   isBackendConfigured: () => backend.configured,
   generateSchema: backend.generate,
+  extractTextFromImages: backend.extractPhotos,
 }));
 // Le anteprime disegnano le mappe con la tela, che jsdom non sa disegnare
 vi.mock('../../library/TypeGallery', () => ({
@@ -47,6 +48,7 @@ beforeEach(async () => {
   backend.configured = true;
   backend.generate.mockReset();
   backend.generate.mockImplementation(async (req: { title: string; paragraphs: string[] }) => fakeSchema(req.title, req.paragraphs));
+  backend.extractPhotos.mockReset();
 });
 afterEach(cleanup);
 
@@ -185,6 +187,29 @@ describe('conversazioni salvate', () => {
     await screen.findByText(/spostata nel Cestino/);
     await conversationRepository.restore(conversation.id);
     expect(await conversationRepository.list()).toHaveLength(1);
+  });
+
+  it('caricare la foto di un libro la trasforma in testo pronto da schematizzare', async () => {
+    backend.extractPhotos.mockResolvedValue({
+      title: 'La rivoluzione industriale',
+      text: 'Inizia in Inghilterra nel Settecento.\n\nLa macchina a vapore trasforma la produzione.',
+      paragraphs: ['Inizia in Inghilterra nel Settecento.', 'La macchina a vapore trasforma la produzione.'],
+      pages: 1,
+    });
+    await renderChat();
+    const photoInput = screen.getByLabelText('Foto di un libro da schematizzare') as HTMLInputElement;
+    const photo = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'libro.png', { type: 'image/png' });
+    fireEvent.change(photoInput, { target: { files: [photo] } });
+
+    await screen.findByText(/Testo trascritto da 1 foto/);
+    const box = screen.getByRole('textbox', { name: 'Testo da schematizzare' }) as HTMLTextAreaElement;
+    expect(box.value).toContain('La rivoluzione industriale');
+    expect(box.value).toContain('La macchina a vapore trasforma la produzione.');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Crea lo schema' }));
+    await screen.findByRole('button', { name: 'Apri e modifica' });
+    expect(backend.generate).toHaveBeenCalledTimes(1);
+    expect(backend.generate.mock.calls[0][0].title).toBe('La rivoluzione industriale');
   });
 
   it('rotte delle conversazioni', () => {

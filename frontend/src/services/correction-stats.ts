@@ -28,7 +28,18 @@ export function countCorrections(initial: StudySchema, current: StudySchema): Co
     if (old.text !== e.text || old.kind !== e.kind) changed += 1;
     if ((old.parentId ?? null) !== (e.parentId ?? null) || (old.indent ?? 0) !== (e.indent ?? 0)) moved += 1;
   }
-  const removed = [...before.keys()].filter((id) => !after.has(id)).length;
+  let removed = [...before.keys()].filter((id) => !after.has(id)).length;
+
+  // Anche le frecce aggiunte, tolte o cambiate sono correzioni reali da imparare
+  const beforeLinks = new Map(initial.links.map((l) => [l.id, l]));
+  const afterLinks = new Map(current.links.map((l) => [l.id, l]));
+  for (const [id, l] of afterLinks) {
+    const old = beforeLinks.get(id);
+    if (!old) added += 1;
+    else if (old.source !== l.source || old.target !== l.target || (old.label ?? '') !== (l.label ?? '')) changed += 1;
+  }
+  removed += [...beforeLinks.keys()].filter((id) => !afterLinks.has(id)).length;
+
   return { schemaId: current.id, savedAt: new Date().toISOString(), added, removed, changed, moved };
 }
 

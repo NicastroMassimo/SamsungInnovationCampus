@@ -33,6 +33,7 @@ import { SchemaView } from '../editors/SchemaView';
 import { SourcePanel } from '../editors/SourcePanel';
 import { TypeChooser } from '../editors/TypePicker';
 import { AppendNotesModal } from './AppendNotesModal';
+import { plural } from '../../services/plural';
 
 const SAVE_LABEL: Record<SaveStatus, string> = {
   saved: '✓ Salvato',
@@ -127,7 +128,7 @@ export function EditorPage({ schemaId }: { schemaId: string }) {
       }
       await editor.rebaseInitial();
       showToast(
-        `Imparato in «${updated.name}»! ${correction.added} aggiunte, ${correction.removed} tolte, ${correction.changed} cambiate, ${correction.moved} spostate.`,
+        `Imparato in «${updated.name}»! ${plural(correction.added, 'aggiunta', 'aggiunte')}, ${plural(correction.removed, 'tolta', 'tolte')}, ${plural(correction.changed, 'cambiata', 'cambiate')}, ${plural(correction.moved, 'spostata', 'spostate')}.`,
         7000,
       );
     } catch (err) {

@@ -78,6 +78,14 @@ describe('barra "Testo" su una parte', () => {
     box.innerHTML = '<br>';
     expect(fromDom(box).text).toBe('');
   });
+
+  it('un "a capo" finale resta visibile (<br>) e si rilegge esattamente come \\n', () => {
+    const box = document.createElement('div');
+    const html = toHtml('prima riga\n', []);
+    expect(html).toBe('prima riga\n<br>');
+    box.innerHTML = html;
+    expect(fromDom(box).text).toBe('prima riga\n');
+  });
 });
 
 describe('casella modificabile', () => {

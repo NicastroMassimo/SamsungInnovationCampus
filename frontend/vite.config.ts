@@ -14,22 +14,26 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['icon.svg'],
+      includeAssets: ['favicon.png', 'icon-192.png', 'icon-512.png', 'icon.svg', 'mascot/*.png'],
       manifest: {
         name: 'marIA — I tuoi appunti, organizzati a modo tuo',
         short_name: 'marIA',
         description: 'Schemi di studio personalizzati per studenti con DSA (Local-First).',
         lang: 'it',
-        theme_color: '#f3efe5',
-        background_color: '#f3efe5',
+        theme_color: '#fff8e5',
+        background_color: '#fff8e5',
         display: 'standalone',
-        icons: [{ src: 'icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' }],
+        icons: [
+          { src: 'icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+          { src: 'icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
+        ],
       },
       workbox: {
         // Il worker di PDF.js e i font sono grandi: alziamo il limite della cache offline.
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
-        // webp: le immagini del carosello di benvenuto, così si vedono anche offline
-        globPatterns: ['**/*.{js,mjs,css,html,svg,woff,woff2,webp}'],
+        // webp/png: immagini del carosello di benvenuto e mascotte marIA disponibili anche offline
+        globPatterns: ['**/*.{js,mjs,css,html,svg,png,woff,woff2,webp}'],
       },
     }),
   ],

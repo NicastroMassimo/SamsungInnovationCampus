@@ -8,6 +8,7 @@
  */
 import { useEffect } from 'react';
 import { IconSpark } from './Icons';
+import { MariaLogo, MariaMascot, useMascotMode } from './MariaMascot';
 import { Button } from './ui';
 
 export function UntrainedStyleModal({
@@ -37,6 +38,7 @@ export function UntrainedStyleModal({
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
+  const { isPlayful } = useMascotMode();
   const needsAnalysis = reason === 'needs_analysis';
   const styleLabel = activeStyleName ? `«${activeStyleName}»` : 'Il tuo stile';
 
@@ -52,8 +54,13 @@ export function UntrainedStyleModal({
         onClick={(e) => e.stopPropagation()}
         className="flex w-full max-w-md flex-col gap-4 rounded-2xl border border-line bg-surface p-7 shadow-2xl"
       >
-        <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-target text-question">
-          <IconSpark size={22} />
+        <div className="flex items-center gap-3">
+          <MariaMascot mood="affamata" size="md" fallback={<MariaLogo size={48} />} />
+          {isPlayful && (
+            <span className="rounded-full bg-pink-badge px-3 py-1 text-xs font-semibold text-pink-badge-ink">
+              {needsAnalysis ? 'marIA non ha ancora assaggiato le tue coppie!' : 'marIA ha fame dei tuoi schemi!'}
+            </span>
+          )}
         </div>
         <h2 className="text-2xl font-bold">
           {needsAnalysis ? 'Non hai ancora analizzato i tuoi schemi' : 'Il tuo stile non è ancora allenato'}

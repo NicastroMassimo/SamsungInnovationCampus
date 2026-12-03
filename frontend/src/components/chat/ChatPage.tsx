@@ -7,6 +7,7 @@
  */
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useRef, useState, type DragEvent, type RefObject } from 'react';
+import { extractTextFromImages, isBackendConfigured } from '../../api/backend-client';
 import { getSchemaType } from '../../domain/catalog';
 import { getStyleReadiness, type StyleReadiness } from '../../domain/style-dna';
 import type { AppMessage, ChatMessage } from '../../domain/conversation';
@@ -23,8 +24,9 @@ import { suggestSubject } from '../../services/auto-subject';
 import { checkLastWord, shouldTriggerLiveCorrect, type LiveFix } from '../../services/auto-correct';
 import { SAMPLE_TEXTS } from '../../services/chat-request';
 import { setPendingPdf } from '../../services/pending-pdf';
-import { IconClose, IconFileText, IconPaperclip, IconSend, IconSpark } from '../common/Icons';
+import { IconClose, IconFileText, IconImage, IconPaperclip, IconSend, IconSpark } from '../common/Icons';
 import { countTextWords, LongGraphicWarning, shouldWarnLongGraphic } from '../common/LongGraphicWarning';
+import { MariaMascot, useMascotMode } from '../common/MariaMascot';
 import { SubjectPicker } from '../common/SubjectPicker';
 import { Button } from '../common/ui';
 import { UntrainedStyleModal } from '../common/UntrainedStyleModal';
@@ -43,6 +45,7 @@ export function ChatPage({ conversationId }: { conversationId?: string }) {
     [conversationId, conversation],
   );
   const { startAnalysis } = useStyleAnalysis();
+  const { pick } = useMascotMode();
   const messages = conversation?.messages ?? [];
   const bottom = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
@@ -120,9 +123,12 @@ export function ChatPage({ conversationId }: { conversationId?: string }) {
               )}
             </p>
           )}
-          <h1 className="text-3xl font-bold md:text-4xl">Cosa vuoi schematizzare oggi?</h1>
+          <MariaMascot mood={readiness !== 'ready' ? 'affamata' : 'base'} size="xl" animate="float" />
+          <h1 className="text-3xl font-bold md:text-4xl">
+            {pick('marIA ha fame di appunti!', 'Cosa vuoi schematizzare oggi?')}
+          </h1>
           <p className="max-w-xl text-base text-ink-soft md:text-lg">
-            Incolla i tuoi appunti o trascina un PDF qui sotto. La materia viene riconosciuta in automatico e puoi sempre cambiarla.
+            Incolla i tuoi appunti, trascina un PDF o carica la foto di un libro qui sotto. La materia viene riconosciuta in automatico e puoi sempre cambiarla.
           </p>
           <div className="flex flex-wrap justify-center gap-2.5 pt-1">
             {SAMPLE_TEXTS.map((s) => (
@@ -192,6 +198,7 @@ function StudentBubble({ message }: { message: Extract<ChatMessage, { role: 'stu
 }
 
 function WorkingBubble({ progress }: { progress?: string }) {
+  const { pick } = useMascotMode();
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     const t = window.setTimeout(() => setSlow(true), 14_000);
@@ -200,8 +207,14 @@ function WorkingBubble({ progress }: { progress?: string }) {
   return (
     <div className="flex max-w-[85%] flex-col gap-1 rounded-2xl rounded-bl-md border border-line bg-surface px-4 py-3">
       <div className="flex items-center gap-3">
-        <span aria-hidden="true" className="h-3 w-3 shrink-0 animate-pulse rounded-full bg-accent" />
-        <span>{progress ?? 'Preparo lo schema…'}</span>
+        <MariaMascot
+          mood="mastica"
+          size="sm"
+          fallback={<span aria-hidden="true" className="h-3 w-3 shrink-0 animate-pulse rounded-full bg-accent" />}
+        />
+        <span className="font-medium">
+          {progress ?? pick('marIA sta masticando i tuoi appunti… ci vorrà ancora qualche secondo!', 'Preparo lo schema…')}
+        </span>
       </div>
       {slow && <p className="pl-6 text-xs text-ink-soft">Il server si sta svegliando o sta elaborando con calma: resisti qualche secondo…</p>}
     </div>
@@ -210,6 +223,7 @@ function WorkingBubble({ progress }: { progress?: string }) {
 
 function AppReply({ conversationId, message }: { conversationId: string; message: AppMessage }) {
   const { retry, buildByHand } = useChat();
+  const { pick } = useMascotMode();
   const subject = useLiveQuery(async () => (message.request.subjectId ? subjectRepository.get(message.request.subjectId) : undefined), [message.request.subjectId]);
   const record = useLiveQuery(async () => (message.schemaId ? ((await schemaRepository.get(message.schemaId)) ?? null) : undefined), [message.schemaId]);
 
@@ -218,22 +232,25 @@ function AppReply({ conversationId, message }: { conversationId: string; message
   }
   if (message.status === 'error') {
     return (
-      <div className="flex max-w-[85%] flex-col gap-3 rounded-2xl rounded-bl-md border border-danger bg-surface px-4 py-3">
-        <p>
-          <strong className="text-danger">Lo schema non è stato preparato.</strong> {message.error}
-        </p>
-        <div className="flex flex-wrap gap-2">
-          <Button onClick={() => void retry(conversationId, message.id)}>Riprova</Button>
-          {message.prepared && (
-            <Button
-              onClick={async () => {
-                const id = await buildByHand(conversationId, message.id);
-                if (id) navigate({ page: 'editor', schemaId: id });
-              }}
-            >
-              Costruiscilo a mano
-            </Button>
-          )}
+      <div className="flex max-w-[85%] items-start gap-3 rounded-2xl rounded-bl-md border border-danger bg-surface px-4 py-3">
+        <MariaMascot mood="affamata" size="sm" />
+        <div className="flex flex-1 flex-col gap-3">
+          <p>
+            <strong className="text-danger">{pick('Ops! A marIA è andato di traverso qualcosa.', 'Lo schema non è stato preparato.')}</strong> {message.error}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => void retry(conversationId, message.id)}>Riprova</Button>
+            {message.prepared && (
+              <Button
+                onClick={async () => {
+                  const id = await buildByHand(conversationId, message.id);
+                  if (id) navigate({ page: 'editor', schemaId: id });
+                }}
+              >
+                Costruiscilo a mano
+              </Button>
+            )}
+          </div>
         </div>
       </div>
     );
@@ -268,10 +285,15 @@ function AppReply({ conversationId, message }: { conversationId: string; message
         <Button variant="primary" onClick={() => navigate({ page: 'editor', schemaId: schema.id })}>
           Apri e modifica
         </Button>
-        <span className="text-sm text-ink-soft">
-          {record.origin === 'ai' ? 'Proposta pronta da rifinire' : 'Da costruire a mano, con il testo accanto'}
-          {subject ? ` · salvato in ${subject.name}` : ''}.
-        </span>
+        <div className="flex items-center gap-2 text-sm text-ink-soft">
+          {record.origin === 'ai' && <MariaMascot mood="entusiasta" size="xs" />}
+          <span>
+            {record.origin === 'ai'
+              ? pick('marIA è sazia! Proposta pronta da rifinire', 'Proposta pronta da rifinire')
+              : 'Da costruire a mano, con il testo accanto'}
+            {subject ? ` · salvato in ${subject.name}` : ''}.
+          </span>
+        </div>
       </div>
     </article>
   );
@@ -308,6 +330,7 @@ function Composer({
   const { send } = useChat();
   const { startAnalysis } = useStyleAnalysis();
   const { settings, updateSettings } = useSettings();
+  const { pick } = useMascotMode();
   const profiles = useLiveQuery(() => styleProfileRepository.list(), []) ?? [];
   const subjects = useLiveQuery(() => subjectRepository.list(), []) ?? [];
   const schemas = useLiveQuery(() => schemaRepository.list(), []) ?? [];
@@ -318,11 +341,14 @@ function Composer({
   const [file, setFile] = useState<File | null>(null);
   const [pdfPages, setPdfPages] = useState<number | undefined>(undefined);
   const [fileError, setFileError] = useState<string | null>(null);
+  const [transcribingPhotos, setTranscribingPhotos] = useState(false);
+  const [photoNotice, setPhotoNotice] = useState<string | null>(null);
   const [over, setOver] = useState(false);
   const [popupReason, setPopupReason] = useState<'empty' | 'needs_analysis' | null>(null);
   const [lastFix, setLastFix] = useState<LiveFix | null>(null);
   const [appendMode, setAppendMode] = useState(true);
   const fileInput = useRef<HTMLInputElement>(null);
+  const photoInput = useRef<HTMLInputElement>(null);
 
   const liveCorrect = settings.autoCorrect ?? true;
 
@@ -368,17 +394,55 @@ function Composer({
     }
   }, [text, file, subjects, schemas, manualSubject]);
 
+  const isImageFile = (f: File) =>
+    ['image/png', 'image/jpeg', 'image/webp'].includes(f.type) || /\.(png|jpe?g|webp)$/i.test(f.name);
+  const isPdfFile = (f: File) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf');
+
   const attach = (f: File | undefined) => {
     if (!f) return;
-    if (f.type !== 'application/pdf' && !f.name.toLowerCase().endsWith('.pdf')) {
-      setFileError('Si possono allegare solo file PDF.');
+    if (!isPdfFile(f)) {
+      setFileError('Si possono allegare solo file PDF o foto di libri (PNG, JPG, WebP).');
       return;
     }
     setFileError(null);
+    setPhotoNotice(null);
     setFile(f);
   };
 
-  const canSend = (text.trim() !== '' || file !== null) && !!(activeProfile ?? profiles[0]?.id);
+  const attachPhotos = async (incoming: File[]) => {
+    const valid = incoming.filter(isImageFile);
+    if (valid.length === 0) {
+      setFileError('Carica solo foto PNG, JPG o WebP.');
+      return;
+    }
+    if (!isBackendConfigured()) {
+      setFileError('Il server dell’app non è collegato: per trasformare le foto in testo serve l’AI.');
+      return;
+    }
+    setFileError(null);
+    setPhotoNotice(null);
+    setFile(null);
+    setTranscribingPhotos(true);
+    try {
+      const result = await extractTextFromImages(valid);
+      const body = result.text.trim();
+      const title = result.title.trim();
+      const withTitle =
+        title && !body.toLowerCase().startsWith(title.toLowerCase()) ? `${title}\n\n${body}` : body;
+      const merged = text.trim() ? `${text.trim()}\n\n${withTitle}` : withTitle;
+      setText(merged);
+      setPhotoNotice(
+        `Testo trascritto da ${result.pages === 1 ? '1 foto' : `${result.pages} foto`} — controllalo o modificalo prima di creare lo schema.`,
+      );
+      requestAnimationFrame(() => textarea.current?.focus());
+    } catch (err) {
+      setFileError((err as Error).message);
+    } finally {
+      setTranscribingPhotos(false);
+    }
+  };
+
+  const canSend = !transcribingPhotos && (text.trim() !== '' || file !== null) && !!(activeProfile ?? profiles[0]?.id);
   const effectiveProfileId = activeProfile ?? profiles[0]?.id;
 
   // Conta velocemente le pagine di un PDF allegato per avvisare se lo stile attivo è una mappa/grafico
@@ -420,6 +484,7 @@ function Composer({
     const sent = send({ text, file: file ?? undefined, subjectId, styleProfileId: pid, appendToSchemaId }, conversationId);
     setText('');
     setFile(null);
+    setPhotoNotice(null);
     setLastFix(null);
     setManualSubject(false);
     setAutoDetected(false);
@@ -440,7 +505,14 @@ function Composer({
   const drop = (e: DragEvent) => {
     e.preventDefault();
     setOver(false);
-    attach(e.dataTransfer.files[0]);
+    const dropped = Array.from(e.dataTransfer.files);
+    if (dropped.length === 0) return;
+    const images = dropped.filter(isImageFile);
+    if (images.length > 0) {
+      void attachPhotos(images);
+      return;
+    }
+    attach(dropped[0]);
   };
 
   return (
@@ -502,9 +574,23 @@ function Composer({
           autoCorrect={settings.spellcheck ? 'on' : 'off'}
           lang="it"
           rows={3}
-          placeholder={file ? 'Titolo dello schema (facoltativo)…' : 'Incolla qui un testo, una sbobina o i tuoi appunti da schematizzare…'}
+          placeholder={file ? 'Titolo dello schema (facoltativo)…' : 'Incolla qui un testo, allega un PDF o carica la foto di un libro da schematizzare…'}
           className="max-h-72 min-h-20 resize-y rounded-lg bg-transparent px-2 py-1 outline-none"
         />
+        {transcribingPhotos && (
+          <div role="status" aria-live="polite" className="flex items-center gap-2.5 self-start rounded-xl bg-accent-soft px-3.5 py-2 text-sm font-medium text-accent">
+            <MariaMascot mood="mastica" size="xs" fallback={<span aria-hidden="true" className="h-2.5 w-2.5 animate-pulse rounded-full bg-accent" />} />
+            <span>{pick('marIA sta leggendo la foto del libro…', 'Trascrivo il testo dalla foto…')}</span>
+          </div>
+        )}
+        {photoNotice && !transcribingPhotos && (
+          <div className="flex items-center gap-2 self-start rounded-full bg-accent-soft px-3.5 py-1 text-xs font-medium text-accent">
+            <span>✓ {photoNotice}</span>
+            <button type="button" aria-label="Chiudi avviso foto" onClick={() => setPhotoNotice(null)} className="rounded-full p-0.5 hover:bg-surface">
+              <IconClose size={13} />
+            </button>
+          </div>
+        )}
         {lastFix && (
           <div className="flex items-center gap-2 self-start rounded-full bg-accent-soft px-3 py-1 text-xs">
             <span>
@@ -558,7 +644,7 @@ function Composer({
           />
         )}
         <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2.5">
-          <Button className="min-h-10 rounded-full px-3.5 py-1.5 text-sm" onClick={() => fileInput.current?.click()}>
+          <Button className="min-h-10 rounded-full px-3.5 py-1.5 text-sm" disabled={transcribingPhotos} onClick={() => fileInput.current?.click()}>
             <IconPaperclip size={15} /> Allega PDF
           </Button>
           <input
@@ -570,6 +656,22 @@ function Composer({
             onChange={(e) => {
               attach(e.target.files?.[0]);
               e.target.value = '';
+            }}
+          />
+          <Button className="min-h-10 rounded-full px-3.5 py-1.5 text-sm" disabled={transcribingPhotos} onClick={() => photoInput.current?.click()}>
+            <IconImage size={15} /> Allega foto
+          </Button>
+          <input
+            ref={photoInput}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            multiple
+            className="hidden"
+            aria-label="Foto di un libro da schematizzare"
+            onChange={(e) => {
+              const files = Array.from(e.target.files ?? []);
+              e.target.value = '';
+              if (files.length > 0) void attachPhotos(files);
             }}
           />
           <div className="flex items-center gap-1.5">

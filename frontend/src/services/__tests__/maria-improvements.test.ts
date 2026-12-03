@@ -10,10 +10,10 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS, UI_VARIANTS } from '../../domain/settings';
-import type { StudySchema } from '../../domain/study-schema';
+import { parseStudySchema, type StudySchema } from '../../domain/study-schema';
 import { AppDatabase } from '../../repositories/db';
 import { DexieSchemaRepository } from '../../repositories/schema-repository';
-import { appendFromSchema, mergeSchemas, reconnectLink, setSchemaType } from '../schema-ops';
+import { addLink, appendFromSchema, mergeSchemas, reconnectBranch, reconnectLink, setSchemaType } from '../schema-ops';
 import { toggleList } from '../text-lists';
 
 function sampleSchema(id: string, title: string, type = 'indented_page', texts = ['Corelli', 'sonate']): StudySchema {
@@ -40,11 +40,12 @@ function sampleSchema(id: string, title: string, type = 'indented_page', texts =
 }
 
 describe('Miglioramenti dalla prova con Maria', () => {
-  it('Variante B è il default con font Lexend e barra scura', () => {
+  it('Tema marIA (crema e blu) con font Lexend, barra chiara e mascotte giocosa è il default', () => {
     expect(DEFAULT_SETTINGS.uiVariant).toBe('b');
     expect(DEFAULT_SETTINGS.font).toBe('lexend');
-    expect(DEFAULT_SETTINGS.theme).toBe('pietra');
-    expect(DEFAULT_SETTINGS.railTone).toBe('dark');
+    expect(DEFAULT_SETTINGS.theme).toBe('maria');
+    expect(DEFAULT_SETTINGS.railTone).toBe('light');
+    expect(DEFAULT_SETTINGS.mascotMode).toBe('playful');
     expect(UI_VARIANTS.b.font).toBe('lexend');
   });
 
@@ -53,13 +54,30 @@ describe('Miglioramenti dalla prova con Maria', () => {
     expect(toggleList('', 'number')).toBe('1. ');
   });
 
-  it('reconnectLink sposta gli estremi di una freccia senza eliminarla', () => {
+  it('reconnectLink sposta gli estremi di una freccia senza eliminarla e salva i lati scelti', () => {
     const s = sampleSchema('m1', 'Musica', 'mind_map', ['Corelli', 'sonate', 'chiesa']);
     s.links.push({ id: 'l1', source: 'm1_e0', target: 'm1_e1', look: { line: 'solid', curve: 'straight' } });
-    reconnectLink('l1', 'm1_e1', 'm1_e2')(s);
+    reconnectLink('l1', 'm1_e1', 'm1_e2', { sourceSide: 'l', targetSide: 't' })(s);
     expect(s.links[0].source).toBe('m1_e1');
     expect(s.links[0].target).toBe('m1_e2');
     expect(s.links[0].look?.curve).toBe('straight');
+    expect(s.links[0].look?.sourceSide).toBe('l');
+    expect(s.links[0].look?.targetSide).toBe('t');
+    expect(parseStudySchema(s).ok).toBe(true);
+  });
+
+  it('addLink e reconnectBranch salvano i lati di aggancio scelti (sopra, sinistra, sotto, destra)', () => {
+    const s = sampleSchema('m2', 'Digital Humanities', 'free_canvas', ['Titolo', 'Informatica', 'Busa']);
+    addLink('m2_e0', 'm2_e2', undefined, { sourceSide: 'b', targetSide: 'l' })(s);
+    expect(s.links[0].look?.sourceSide).toBe('b');
+    expect(s.links[0].look?.targetSide).toBe('l');
+
+    // Sposta l'aggancio del ramo m2_e0 -> m2_e1 in alto (t) invece che a destra
+    reconnectBranch('m2_e1', 'm2_e0', 'm2_e1', { sourceSide: 'l', targetSide: 't' })(s);
+    expect(s.elements[1].parentId).toBe('m2_e0');
+    expect(s.elements[1].branchLook?.sourceSide).toBe('l');
+    expect(s.elements[1].branchLook?.targetSide).toBe('t');
+    expect(parseStudySchema(s).ok).toBe(true);
   });
 
   it('appendFromSchema accoda nuovi elementi e sorgenti con id unici e sourceIndex aggiornato', () => {

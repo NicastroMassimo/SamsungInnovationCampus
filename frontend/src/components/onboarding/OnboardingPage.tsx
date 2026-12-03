@@ -11,15 +11,19 @@ import { isBackendConfigured } from '../../api/backend-client';
 import { APP_NAME } from '../../domain/app-info';
 import { navigate } from '../../hooks/useHashRoute';
 import { useSettings } from '../../hooks/useSettings';
+import { useStyleAnalysis } from '../../hooks/useStyleAnalysis';
 import { styleProfileRepository } from '../../repositories/style-repository';
 import { createPair, readPair, setPairPart } from '../../services/example-pairs';
 import { DropZone } from '../common/DropZone';
 import { IconSpark } from '../common/Icons';
+import { MariaLogo, MariaMascot, useMascotMode } from '../common/MariaMascot';
 import { Button } from '../common/ui';
 import { WelcomeCarousel } from './WelcomeCarousel';
+import { plural } from '../../services/plural';
 
 export function OnboardingPage() {
   const { updateSettings } = useSettings();
+  const { startAnalysis } = useStyleAnalysis();
   const [step, setStep] = useState<0 | 1>(0);
   const heading = useRef<HTMLHeadingElement>(null);
 
@@ -33,15 +37,23 @@ export function OnboardingPage() {
     navigate({ page: 'chat' });
   };
 
+  // Dopo aver caricato le coppie l'onboarding non deve fermarsi a metà: avvia subito l'analisi
+  // e porta lo studente in «I miei stili», dove vede la descrizione e sceglie il tipo di schema.
+  // Senza questo passo arrivava in chat con l'avviso «manca l'analisi» e un tipo predefinito non suo.
+  const analyzeAndFinish = async () => {
+    const profile = await styleProfileRepository.getActive();
+    void startAnalysis(profile);
+    updateSettings({ onboardingDone: true });
+    navigate({ page: 'style' });
+  };
+
   if (step === 0) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-between gap-6 bg-paper px-4 py-6 text-ink sm:px-8 md:py-8">
         <header className="flex w-full max-w-6xl flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent text-accent-ink">
-              <IconSpark size={20} />
-            </span>
-            <h1 className="text-2xl font-bold tracking-tight md:text-3xl">{APP_NAME}</h1>
+          <div className="flex items-center gap-3">
+            <MariaLogo variant="icona" size={48} />
+            <h1 className="font-brand text-3xl font-bold tracking-tight text-accent md:text-4xl">{APP_NAME}</h1>
           </div>
           <p className="rounded-full border border-line bg-surface px-4 py-1.5 text-sm text-ink-soft">
             Font e colori già calibrati · Modificabili dopo in «Lettura»
@@ -65,7 +77,7 @@ export function OnboardingPage() {
   return (
     <div className="min-h-screen bg-paper text-ink">
       <div className="mx-auto flex max-w-5xl flex-col gap-6 px-4 py-8 md:px-8">
-        <ExamplesStep heading={heading} onBack={() => setStep(0)} onFinish={finish} />
+        <ExamplesStep heading={heading} onBack={() => setStep(0)} onSkip={finish} onAnalyze={() => void analyzeAndFinish()} />
       </div>
     </div>
   );
@@ -83,10 +95,21 @@ interface Pair {
 
 const emptyPair = (id: number): Pair => ({ id, source: null, schema: [], status: 'waiting' });
 
-function ExamplesStep({ heading, onBack, onFinish }: { heading: RefObject<HTMLHeadingElement>; onBack: () => void; onFinish: () => void }) {
+function ExamplesStep({
+  heading,
+  onBack,
+  onSkip,
+  onAnalyze,
+}: {
+  heading: RefObject<HTMLHeadingElement>;
+  onBack: () => void;
+  onSkip: () => void;
+  onAnalyze: () => void;
+}) {
   const [pairs, setPairs] = useState<Pair[]>([emptyPair(1)]);
   const queue = useRef<Promise<void>>(Promise.resolve());
   const backend = isBackendConfigured();
+  const { pick } = useMascotMode();
 
   const patch = (id: number, change: Partial<Pair>) => setPairs((all) => all.map((p) => (p.id === id ? { ...p, ...change } : p)));
 
@@ -123,17 +146,20 @@ function ExamplesStep({ heading, onBack, onFinish }: { heading: RefObject<HTMLHe
 
   return (
     <>
-      <header className="flex flex-col gap-3">
-        <span className="self-start rounded-full bg-accent-soft px-3.5 py-1 text-xs font-semibold uppercase tracking-wider text-accent">
-          Il passo più importante
-        </span>
-        <h1 ref={heading} tabIndex={-1} className="text-3xl font-bold tracking-tight outline-none md:text-5xl">
-          Insegna a {APP_NAME} il tuo stile
-        </h1>
-        <p className="max-w-3xl text-lg text-ink-soft">
-          Ogni studente schematizza in modo unico. Carica <strong>3–5 coppie</strong> di appunti e schemi che hai già fatto: così {APP_NAME} impara davvero la tua
-          struttura invece di generare uno schema generico.
-        </p>
+      <header className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex min-w-0 flex-1 flex-col gap-3">
+          <span className="self-start rounded-full bg-pink-badge px-3.5 py-1 text-xs font-semibold uppercase tracking-wider text-pink-badge-ink">
+            {pick('marIA ha fame dei tuoi schemi!', 'Il passo più importante')}
+          </span>
+          <h1 ref={heading} tabIndex={-1} className="text-3xl font-bold tracking-tight outline-none md:text-5xl">
+            Insegna a {APP_NAME} il tuo stile
+          </h1>
+          <p className="max-w-3xl text-lg text-ink-soft">
+            Ogni studente schematizza in modo unico. Carica <strong>3–5 coppie</strong> di appunti e schemi che hai già fatto (anche{' '}
+            <strong>foto di schemi scritti a mano</strong>): così {APP_NAME} impara davvero la tua struttura invece di generare uno schema generico.
+          </p>
+        </div>
+        <MariaMascot mood={reading ? 'mastica' : anyDone ? 'entusiasta' : 'base'} size="lg" animate={reading ? 'chew' : 'float'} />
       </header>
 
       <section className="grid gap-3 rounded-2xl border border-line bg-surface p-5 md:grid-cols-3">
@@ -146,8 +172,10 @@ function ExamplesStep({ heading, onBack, onFinish }: { heading: RefObject<HTMLHe
           <p className="text-sm text-ink-soft">Riconosce mappe, rientri, elenchi, domande-gancio e simboli che usi già.</p>
         </div>
         <div className="flex flex-col gap-1">
-          <span className="text-xs font-semibold uppercase tracking-wide text-accent">3 · Resta sul tuo dispositivo</span>
-          <p className="text-sm text-ink-soft">I file restano nel browser: puoi aggiungerli o toglierli quando vuoi.</p>
+          <span className="text-xs font-semibold uppercase tracking-wide text-accent">3 · Salvato sul tuo dispositivo</span>
+          <p className="text-sm text-ink-soft">
+            I file si salvano solo nel tuo browser. Per leggerli passano dal nostro server, che non ne tiene copia, e il loro contenuto arriva all’AI (Google Gemini).
+          </p>
         </div>
       </section>
 
@@ -171,7 +199,17 @@ function ExamplesStep({ heading, onBack, onFinish }: { heading: RefObject<HTMLHe
         </button>
       </div>
 
-      {reading && <p className="text-ink-soft">Sto leggendo i tuoi schemi… Se sono fatti di immagini, l’AI può metterci qualche minuto.</p>}
+      {reading && (
+        <div className="flex items-center gap-3 rounded-2xl border border-line bg-surface px-4 py-3 text-ink-soft">
+          <MariaMascot mood="mastica" size="xs" />
+          <p>
+            {pick(
+              'marIA sta masticando i tuoi schemi… Se sono foto o immagini, ci vorrà ancora qualche secondo.',
+              'Sto leggendo i tuoi schemi… Se sono fatti di immagini, l’AI può metterci qualche minuto.',
+            )}
+          </p>
+        </div>
+      )}
 
       <footer className="flex flex-wrap items-center justify-between gap-4 pt-2">
         <p className="text-sm text-ink-soft">Puoi aggiungere o cambiare i tuoi schemi quando vuoi in «I miei stili».</p>
@@ -179,11 +217,11 @@ function ExamplesStep({ heading, onBack, onFinish }: { heading: RefObject<HTMLHe
           <Button className="px-6 py-3" onClick={onBack} disabled={reading}>
             Indietro
           </Button>
-          <Button className="px-6 py-3" onClick={onFinish} disabled={reading}>
+          <Button className="px-6 py-3" onClick={onSkip} disabled={reading}>
             Salta per ora
           </Button>
-          <Button variant="primary" className="min-w-44 px-8 py-3" onClick={onFinish} disabled={reading || !anyDone}>
-            Inizia a studiare
+          <Button variant="primary" className="min-w-44 px-8 py-3" onClick={onAnalyze} disabled={reading || !anyDone}>
+            <IconSpark size={16} /> Analizza il mio stile
           </Button>
         </div>
       </footer>
@@ -213,11 +251,11 @@ function PairCard({
         <span className="text-sm text-accent">{loaded === 1 ? '1 file caricato' : `${loaded} file caricati`}</span>
       </div>
       <div className="grid gap-4 md:grid-cols-2">
-        <DropZone label="1. Appunti di partenza (PDF)" accept="application/pdf" files={pair.source ? [pair.source] : []} disabled={locked} onFiles={(f) => onFiles({ source: f[0] })} />
-        <DropZone label="2. Schema associato (PDF o foto)" accept="application/pdf,image/png,image/jpeg,image/webp" multiple files={pair.schema} disabled={locked} onFiles={(f) => onFiles({ schema: f })} />
+        <DropZone label="1. Appunti di partenza (PDF con testo)" accept="application/pdf" files={pair.source ? [pair.source] : []} disabled={locked} onFiles={(f) => onFiles({ source: f[0] })} />
+        <DropZone label="2. Schema associato (PDF o foto, anche scritto a mano)" accept="application/pdf,image/png,image/jpeg,image/webp" multiple files={pair.schema} disabled={locked} onFiles={(f) => onFiles({ schema: f })} />
       </div>
       {pair.status === 'reading' && <p className="text-ink-soft">Sto leggendo questa coppia…</p>}
-      {pair.status === 'done' && <p className="font-semibold text-accent">✓ Letto: {pair.found} pezzi di schema aggiunti al tuo stile.</p>}
+      {pair.status === 'done' && <p className="font-semibold text-accent">✓ Letto: {plural(pair.found ?? 0, 'pezzo di schema aggiunto', 'pezzi di schema aggiunti')} al tuo stile.</p>}
       {pair.status === 'error' && (
         <div className="flex flex-wrap items-center gap-3 rounded-lg border border-danger px-3 py-2 text-danger">
           <span className="flex-1">{pair.error}</span>

@@ -13,10 +13,11 @@
  */
 export type FontChoice = 'lexend' | 'dmsans' | 'atkinson' | 'opendyslexic' | 'system';
 export type FontSize = 'm' | 'l' | 'xl' | 'xxl';
-export type ThemeChoice = 'perla' | 'pietra' | 'ghiaccio' | 'crema' | 'chiaro' | 'azzurro' | 'scuro';
+export type ThemeChoice = 'maria' | 'perla' | 'pietra' | 'ghiaccio' | 'crema' | 'chiaro' | 'azzurro' | 'scuro';
 export type AccentChoice = 'default' | 'viola' | 'blu' | 'verde' | 'corallo' | 'ambra';
 export type UiVariant = 'a' | 'b' | 'c';
 export type RailTone = 'light' | 'dark';
+export type MascotMode = 'playful' | 'calm' | 'logo_only';
 
 export interface AppSettings {
   id: 'app';
@@ -47,6 +48,8 @@ export interface AppSettings {
   uiVariant?: UiVariant;
   /** Tonalità della barra icone laterale (`light` o `dark`), sempre commutabile dall'utente. */
   railTone?: RailTone;
+  /** Personalità e presenza della mascotte marIA: giocosa (default), sobria o solo logo. */
+  mascotMode?: MascotMode;
 }
 
 export interface UiVariantPreset {
@@ -123,7 +126,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   font: 'lexend',
   fontSize: 'm',
   spacingLevel: 35,
-  theme: 'pietra',
+  theme: 'maria',
   accent: 'default',
   reduceMotion: false,
   spellcheck: true,
@@ -132,13 +135,20 @@ export const DEFAULT_SETTINGS: AppSettings = {
   tourDone: false,
   typeSwitchGuideDone: false,
   uiVariant: 'b',
-  railTone: 'dark',
+  railTone: 'light',
+  mascotMode: 'playful',
 };
 
+export const MASCOT_MODE_OPTIONS: { value: MascotMode; label: string; description: string }[] = [
+  { value: 'playful', label: 'Giocosa', description: 'Mascotte marIA e frasi simpatiche ("ha fame di appunti", "sta masticando")' },
+  { value: 'calm', label: 'Sobria', description: 'Mascotte marIA con tono neutro e diretto' },
+  { value: 'logo_only', label: 'Solo logo', description: 'Solo il logo nella barra: nessuna illustrazione nelle pagine' },
+];
+
 export const ACCENT_OPTIONS: { value: AccentChoice; label: string; swatch: string }[] = [
-  { value: 'default', label: 'Del tema', swatch: '#5847c4' },
+  { value: 'default', label: 'Del tema', swatch: '#196edf' },
   { value: 'viola', label: 'Viola', swatch: '#5847c4' },
-  { value: 'blu', label: 'Blu', swatch: '#2b59c3' },
+  { value: 'blu', label: 'Blu', swatch: '#196edf' },
   { value: 'verde', label: 'Verde bosco', swatch: '#236b58' },
   { value: 'corallo', label: 'Corallo', swatch: '#c04b40' },
   { value: 'ambra', label: 'Ambra', swatch: '#9c5c12' },
@@ -185,6 +195,7 @@ export function spacingName(level: number): string {
 export const LEGACY_SPACING: Record<string, number> = { standard: 0, ampia: 50, molto_ampia: 100 };
 
 export const THEME_OPTIONS: { value: ThemeChoice; label: string; paper: string; ink: string }[] = [
+  { value: 'maria', label: 'marIA (crema e blu)', paper: '#fff8e5', ink: '#003f81' },
   { value: 'perla', label: 'Perla azzurra', paper: '#f3f6fa', ink: '#1a2438' },
   { value: 'pietra', label: 'Pietra neutra', paper: '#f2f3f5', ink: '#18191e' },
   { value: 'ghiaccio', label: 'Perla ghiaccio', paper: '#f4f7fb', ink: '#182235' },

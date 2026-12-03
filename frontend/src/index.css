@@ -5,6 +5,10 @@
  * tonalità della barra icone (`data-rail-tone="light" | "dark"`).
  */
 @import 'tailwindcss';
+@import '@fontsource/fredoka/400.css';
+@import '@fontsource/fredoka/500.css';
+@import '@fontsource/fredoka/600.css';
+@import '@fontsource/fredoka/700.css';
 @import '@fontsource/lexend/400.css';
 @import '@fontsource/lexend/600.css';
 @import '@fontsource/atkinson-hyperlegible/400.css';
@@ -38,11 +42,35 @@
   --color-rail-muted: var(--rail-muted);
   --color-rail-active: var(--rail-active);
   --color-rail-line: var(--rail-line);
+  --color-pink-badge: var(--pink-badge);
+  --color-pink-badge-ink: var(--pink-badge-ink);
   --font-sans: var(--app-font);
+  --font-brand: 'SimboliLogici', 'Fredoka', 'Lexend', system-ui, sans-serif;
+}
+
+/* Tema ufficiale marIA — Palette Rebecca: crema caldo + blu #196EDF + blu notte #003F81 + rosa #FFB2C9 accessibile */
+:root,
+:root[data-theme='maria'] {
+  --paper: #fff8e5;
+  --surface: #ffffff;
+  --surface-2: #f6ecd0;
+  --ink: #003f81;
+  --ink-soft: #435e82;
+  --line: #e7dcbb;
+  --accent: #196edf;
+  --accent-ink: #ffffff;
+  --accent-soft: #e6f0fe;
+  --anchor: #ffe2ec;
+  --anchor-ink: #003f81;
+  --target: #fff0c2;
+  --question: #7a4b00;
+  --danger: #c03939;
+  --pink-badge: #ffb2c9;
+  --pink-badge-ink: #003f81;
+  color-scheme: light;
 }
 
 /* Proposta A — Perla azzurra + Blu indaco (Nordic Light) */
-:root,
 :root[data-theme='perla'] {
   --paper: #f3f6fa;
   --surface: #ffffff;
@@ -244,6 +272,14 @@
   --rail-line: var(--line);
 }
 
+:root[data-theme='maria'][data-rail-tone='light'] {
+  --rail-bg: #f5ede0;
+  --rail-ink: #003f81;
+  --rail-muted: #4b6587;
+  --rail-active: #e6f0fe;
+  --rail-line: #e5d9c3;
+}
+
 :root[data-rail-tone='dark'] {
   --rail-bg: #1a1b22;
   --rail-ink: #ffffff;
@@ -254,10 +290,15 @@
 
 :root {
   --app-font: 'SimboliLogici', 'Lexend', system-ui, sans-serif;
-  --app-heading-font: var(--app-font);
+  --app-heading-font: 'SimboliLogici', 'Fredoka', 'Lexend', system-ui, sans-serif;
   --app-letter-spacing: 0.02em;
   --app-word-spacing: 0.08em;
   --app-line-height: 1.65;
+}
+
+:root:not([data-theme='maria']) {
+  --pink-badge: var(--accent-soft);
+  --pink-badge-ink: var(--accent);
 }
 
 html {
@@ -319,6 +360,51 @@ i {
   animation:
     match-in 450ms ease-out,
     match-pulse 1.6s ease-in-out 450ms 2;
+}
+
+/* Micro-animazioni morbide della mascotte marIA (spente automaticamente con "Riduci le animazioni") */
+@keyframes mascot-float {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+@keyframes mascot-chew {
+  0%,
+  100% {
+    transform: translateY(0px) rotate(0deg) scale(1);
+  }
+  25% {
+    transform: translateY(-2px) rotate(-2deg) scale(1.03, 0.97);
+  }
+  50% {
+    transform: translateY(1px) rotate(1.5deg) scale(0.98, 1.02);
+  }
+  75% {
+    transform: translateY(-2px) rotate(-1.5deg) scale(1.02, 0.98);
+  }
+}
+@keyframes mascot-pop {
+  from {
+    transform: scale(0.92);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+.mascot-float {
+  animation: mascot-float 3.4s ease-in-out infinite;
+}
+.mascot-chew {
+  animation: mascot-chew 1.1s ease-in-out infinite;
+}
+.mascot-pop {
+  animation: mascot-pop 280ms ease-out both;
 }
 
 :root[data-reduce-motion='true'] *,

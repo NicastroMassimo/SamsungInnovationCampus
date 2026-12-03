@@ -28,8 +28,9 @@
  */
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { insertIntoRichLine, RichLine } from './RichLine';
-import { adjustMarks, applyStyle, markPatch, selectionLooks, setOffsets } from '../../services/rich-text';
-import { IconImage, IconTrash } from '../common/Icons';
+import { adjustMarks, applyStyle, getOffsets, markPatch, selectionLooks, setOffsets } from '../../services/rich-text';
+import { readClipboard, writeClipboard } from '../../services/clipboard';
+import { IconCopy, IconImage, IconPaste, IconScissors, IconTrash } from '../common/Icons';
 import { getSchemaType } from '../../domain/catalog';
 import type { Look, SchemaElement, StudySchema } from '../../domain/study-schema';
 import { fontCss } from '../../domain/fonts';
@@ -145,7 +146,7 @@ export function TextEditor({ schema, apply, readOnly = false, focusedId = null, 
   const [sel, setSel] = useState<{ id: string; start: number; end: number } | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [sweeping, setSweeping] = useState(false);
-  const [copiedMsg, setCopiedMsg] = useState(false);
+  const [clipNotice, setClipNotice] = useState<string | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [zoom, stepZoom] = useZoom();
   const anchor = useRef<string | null>(null);
@@ -360,28 +361,99 @@ export function TextEditor({ schema, apply, readOnly = false, focusedId = null, 
     );
   };
 
-  /** Copia le righe selezionate (o tutto lo schema) come testo con rientri a TAB. */
-  const copySelectedLines = async () => {
-    const targets = selected.length ? elements.filter((e) => selected.includes(e.id)) : elements;
-    const plain = targets
+  const notifyClip = (msg: string) => {
+    setClipNotice(msg);
+    window.setTimeout(() => setClipNotice((cur) => (cur === msg ? null : cur)), 2000);
+  };
+
+  /** Serializza un elenco di righe come testo semplice con rientri a TAB. */
+  const serializeLines = (targets: SchemaElement[]) =>
+    targets
       .filter((e) => e.kind !== 'image')
       .map((e) => `${'\t'.repeat(Math.max(0, e.indent ?? 0))}${e.text}`)
       .join('\n');
+
+  /** Copia le lettere selezionate, oppure le righe scelte, oppure la riga attiva / tutto lo schema. */
+  const copySelectedLines = async () => {
+    const plain = part
+      ? part.el.text.slice(part.start, part.end)
+      : selected.length
+        ? serializeLines(elements.filter((e) => selected.includes(e.id)))
+        : focused && focused.kind !== 'image' && focused.text
+          ? focused.text
+          : serializeLines(elements);
     if (!plain) return;
-    try {
-      await navigator.clipboard.writeText(plain);
-    } catch {
-      const ta = document.createElement('textarea');
-      ta.value = plain;
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      ta.remove();
+    await writeClipboard(plain);
+    notifyClip('Copiato');
+  };
+
+  /** Taglia le lettere selezionate, oppure le righe selezionate, oppure la riga attiva. */
+  const cutSelection = async () => {
+    if (part) {
+      const cutText = part.el.text.slice(part.start, part.end);
+      if (!cutText) return;
+      await writeClipboard(cutText);
+      const nextText = part.el.text.slice(0, part.start) + part.el.text.slice(part.end);
+      const nextMarks = adjustMarks(part.el.text, nextText, part.el.marks) ?? [];
+      apply(updateRich(part.el.id, nextText, nextMarks));
+      setSel(null);
+      setPendingFocus({ id: part.el.id, caret: part.start });
+      notifyClip('Tagliato');
+      return;
     }
-    setCopiedMsg(true);
-    window.setTimeout(() => setCopiedMsg(false), 2000);
+    const ids = selected.length ? selected : focused ? [focused.id] : [];
+    if (!ids.length) return;
+    const plain = serializeLines(elements.filter((e) => ids.includes(e.id)));
+    if (plain) await writeClipboard(plain);
+    ids.forEach((id, i) => apply(removeElement(id), { history: i === 0 }));
+    setSelected([]);
+    notifyClip('Tagliato');
+  };
+
+  /** Incolla dal sistema (o dall'ultimo testo copiato in marIA) al cursore o come nuove righe. */
+  const pasteFromClipboard = async () => {
+    const raw = await readClipboard();
+    if (!raw) {
+      notifyClip('Nessun testo negli appunti');
+      return;
+    }
+    const lines = raw.split('\n');
+    if (lines.length === 1 && focused && focused.kind !== 'image') {
+      const box = container.current?.querySelector<HTMLElement>(`[role="textbox"][data-id="${escId(focused.id)}"]`);
+      const live = box && document.activeElement === box ? getOffsets(box) : null;
+      const start = live ? live.start : sel && sel.id === focused.id ? Math.min(sel.start, focused.text.length) : focused.text.length;
+      const end = live ? live.end : sel && sel.id === focused.id ? Math.min(sel.end, focused.text.length) : start;
+      const nextText = focused.text.slice(0, start) + lines[0] + focused.text.slice(end);
+      const nextMarks = adjustMarks(focused.text, nextText, focused.marks) ?? [];
+      apply(updateRich(focused.id, nextText, nextMarks));
+      setSel(null);
+      setPendingFocus({ id: focused.id, caret: start + lines[0].length });
+      notifyClip('Incollato');
+      return;
+    }
+    // Incolla più righe (o senza riga attiva): crea una riga per ciascuna preservando eventuali TAB iniziali
+    const parsed = lines
+      .map((line) => {
+        const match = /^(\t*)(.*)$/.exec(line);
+        return { tabs: match ? match[1].length : 0, text: match ? match[2] : line };
+      })
+      .filter((l) => l.text.length > 0);
+    if (!parsed.length) return;
+    const baseIndent = focused?.indent ?? 0;
+    let afterId: string | null = focused?.id ?? elements[elements.length - 1]?.id ?? null;
+    let lastId = '';
+    let lastLen = 0;
+    apply((d) => {
+      for (const item of parsed) {
+        const id = newId('el');
+        insertLine(afterId, { id, text: item.text }, Math.max(0, item.tabs || baseIndent))(d);
+        afterId = id;
+        lastId = id;
+        lastLen = item.text.length;
+      }
+    });
+    if (lastId) setPendingFocus({ id: lastId, caret: lastLen });
+    notifyClip('Incollato');
   };
 
   const addLine = () => {
@@ -561,8 +633,37 @@ export function TextEditor({ schema, apply, readOnly = false, focusedId = null, 
         >
           ☑
         </Tool>
-        <Tool disabled={!elements.length} active={copiedMsg} onClick={() => void copySelectedLines()} label={selected.length ? 'Copia le righe selezionate' : 'Copia tutto lo schema'}>
-          {copiedMsg ? '✓' : '📋'}
+        <Tool
+          disabled={!elements.length}
+          active={clipNotice === 'Copiato'}
+          onClick={() => void copySelectedLines()}
+          label={part ? 'Copia il testo selezionato' : selected.length ? 'Copia le righe selezionate' : 'Copia'}
+        >
+          <span className="inline-flex items-center gap-1 text-xs">
+            <IconCopy size={15} />
+            <span className="hidden sm:inline">Copia</span>
+          </span>
+        </Tool>
+        <Tool
+          disabled={!part && !selected.length && !focused}
+          active={clipNotice === 'Tagliato'}
+          onClick={() => void cutSelection()}
+          label={part ? 'Taglia il testo selezionato' : 'Taglia'}
+        >
+          <span className="inline-flex items-center gap-1 text-xs">
+            <IconScissors size={15} />
+            <span className="hidden sm:inline">Taglia</span>
+          </span>
+        </Tool>
+        <Tool
+          active={clipNotice === 'Incollato'}
+          onClick={() => void pasteFromClipboard()}
+          label="Incolla"
+        >
+          <span className="inline-flex items-center gap-1 text-xs">
+            <IconPaste size={15} />
+            <span className="hidden sm:inline">Incolla</span>
+          </span>
         </Tool>
         <Tool disabled={!selected.length && !focused} danger onClick={removeSelected} label="Elimina le righe selezionate">
           <IconTrash size={16} className="mx-auto" />
@@ -620,7 +721,7 @@ export function TextEditor({ schema, apply, readOnly = false, focusedId = null, 
             </button>
           </span>
         )}
-        <div className="w-full">
+        <div className="flex w-full flex-wrap items-center justify-between gap-2">
           <p className="text-xs text-ink-soft" aria-live="polite">
             {formatScope === 'letters'
               ? 'Il formato vale per le lettere selezionate.'
@@ -628,6 +729,11 @@ export function TextEditor({ schema, apply, readOnly = false, focusedId = null, 
                 ? `Il formato vale per ${selected.length === 1 ? 'la riga selezionata' : `le ${selected.length} righe selezionate`}.`
                 : 'Il formato vale per tutto lo schema. Trascina con il mouse su più righe (o usa ⠿) per selezionarle, oppure evidenzia alcune parole.'}
           </p>
+          {clipNotice && (
+            <span role="status" aria-live="polite" className="rounded-full bg-accent-soft px-2.5 py-0.5 text-xs font-semibold text-accent">
+              {clipNotice}
+            </span>
+          )}
         </div>
         <input
           ref={imageInput}

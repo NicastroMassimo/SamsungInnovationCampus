@@ -29,6 +29,7 @@ import {
   IconSun,
   IconTrash,
 } from '../common/Icons';
+import { MariaLogo, MariaMascot, useMascotMode } from '../common/MariaMascot';
 
 const PAGE_TITLES: Record<Route['page'], string> = {
   chat: 'Nuovo schema',
@@ -44,6 +45,7 @@ const PAGE_TITLES: Record<Route['page'], string> = {
 
 export function AppLayout({ route, children }: { route: Route; children: ReactNode }) {
   const { settings, uiVariant, updateSettings } = useSettings();
+  const { pick } = useMascotMode();
   const { job, clearJob, markRead } = useStyleAnalysis();
 
   // Sveglia Render appena si apre l'app e lo tiene attivo finché la scheda è visibile
@@ -98,9 +100,9 @@ export function AppLayout({ route, children }: { route: Route; children: ReactNo
           onClick={() => navigate({ page: 'chat' })}
           title={`${APP_NAME} — Nuovo schema`}
           aria-label={`${APP_NAME} — torna alla home`}
-          className="mb-1 flex h-11 w-11 items-center justify-center rounded-xl bg-accent font-bold text-accent-ink shadow-sm hover:opacity-90"
+          className="mb-1 flex h-12 w-12 items-center justify-center rounded-2xl transition-transform hover:scale-105"
         >
-          <span className="text-lg">m</span>
+          <MariaLogo variant="icona" size={46} />
         </button>
 
         <div className="my-1 h-px w-8 bg-rail-line" aria-hidden="true" />
@@ -153,7 +155,17 @@ export function AppLayout({ route, children }: { route: Route; children: ReactNo
 
       {/* Contenuto principale a tutto schermo */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex flex-wrap items-center gap-2 border-b border-line/70 bg-surface/80 px-5 py-2.5 backdrop-blur-sm print:hidden">
+        <header className="flex flex-wrap items-center gap-2 border-b border-line/70 bg-surface/85 px-5 py-2.5 backdrop-blur-sm print:hidden">
+          <button
+            type="button"
+            onClick={() => navigate({ page: 'chat' })}
+            className="font-brand text-xl font-bold tracking-tight text-accent hover:opacity-85"
+          >
+            {APP_NAME}
+          </button>
+          <span aria-hidden="true" className="text-line">
+            /
+          </span>
           {route.page === 'library' && route.subjectId && (
             <button
               type="button"
@@ -190,13 +202,22 @@ export function AppLayout({ route, children }: { route: Route; children: ReactNo
         >
           {job.status === 'analyzing' && (
             <>
-              <span aria-hidden="true" className="h-3 w-3 shrink-0 animate-pulse rounded-full bg-accent" />
-              <span className="text-sm font-medium">Sto analizzando i tuoi schemi… ti avviso appena pronto.</span>
+              <MariaMascot
+                mood="mastica"
+                size="xs"
+                fallback={<span aria-hidden="true" className="h-3 w-3 shrink-0 animate-pulse rounded-full bg-accent" />}
+              />
+              <span className="text-sm font-medium">
+                {pick('marIA sta masticando i tuoi schemi… ti avviso appena pronta!', 'Sto analizzando i tuoi schemi… ti avviso appena pronto.')}
+              </span>
             </>
           )}
           {job.status === 'done' && (
             <>
-              <span className="text-sm font-semibold text-accent">✓ Analisi completata!</span>
+              <MariaMascot mood="entusiasta" size="xs" />
+              <span className="text-sm font-semibold text-accent">
+                {pick('marIA è sazia! Analisi completata!', '✓ Analisi completata!')}
+              </span>
               <button
                 type="button"
                 onClick={() => navigate({ page: 'style' })}
@@ -211,6 +232,7 @@ export function AppLayout({ route, children }: { route: Route; children: ReactNo
           )}
           {job.status === 'error' && (
             <>
+              <MariaMascot mood="affamata" size="xs" />
               <span className="text-sm text-danger">Analisi non riuscita: {job.error}</span>
               <button type="button" onClick={clearJob} aria-label="Chiudi notifica" className="px-1 text-ink-soft hover:text-ink">
                 ✕

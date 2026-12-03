@@ -514,10 +514,25 @@ export const clearPositions = (): Recipe => (d) => {
 // ---------------------------------------------------------------------------
 
 export const addLink =
-  (source: string, target: string, label?: string): Recipe =>
+  (source: string, target: string, label?: string, look?: Partial<LinkLook>): Recipe =>
   (d) => {
-    if (source === target || d.links.some((l) => l.source === source && l.target === target)) return;
-    d.links.push({ id: newId('link'), source, target, ...(label ? { label } : {}) });
+    if (source === target) return;
+    const existing = d.links.find((l) => l.source === source && l.target === target);
+    if (existing) {
+      if (look) {
+        const merged = mergeLinkLook(existing.look, look);
+        if (merged) existing.look = merged;
+      }
+      return;
+    }
+    const cleanLook = look ? mergeLinkLook(undefined, look) : undefined;
+    d.links.push({
+      id: newId('link'),
+      source,
+      target,
+      ...(label ? { label } : {}),
+      ...(cleanLook ? { look: cleanLook } : {}),
+    });
   };
 
 export const removeLink =
@@ -590,9 +605,9 @@ export const setLinkLabel =
     else delete link.label;
   };
 
-/** Sposta gli estremi di una freccia esistente verso nuovi elementi (senza doverla eliminare e rifare). */
+/** Sposta gli estremi (o i lati di aggancio) di una freccia esistente senza doverla eliminare e rifare. */
 export const reconnectLink =
-  (id: string, source: string, target: string): Recipe =>
+  (id: string, source: string, target: string, look?: Partial<LinkLook>): Recipe =>
   (d) => {
     if (source === target) return;
     const link = d.links.find((l) => l.id === id);
@@ -600,6 +615,32 @@ export const reconnectLink =
     if (!d.elements.some((e) => e.id === source) || !d.elements.some((e) => e.id === target)) return;
     link.source = source;
     link.target = target;
+    if (look) {
+      const merged = mergeLinkLook(link.look, look);
+      if (merged) link.look = merged;
+      else delete link.look;
+    }
+  };
+
+/** Sposta gli estremi o i lati di aggancio di un ramo esistente, evitando cicli. */
+export const reconnectBranch =
+  (childId: string, source: string, target: string, look?: Partial<LinkLook>): Recipe =>
+  (d) => {
+    if (source === target) return;
+    if (!d.elements.some((e) => e.id === source) || !d.elements.some((e) => e.id === target)) return;
+    if (descendants(d.elements, target).has(source)) return;
+    const oldChild = d.elements[findIndex(d, childId)];
+    const inheritedLook = oldChild.branchLook;
+    if (target !== childId) {
+      oldChild.parentId = null;
+      delete oldChild.branchLook;
+    }
+    const nextChild = d.elements[findIndex(d, target)];
+    nextChild.parentId = source;
+    const baseLook = target === childId ? nextChild.branchLook : (inheritedLook ?? nextChild.branchLook);
+    const merged = look ? mergeLinkLook(baseLook, look) : baseLook;
+    if (merged) nextChild.branchLook = merged;
+    else delete nextChild.branchLook;
   };
 
 // ---------------------------------------------------------------------------

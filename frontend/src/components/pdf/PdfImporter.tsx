@@ -726,7 +726,7 @@ function UploadBox({ state, busy, onFile }: { state: UploadState; busy: boolean;
       {state.kind === 'idle' && (
         <>
           <span className="font-semibold">Trascina qui un PDF o tocca per sceglierlo</span>
-          <span className="text-sm text-ink-soft">Resta sul tuo dispositivo.</span>
+          <span className="text-sm text-ink-soft">Il PDF resta sul tuo dispositivo: all’AI arriva solo il testo che scegli.</span>
         </>
       )}
       {state.kind === 'loading' && <span className="font-semibold text-accent">{state.message}</span>}

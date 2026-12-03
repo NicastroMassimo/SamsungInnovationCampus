@@ -142,7 +142,7 @@ export function toHtml(text: string, marks: TextMark[] | undefined, unit: 'px' |
       if (!data.length) return escapeHtml(t);
       return `<span ${data.join(' ')} style="${css.join(';')}">${escapeHtml(t)}</span>`;
     })
-    .join('');
+    .join('') + (text.endsWith('\n') ? '<br>' : '');
 }
 
 /** Il formato scritto in un elemento della casella (attributi data-*). */

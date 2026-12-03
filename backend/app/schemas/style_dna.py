@@ -167,6 +167,13 @@ class CorrectTextResponse(BaseModel):
     changes: list[WordChange]
 
 
+class ExtractTextResponse(BaseModel):
+    title: str = ""
+    text: str
+    paragraphs: list[str]
+    pages: int
+
+
 class SuggestSectionsRequest(BaseModel):
     paragraphs: list[str]
     headings: Optional[list[bool]] = None          # quali paragrafi sono titoli (dal PDF)

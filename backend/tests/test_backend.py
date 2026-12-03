@@ -450,3 +450,29 @@ def test_correzione_ortografica_in_locale():
     assert body["text"] == "La rivoluzione francese.\n\nPoi Napoleone e la NATO, perché l'imperatore era stato sconfitto."
     assert {"before": "francse", "after": "francese"} in body["changes"]
     assert client.post("/api/correct-text", json={"text": "  "}).status_code == 422
+
+
+def test_trascrizione_foto_libro_in_testo(monkeypatch):
+    """Una foto valida di un libro viene trascritta in titolo e paragrafi; file non immagine o testo vuoto danno 422."""
+    png_bytes = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+    monkeypatch.setattr(
+        llm_client,
+        "extract_text_from_images",
+        lambda imgs, settings: ("La rivoluzione scientifica", ["Copernico propone il sistema eliocentrico.", "Galileo usa il cannocchiale."]),
+    )
+    ok = client.post("/api/extract-text-from-images", files=[("images", ("pagina1.png", png_bytes, "image/png"))])
+    assert ok.status_code == 200
+    body = ok.json()
+    assert body["title"] == "La rivoluzione scientifica"
+    assert body["pages"] == 1
+    assert body["paragraphs"] == ["Copernico propone il sistema eliocentrico.", "Galileo usa il cannocchiale."]
+    assert body["text"] == "Copernico propone il sistema eliocentrico.\n\nGalileo usa il cannocchiale."
+
+    # File non immagine bloccato con 422
+    bad = client.post("/api/extract-text-from-images", files=[("images", ("finto.svg", b"<svg></svg>", "image/svg+xml"))])
+    assert bad.status_code == 422
+
+    # Se Gemini non legge testo leggibile restituisce 422 chiaro
+    monkeypatch.setattr(llm_client, "extract_text_from_images", lambda imgs, settings: ("", []))
+    empty = client.post("/api/extract-text-from-images", files=[("images", ("sfocata.png", png_bytes, "image/png"))])
+    assert empty.status_code == 422
