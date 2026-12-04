@@ -68,6 +68,12 @@ describe('carosello di benvenuto', () => {
   });
 
   it('le slide vere hanno tutte un titolo, un testo e un’alternativa per le immagini', () => {
+    expect(WELCOME_SLIDES).toHaveLength(8);
+    expect(WELCOME_SLIDES.some((s) => s.id === 'chat')).toBe(false);
+    expect(WELCOME_SLIDES[0].text).toContain('oltre 15 template');
+    expect(WELCOME_SLIDES[1].title).toBe('Schematizzare fa parte dello studio');
+    expect(WELCOME_SLIDES[6].text).toContain('ambiente che più si adatta alle tue esigenze');
+    expect(WELCOME_SLIDES[7].text).toContain('visualizzazione a schermo intero');
     for (const s of WELCOME_SLIDES) {
       expect(s.title && s.text).toBeTruthy();
       if (s.media && s.media.kind !== 'figures') expect(s.media.alt.length).toBeGreaterThan(10);

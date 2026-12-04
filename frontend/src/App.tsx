@@ -22,19 +22,25 @@ export default function App() {
 
   useEffect(() => {
     if (!loaded || ready) return;
+    let active = true;
     void (async () => {
       try {
-        const [schemas, profile] = await Promise.all([schemaRepository.list(), styleProfileRepository.getActive()]);
+        const [schemas, profile] = await Promise.all([schemaRepository.list(), styleProfileRepository.getActiveReadOnly()]);
+        if (!active) return;
         if (!settings.onboardingDone) {
-          if (isExistingUser(schemas.length, profile)) updateSettings({ onboardingDone: true });
+          if (profile && isExistingUser(schemas.length, profile)) updateSettings({ onboardingDone: true });
           else navigate({ page: 'onboarding' });
         }
       } catch {
-        /* se IndexedDB non risponde, apriamo comunque l'app senza schermata bianca */
+        /* se IndexedDB non risponde, mostriamo comunque il carosello se la presentazione non è ancora fatta */
+        if (active && !settings.onboardingDone) navigate({ page: 'onboarding' });
       } finally {
-        setReady(true);
+        if (active) setReady(true);
       }
     })();
+    return () => {
+      active = false;
+    };
   }, [loaded, ready, settings.onboardingDone, updateSettings]);
 
   if (!ready) return null;

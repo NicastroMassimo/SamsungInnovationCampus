@@ -46,7 +46,10 @@ describe('Miglioramenti dalla prova con Maria', () => {
     expect(DEFAULT_SETTINGS.theme).toBe('maria');
     expect(DEFAULT_SETTINGS.railTone).toBe('light');
     expect(DEFAULT_SETTINGS.mascotMode).toBe('playful');
+    expect(UI_VARIANTS.b.theme).toBe('maria');
+    expect(UI_VARIANTS.b.railTone).toBe('light');
     expect(UI_VARIANTS.b.font).toBe('lexend');
+    expect(UI_VARIANTS.b.welcomeLayout).toBe('spatial');
   });
 
   it('toggleList su una riga vuota inserisce subito il pallino o il numero', () => {

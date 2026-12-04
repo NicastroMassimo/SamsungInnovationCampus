@@ -12,8 +12,6 @@
  * Per aggiungere un video: `media: { kind: 'video', src: 'benvenuto/x.mp4', poster: 'benvenuto/x.webp' }`.
  * I video partono solo con un clic, senza audio.
  *
- * La seconda slide parla degli schemi di UNA studentessa (vedi CLAUDE.md, sezione 2): per questo
- * li presenta come "uno dei casi che abbiamo studiato", non come regola generale.
  * `figures` (numeri grandi) è disponibile ma al momento non è usato.
  */
 export type SlideMedia =
@@ -38,17 +36,17 @@ export const WELCOME_SLIDES: WelcomeSlide[] = [
     section: 'problema',
     title: 'Ogni studente studia a modo suo',
     text:
-      'Molti studenti universitari con DSA si costruiscono schemi personali: a rientri, a elenco, a mappa, con domande o con frasi quasi intere. ' +
-      'Gli strumenti più diffusi propongono invece a tutti la stessa mappa a riquadri e frecce.',
+      'Ognuno ha il proprio metodo per creare schemi efficaci: mappe concettuali, diagrammi, elenchi puntati.\n' +
+      'In marIA hai a disposizione oltre 15 template da cui puoi scegliere.',
     media: { kind: 'image', src: 'benvenuto/tipi-di-schema.webp', alt: 'Esempi di schemi diversi: pagina a rientri, elenco puntato, elenco numerato, schema a graffe, appunti Cornell.' },
   },
   {
     id: 'costruire',
     section: 'problema',
-    title: 'Fare lo schema è già studiare',
+    title: 'Schematizzare fa parte dello studio',
     text:
-      'Prepararlo da zero richiede molto tempo; riceverlo generico e già pronto toglie la parte in cui si impara. ' +
-      'Lo schema migliore rispecchia le parole, la lunghezza e la struttura con cui studi davvero.',
+      'Uno schema generico e non personalizzabile non contribuisce alla memorizzazione e all’apprendimento. ' +
+      'Lo schema migliore è quello che rispecchia il tuo stile.',
   },
   {
     id: 'stile',
@@ -56,18 +54,6 @@ export const WELCOME_SLIDES: WelcomeSlide[] = [
     title: 'Lo stile è il cuore di marIA',
     text: 'Carica 3–5 schemi che hai già fatto, insieme agli appunti da cui li hai ricavati: marIA impara quante parole tieni, come le disponi e che struttura preferisci.',
     media: { kind: 'image', src: 'benvenuto/insegna-lo-stile.webp', alt: 'La schermata per caricare le coppie: fonte di partenza e schema associato.' },
-  },
-  {
-    id: 'chat',
-    section: 'app',
-    title: 'Dal testo allo schema, in un attimo',
-    text: 'Incolla i tuoi appunti o allega un PDF: marIA riconosce la materia, prepara una proposta nel tuo stile e la salva subito sul tuo dispositivo.',
-    media: {
-      kind: 'animation',
-      src: 'benvenuto/chat-allo-schema.webp',
-      still: 'benvenuto/chat-allo-schema-fermo.webp',
-      alt: 'Nella chat si incolla un testo sulla fotosintesi; dopo pochi secondi compare la mappa mentale, salvata nella materia Biologia.',
-    },
   },
   {
     id: 'modifica',
@@ -99,14 +85,16 @@ export const WELCOME_SLIDES: WelcomeSlide[] = [
     id: 'lettura',
     section: 'app',
     title: 'Leggi come ti è più comodo',
-    text: 'Sfondo, carattere e spaziatura li scegli tu, provandoli subito su un testo di prova. Non esiste una scelta giusta per tutti.',
+    text: 'Sfondo, carattere e spaziatura li scegli tu, così puoi creare l’ambiente che più si adatta alle tue esigenze.',
     media: { kind: 'image', src: 'benvenuto/lettura.webp', alt: 'La schermata del comfort di lettura: sfondi, caratteri e spaziatura con un testo di prova.' },
   },
   {
     id: 'concentrati',
     section: 'app',
     title: 'Tutto lo schermo per studiare',
-    text: 'A schermo intero resta solo lo schema. I tuoi schemi stanno sul tuo dispositivo, divisi per materia, e si aprono anche senza connessione.',
+    text:
+      'Puoi navigare nello schema con la visualizzazione a schermo intero.\n' +
+      'I tuoi schemi sono salvati sul tuo dispositivo, divisi per materia e sono disponibili offline.',
     media: { kind: 'image', src: 'benvenuto/schermo-intero.webp', alt: 'Una mappa sulla fotosintesi a schermo intero, con i comandi piccoli ai bordi.' },
   },
 ];

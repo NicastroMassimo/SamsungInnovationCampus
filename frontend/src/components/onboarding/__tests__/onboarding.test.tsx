@@ -1,9 +1,13 @@
 /** Presentazione iniziale semplificata (2 passi: carosello ampio → insegna lo stile, senza step 02/03). */
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import App from '../../../App';
 import { createStyleProfile } from '../../../domain/style-dna';
+import { ChatProvider } from '../../../hooks/useChat';
 import { parseHash } from '../../../hooks/useHashRoute';
 import { SettingsProvider } from '../../../hooks/useSettings';
+import { StyleAnalysisProvider } from '../../../hooks/useStyleAnalysis';
+import { db } from '../../../repositories/db';
 import { settingsRepository, styleProfileRepository } from '../../../repositories/style-repository';
 import { isExistingUser } from '../../../services/onboarding';
 import { OnboardingPage } from '../OnboardingPage';
@@ -30,6 +34,27 @@ describe('a chi mostrare la presentazione', () => {
 
   it('ha un suo indirizzo, per poterla rivedere', () => {
     expect(parseHash('#/benvenuto')).toEqual({ page: 'onboarding' });
+  });
+
+  it('al primissimo avvio apre subito il carosello iniziale con tema e font marIA', async () => {
+    await Promise.all([db.schemas.clear(), db.styleProfiles.clear(), db.settings.clear()]);
+    window.location.hash = '';
+    render(
+      <SettingsProvider>
+        <StyleAnalysisProvider>
+          <ChatProvider>
+            <App />
+          </ChatProvider>
+        </StyleAnalysisProvider>
+      </SettingsProvider>,
+    );
+
+    await screen.findByRole('heading', { level: 2, name: 'Ogni studente studia a modo suo' });
+    expect(window.location.hash).toBe('#/benvenuto');
+    expect(document.documentElement.dataset.theme).toBe('maria');
+    expect(document.documentElement.dataset.railTone).toBe('light');
+    expect(document.documentElement.style.getPropertyValue('--app-font')).toContain('Lexend');
+    expect(document.documentElement.style.getPropertyValue('--app-heading-font')).toContain('Fredoka');
   });
 });
 

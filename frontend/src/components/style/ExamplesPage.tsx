@@ -131,7 +131,7 @@ export function ExamplesPage() {
           <div className="flex min-w-0 flex-1 flex-col gap-2">
             <h1 className="text-3xl font-bold md:text-4xl">Appunti e schemi caricati</h1>
             <p className="text-ink-soft">
-              Carica <strong>3–5 coppie</strong> di appunti e schema già fatto (anche <strong>foto di schemi scritti a mano</strong>): così marIA impara davvero come studi. I file si salvano solo nel tuo browser; per leggerli passano dal nostro server, che non ne tiene copia, e il loro contenuto arriva all’AI (Google Gemini).
+              Carica <strong>3–5 coppie</strong> di appunti e schema già fatto (anche <strong>foto di schemi scritti a mano</strong>): così marIA impara davvero come studi.
             </p>
           </div>
           <MariaMascot mood={headerMood} size="lg" animate={headerMood === 'mastica' ? 'chew' : 'float'} />

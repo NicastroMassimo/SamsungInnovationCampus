@@ -80,15 +80,15 @@ export const UI_VARIANTS: Record<UiVariant, UiVariantPreset> = {
   },
   b: {
     id: 'b',
-    name: 'Obsidian Focus',
-    shortLabel: 'Proposta B',
-    description: 'Pietra neutra · Font Lexend · Barra icone scura · Editor normale pulito',
-    theme: 'pietra',
+    name: 'marIA',
+    shortLabel: 'marIA',
+    description: 'Crema caldo e blu marIA · Font Fredoka + Lexend · Barra icone chiara',
+    theme: 'maria',
     font: 'lexend',
-    headingFontCss: "'SimboliLogici', 'Lexend', system-ui, sans-serif",
-    railTone: 'dark',
+    headingFontCss: "'SimboliLogici', 'Fredoka', 'Lexend', system-ui, sans-serif",
+    railTone: 'light',
     autoFullScreenEditor: false,
-    welcomeLayout: 'split',
+    welcomeLayout: 'spatial',
   },
   c: {
     id: 'c',
@@ -110,14 +110,12 @@ export function isUiVariant(v: unknown): v is UiVariant {
   return v === 'a' || v === 'b' || v === 'c';
 }
 
-/** Legge la variante richiesta da URL (`?ui=a|b|c`) o variabile d'ambiente Vercel (`VITE_DEFAULT_UI_VARIANT`). */
+/** Legge la variante richiesta esplicitamente via URL (`?ui=a|b|c`). Di default si usa sempre lo stile marIA. */
 export function resolveRequestedUiVariant(): UiVariant | undefined {
   if (typeof window !== 'undefined') {
     const param = new URLSearchParams(window.location.search).get('ui')?.toLowerCase();
     if (isUiVariant(param)) return param;
   }
-  const envVal = (import.meta.env.VITE_DEFAULT_UI_VARIANT as string | undefined)?.toLowerCase();
-  if (isUiVariant(envVal)) return envVal;
   return undefined;
 }
 

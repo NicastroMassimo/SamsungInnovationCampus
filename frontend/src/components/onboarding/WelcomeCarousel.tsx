@@ -27,8 +27,8 @@ function useReducedMotion(): boolean {
 }
 
 export function WelcomeCarousel({ slides = WELCOME_SLIDES }: { slides?: WelcomeSlide[] }) {
-  const { uiVariant } = useSettings();
-  const isSplit = UI_VARIANTS[uiVariant].welcomeLayout === 'split';
+  const { settings, uiVariant } = useSettings();
+  const isSplit = settings.theme !== 'maria' && UI_VARIANTS[uiVariant].welcomeLayout === 'split';
   const [index, setIndex] = useState(0);
   const swipeStart = useRef<number | null>(null);
   const slide = slides[index];
@@ -82,7 +82,7 @@ export function WelcomeCarousel({ slides = WELCOME_SLIDES }: { slides?: WelcomeS
                   {slide.section === 'problema' ? 'Il problema' : <>Cosa fa <span className="normal-case">{APP_NAME}</span></>}
                 </span>
                 <h2 className="text-3xl font-bold leading-tight md:text-4xl">{slide.title}</h2>
-                <p className="text-lg leading-relaxed text-[#cfd2df]">{slide.text}</p>
+                <p className="whitespace-pre-line text-lg leading-relaxed text-[#cfd2df]">{slide.text}</p>
               </div>
               <div className="flex items-center justify-center bg-paper p-6 md:p-8">
                 <Media media={slide.media} />
@@ -106,7 +106,7 @@ export function WelcomeCarousel({ slides = WELCOME_SLIDES }: { slides?: WelcomeS
                   )}
                 </span>
                 <h2 className={`font-bold leading-tight ${slide.media ? 'text-2xl md:text-3xl' : 'text-3xl md:text-5xl'}`}>{slide.title}</h2>
-                <p className={`leading-relaxed text-ink-soft ${slide.media ? 'text-lg' : 'text-xl md:text-2xl'}`}>{slide.text}</p>
+                <p className={`whitespace-pre-line leading-relaxed text-ink-soft ${slide.media ? 'text-lg' : 'text-xl md:text-2xl'}`}>{slide.text}</p>
               </div>
             </>
           )}

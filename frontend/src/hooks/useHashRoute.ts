@@ -83,8 +83,13 @@ export function routeToHash(route: Route): string {
   }
 }
 
+const routeListeners = new Set<() => void>();
+
 export function navigate(route: Route) {
-  window.location.hash = routeToHash(route);
+  const next = routeToHash(route);
+  if (window.location.hash !== next) window.location.hash = next;
+  // Aggiorna subito i componenti in ascolto senza aspettare l'evento asincrono `hashchange`
+  routeListeners.forEach((fn) => fn());
 }
 
 export function useHashRoute(): Route {
@@ -96,7 +101,11 @@ export function useHashRoute(): Route {
       setRoute(parseHash(window.location.hash));
     };
     window.addEventListener('hashchange', onChange);
-    return () => window.removeEventListener('hashchange', onChange);
+    routeListeners.add(onChange);
+    return () => {
+      window.removeEventListener('hashchange', onChange);
+      routeListeners.delete(onChange);
+    };
   }, []);
   return route;
 }
