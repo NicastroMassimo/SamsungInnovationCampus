@@ -1,0 +1,478 @@
+/*
+ * STILI GLOBALI, TEMI DSA E VARIANTI UI (A · B · C)
+ * -------------------------------------------------
+ * I colori sono token CSS che cambiano in base al tema (`data-theme`) e alla
+ * tonalità della barra icone (`data-rail-tone="light" | "dark"`).
+ */
+@import 'tailwindcss';
+@import '@fontsource/fredoka/400.css';
+@import '@fontsource/fredoka/500.css';
+@import '@fontsource/fredoka/600.css';
+@import '@fontsource/fredoka/700.css';
+@import '@fontsource/lexend/400.css';
+@import '@fontsource/lexend/600.css';
+@import '@fontsource/atkinson-hyperlegible/400.css';
+@import '@fontsource/atkinson-hyperlegible/700.css';
+@import '@fontsource/opendyslexic/400.css';
+@import '@fontsource/opendyslexic/700.css';
+
+@font-face {
+  font-family: 'SimboliLogici';
+  src: local('Roboto'), local('Noto Sans Math'), local('Noto Sans'), local('Segoe UI'), local('DejaVu Sans'), local('Arial');
+  unicode-range: U+2190-21FF, U+2200-22FF, U+2260;
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-anchor: var(--anchor);
+  --color-anchor-ink: var(--anchor-ink);
+  --color-target: var(--target);
+  --color-question: var(--question);
+  --color-danger: var(--danger);
+  --color-rail: var(--rail-bg);
+  --color-rail-ink: var(--rail-ink);
+  --color-rail-muted: var(--rail-muted);
+  --color-rail-active: var(--rail-active);
+  --color-rail-line: var(--rail-line);
+  --color-pink-badge: var(--pink-badge);
+  --color-pink-badge-ink: var(--pink-badge-ink);
+  --font-sans: var(--app-font);
+  --font-brand: 'SimboliLogici', 'Fredoka', 'Lexend', system-ui, sans-serif;
+}
+
+/* Tema ufficiale marIA — Palette Rebecca: crema caldo + blu #196EDF + blu notte #003F81 + rosa #FFB2C9 accessibile */
+:root,
+:root[data-theme='maria'] {
+  --paper: #fff8e5;
+  --surface: #ffffff;
+  --surface-2: #f6ecd0;
+  --ink: #003f81;
+  --ink-soft: #435e82;
+  --line: #e7dcbb;
+  --accent: #196edf;
+  --accent-ink: #ffffff;
+  --accent-soft: #e6f0fe;
+  --anchor: #ffe2ec;
+  --anchor-ink: #003f81;
+  --target: #fff0c2;
+  --question: #7a4b00;
+  --danger: #c03939;
+  --pink-badge: #ffb2c9;
+  --pink-badge-ink: #003f81;
+  color-scheme: light;
+}
+
+/* Proposta A — Perla azzurra + Blu indaco (Nordic Light) */
+:root[data-theme='perla'] {
+  --paper: #f3f6fa;
+  --surface: #ffffff;
+  --surface-2: #e7edf6;
+  --ink: #1a2438;
+  --ink-soft: #5a667e;
+  --line: #dce4f0;
+  --accent: #3456c6;
+  --accent-ink: #ffffff;
+  --accent-soft: #e9eefd;
+  --anchor: #e5edfc;
+  --anchor-ink: #243f99;
+  --target: #fff7df;
+  --question: #7b5100;
+  --danger: #b53838;
+  color-scheme: light;
+}
+
+/* Proposta B — Pietra neutra + Viola indaco (Obsidian Focus) */
+:root[data-theme='pietra'] {
+  --paper: #f2f3f5;
+  --surface: #ffffff;
+  --surface-2: #e8eaef;
+  --ink: #18191e;
+  --ink-soft: #606370;
+  --line: #e1e3ea;
+  --accent: #5847c4;
+  --accent-ink: #ffffff;
+  --accent-soft: #efedfb;
+  --anchor: #ebe8fa;
+  --anchor-ink: #403299;
+  --target: #fef4e0;
+  --question: #7c4f00;
+  --danger: #b63b3b;
+  color-scheme: light;
+}
+
+/* Proposta C — Perla ghiaccio + Blu ardesia (Focus Full-Screen) */
+:root[data-theme='ghiaccio'] {
+  --paper: #f4f7fb;
+  --surface: #ffffff;
+  --surface-2: #e6edf7;
+  --ink: #182235;
+  --ink-soft: #59667e;
+  --line: #dae3f0;
+  --accent: #2952b3;
+  --accent-ink: #ffffff;
+  --accent-soft: #e8effd;
+  --anchor: #e2ecfc;
+  --anchor-ink: #1f3e8c;
+  --target: #fff7df;
+  --question: #7c5200;
+  --danger: #b23a3a;
+  color-scheme: light;
+}
+
+/* Temi classici DSA mantenuti per piena compatibilità */
+:root[data-theme='crema'] {
+  --paper: #f3efe5;
+  --surface: #fffcf4;
+  --surface-2: #efe7d6;
+  --ink: #2b2925;
+  --ink-soft: #5c564b;
+  --line: #d8ccb4;
+  --accent: #2f5d62;
+  --accent-ink: #ffffff;
+  --accent-soft: #dceae9;
+  --anchor: #e1ecee;
+  --anchor-ink: #1f4a4f;
+  --target: #fbf0d6;
+  --question: #8a5300;
+  --danger: #a33a2c;
+  color-scheme: light;
+}
+
+:root[data-theme='chiaro'] {
+  --paper: #fafafa;
+  --surface: #ffffff;
+  --surface-2: #e8eaee;
+  --ink: #1f2328;
+  --ink-soft: #545b66;
+  --line: #d0d5dc;
+  --accent: #2c5a8a;
+  --accent-ink: #ffffff;
+  --accent-soft: #dde8f4;
+  --anchor: #e3edf8;
+  --anchor-ink: #1d4470;
+  --target: #fdf3dc;
+  --question: #87520a;
+  --danger: #a3302a;
+  color-scheme: light;
+}
+
+:root[data-theme='azzurro'] {
+  --paper: #e6f0f5;
+  --surface: #f6fafc;
+  --surface-2: #d6e5ed;
+  --ink: #1f2a30;
+  --ink-soft: #4b5c66;
+  --line: #b9cfdb;
+  --accent: #245e78;
+  --accent-ink: #ffffff;
+  --accent-soft: #d2e6ef;
+  --anchor: #d5e8f0;
+  --anchor-ink: #1a4c61;
+  --target: #f8eed6;
+  --question: #81500c;
+  --danger: #9f3328;
+  color-scheme: light;
+}
+
+:root[data-theme='scuro'] {
+  --paper: #1e1e24;
+  --surface: #26292d;
+  --surface-2: #31353a;
+  --ink: #e9e4d8;
+  --ink-soft: #b3ad9f;
+  --line: #474c53;
+  --accent: #7fb7bd;
+  --accent-ink: #13282a;
+  --accent-soft: #2f4446;
+  --anchor: #2b3d40;
+  --anchor-ink: #bfe1e4;
+  --target: #3d3526;
+  --question: #f0c070;
+  --danger: #f08a7c;
+  color-scheme: dark;
+}
+
+/* Colori d'accento personalizzabili dall'utente in Lettura e aspetto */
+:root[data-accent='viola'] {
+  --accent: #5847c4;
+  --accent-ink: #ffffff;
+  --accent-soft: #efedfb;
+  --anchor: #ebe8fa;
+  --anchor-ink: #403299;
+}
+:root[data-accent='blu'] {
+  --accent: #2b59c3;
+  --accent-ink: #ffffff;
+  --accent-soft: #e7eefc;
+  --anchor: #e3ecfc;
+  --anchor-ink: #1e3f8f;
+}
+:root[data-accent='verde'] {
+  --accent: #236b58;
+  --accent-ink: #ffffff;
+  --accent-soft: #e2f2ed;
+  --anchor: #dceee8;
+  --anchor-ink: #184f40;
+}
+:root[data-accent='corallo'] {
+  --accent: #b8443a;
+  --accent-ink: #ffffff;
+  --accent-soft: #fbeae8;
+  --anchor: #f8e3e0;
+  --anchor-ink: #8a2d25;
+}
+:root[data-accent='ambra'] {
+  --accent: #9c5c12;
+  --accent-ink: #ffffff;
+  --accent-soft: #fbf0df;
+  --anchor: #f7e8d2;
+  --anchor-ink: #724209;
+}
+:root[data-theme='scuro'][data-accent='viola'] {
+  --accent: #9d90f0;
+  --accent-ink: #16132b;
+  --accent-soft: #2e294a;
+}
+:root[data-theme='scuro'][data-accent='blu'] {
+  --accent: #7da6ff;
+  --accent-ink: #101d3b;
+  --accent-soft: #23314d;
+}
+:root[data-theme='scuro'][data-accent='verde'] {
+  --accent: #6ec9b1;
+  --accent-ink: #0e2922;
+  --accent-soft: #1f3c35;
+}
+:root[data-theme='scuro'][data-accent='corallo'] {
+  --accent: #f2948a;
+  --accent-ink: #331310;
+  --accent-soft: #472623;
+}
+:root[data-theme='scuro'][data-accent='ambra'] {
+  --accent: #eab267;
+  --accent-ink: #2e1b06;
+  --accent-soft: #42311d;
+}
+
+/* Tonalità della Icon Rail (sempre commutabile Chiara ↔ Scura) */
+:root,
+:root[data-rail-tone='light'] {
+  --rail-bg: var(--surface);
+  --rail-ink: var(--accent);
+  --rail-muted: var(--ink-soft);
+  --rail-active: var(--accent-soft);
+  --rail-line: var(--line);
+}
+
+:root[data-theme='maria'][data-rail-tone='light'] {
+  --rail-bg: #f5ede0;
+  --rail-ink: #003f81;
+  --rail-muted: #4b6587;
+  --rail-active: #e6f0fe;
+  --rail-line: #e5d9c3;
+}
+
+:root[data-rail-tone='dark'] {
+  --rail-bg: #1a1b22;
+  --rail-ink: #ffffff;
+  --rail-muted: #9a9dac;
+  --rail-active: #2e303c;
+  --rail-line: #2d2f3a;
+}
+
+:root {
+  --app-font: 'SimboliLogici', 'Lexend', system-ui, sans-serif;
+  --app-heading-font: 'SimboliLogici', 'Fredoka', 'Lexend', system-ui, sans-serif;
+  --app-letter-spacing: 0.02em;
+  --app-word-spacing: 0.08em;
+  --app-line-height: 1.65;
+}
+
+:root:not([data-theme='maria']) {
+  --pink-badge: var(--accent-soft);
+  --pink-badge-ink: var(--accent);
+}
+
+html {
+  background: var(--paper);
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--app-font);
+  letter-spacing: var(--app-letter-spacing);
+  word-spacing: var(--app-word-spacing);
+  line-height: var(--app-line-height);
+  text-align: left;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--app-heading-font);
+}
+
+/* Nessun corsivo nell'app (difficile da leggere per molti studenti DSA) */
+em,
+i {
+  font-style: normal;
+  font-weight: 600;
+}
+
+/* Focus sempre ben visibile per tastiera (WCAG 2.4.7) */
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+@keyframes match-in {
+  from {
+    transform: scale(0.98);
+    opacity: 0.6;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+@keyframes match-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 35%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 8px color-mix(in srgb, var(--accent) 0%, transparent);
+  }
+}
+.match-glow {
+  animation:
+    match-in 450ms ease-out,
+    match-pulse 1.6s ease-in-out 450ms 2;
+}
+
+/* Micro-animazioni morbide della mascotte marIA (spente automaticamente con "Riduci le animazioni") */
+@keyframes mascot-float {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+@keyframes mascot-chew {
+  0%,
+  100% {
+    transform: translateY(0px) rotate(0deg) scale(1);
+  }
+  25% {
+    transform: translateY(-2px) rotate(-2deg) scale(1.03, 0.97);
+  }
+  50% {
+    transform: translateY(1px) rotate(1.5deg) scale(0.98, 1.02);
+  }
+  75% {
+    transform: translateY(-2px) rotate(-1.5deg) scale(1.02, 0.98);
+  }
+}
+@keyframes mascot-pop {
+  from {
+    transform: scale(0.92);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+.mascot-float {
+  animation: mascot-float 3.4s ease-in-out infinite;
+}
+.mascot-chew {
+  animation: mascot-chew 1.1s ease-in-out infinite;
+}
+.mascot-pop {
+  animation: mascot-pop 280ms ease-out both;
+}
+
+:root[data-reduce-motion='true'] *,
+:root[data-reduce-motion='true'] *::before,
+:root[data-reduce-motion='true'] *::after {
+  transition: none !important;
+  animation: none !important;
+  scroll-behavior: auto !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+.react-flow {
+  --xy-background-color: var(--paper);
+  --xy-edge-stroke: var(--ink-soft);
+  --xy-edge-stroke-selected: var(--accent);
+  --xy-edge-label-background-color: var(--surface);
+  --xy-edge-label-color: var(--ink);
+  --xy-controls-button-background-color: var(--surface);
+  --xy-controls-button-color: var(--ink);
+  --xy-controls-button-border-color: var(--line);
+  --xy-controls-button-background-color-hover: var(--surface-2);
+  --xy-attribution-background-color: transparent;
+}
+.graph-controls .react-flow__controls-button {
+  width: 36px;
+  height: 36px;
+}
+.graph-controls .react-flow__controls-button svg {
+  max-width: 16px;
+  max-height: 16px;
+}
+.react-flow__edge-text {
+  font-family: var(--app-font);
+  font-size: 15px;
+}
+.react-flow__handle {
+  width: 12px;
+  height: 12px;
+  background: var(--accent);
+  border: 2px solid var(--surface);
+}
+
+.exporting .react-flow__handle,
+.exporting .react-flow__resize-control,
+.exporting .canvas-plus {
+  display: none !important;
+}
+
+/* Stampa pulita: margin: 0 su @page rimuove data/ora, URL (localhost) e titolo browser dal foglio */
+@page {
+  margin: 0;
+}
+@media print {
+  html,
+  body {
+    background: #ffffff !important;
+    margin: 0 !important;
+  }
+  body:not(.printing-map) {
+    padding: 14mm 16mm !important;
+    box-sizing: border-box;
+  }
+  .schema-page [data-line-index] {
+    break-inside: avoid;
+  }
+}

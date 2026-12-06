@@ -1,0 +1,13 @@
+# Chiavi API: mai su git
+.env
+.env.local
+
+# Ambiente Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Appunti e schemi reali degli studenti: restano sul computer
+local_data/

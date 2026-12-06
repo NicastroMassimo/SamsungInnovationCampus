@@ -1,0 +1,47 @@
+# Variabili d'ambiente e chiavi API (MAI committare su Git)
+.env
+.env.local
+
+# Virtual environment Python
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Dati grezzi privati non anonimizzati
+data/raw/
+
+#grafo grapifhy
+graphify-out/
+
+# ---------------------------------------------------------------------------
+# Repository pubblico per la giuria: solo README.md e codice.
+# Questi file restano sul computer di chi lavora al progetto, ma non vanno su git.
+# ---------------------------------------------------------------------------
+
+# Documenti di lavoro del gruppo
+RicercaDSA.md
+Specifiche.md
+Architettura_App_Mappe_Concettuali_Local_First.md
+Spiegazione_Modifiche_Architettura.md
+IdeeProjectSamsung.pdf
+risposte.txt
+docs/
+ImagesInspiration/
+
+# Istruzioni e impostazioni per gli agenti AI e per l'editor
+CLAUDE.md
+AGENTS.md
+.claude/
+.agents/
+.vscode/
+
+# Cache e file generati
+node_modules/
+frontend/dist/
+*.tsbuildinfo
+.vite/
+backend/local_data/

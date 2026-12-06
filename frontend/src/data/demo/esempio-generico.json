@@ -1,0 +1,27 @@
+{
+  "formatVersion": 2,
+  "id": "schema_demo_generico",
+  "title": "Esempio generico — Il ciclo dell'acqua",
+  "createdAt": "2026-11-12T00:00:00.000Z",
+  "updatedAt": "2026-11-12T00:00:00.000Z",
+  "schemaType": "bullet_list",
+  "mode": "draft",
+  "sources": [
+    { "text": "Il ciclo dell'acqua descrive il movimento continuo dell'acqua sulla Terra. Il calore del Sole fa evaporare l'acqua di mari, laghi e fiumi, che sale nell'atmosfera sotto forma di vapore.", "candidates": [] },
+    { "text": "Salendo, il vapore si raffredda e si condensa in minuscole gocce che formano le nuvole. Quando le gocce diventano troppo pesanti cadono al suolo come pioggia, neve o grandine: sono le precipitazioni.", "candidates": [] },
+    { "text": "Una parte dell'acqua caduta scorre in superficie e torna ai fiumi e al mare; un'altra parte penetra nel terreno e alimenta le falde sotterranee. Da lì il ciclo ricomincia.", "candidates": [] }
+  ],
+  "elements": [
+    { "id": "e1", "parentId": null, "text": "Ciclo dell'acqua", "kind": "title", "indent": 0, "origin": "copied", "sourceIndex": 0 },
+    { "id": "e2", "parentId": "e1", "text": "evaporazione", "kind": "text", "indent": 1, "origin": "rewritten", "sourceIndex": 0 },
+    { "id": "e3", "parentId": "e2", "text": "calore del Sole\tmari, laghi, fiumi", "kind": "text", "indent": 2, "origin": "copied", "sourceIndex": 0 },
+    { "id": "e4", "parentId": "e1", "text": "condensazione", "kind": "text", "indent": 1, "origin": "rewritten", "sourceIndex": 1 },
+    { "id": "e5", "parentId": "e4", "text": "vapore si raffredda\tnuvole", "kind": "text", "indent": 2, "origin": "copied", "sourceIndex": 1 },
+    { "id": "e6", "parentId": "e1", "text": "precipitazioni", "kind": "text", "indent": 1, "origin": "copied", "sourceIndex": 1 },
+    { "id": "e7", "parentId": "e6", "text": "pioggia, neve, grandine", "kind": "text", "indent": 2, "origin": "copied", "sourceIndex": 1 },
+    { "id": "e8", "parentId": "e1", "text": "(dove va l'acqua caduta?)", "kind": "question", "indent": 1, "origin": "rewritten", "sourceIndex": 2 },
+    { "id": "e9", "parentId": "e8", "text": "superficie → fiumi, mare", "kind": "text", "indent": 2, "origin": "rewritten", "sourceIndex": 2 },
+    { "id": "e10", "parentId": "e8", "text": "terreno → falde sotterranee", "kind": "text", "indent": 2, "origin": "rewritten", "sourceIndex": 2 }
+  ],
+  "links": [{ "id": "l1", "source": "e10", "target": "e2", "label": "il ciclo ricomincia" }]
+}

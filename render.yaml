@@ -1,0 +1,31 @@
+# Configurazione del backend su Render ("Blueprint": Render → New → Blueprint → questo repository).
+# Il frontend è pubblicato a parte (Vercel), con VITE_API_BASE_URL = indirizzo di questo servizio.
+#
+# Il backend non conserva dati degli studenti (stanno nel browser), quindi va bene anche
+# il piano gratuito, che a ogni riavvio cancella il disco. Si perde solo il registro dei
+# costi local_data/usage.csv. Il piano gratuito si "addormenta" dopo ~15 minuti senza
+# richieste: la prima risposta dopo una pausa richiede circa un minuto.
+#
+# Le chiavi NON vanno scritte qui: con `sync: false` Render le chiede nella dashboard.
+services:
+  - type: web
+    name: schemi-dsa-backend
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.3                 # la stessa versione con cui girano i test in locale
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash
+      - key: GEMINI_API_KEY
+        sync: false                   # segreto: si inserisce nella dashboard di Render
+      - key: CORS_ORIGINS
+        sync: false                   # indirizzo del frontend, es. https://nome-app.vercel.app (senza "/" finale)
+      - key: PRICE_INPUT_PER_MILLION
+        sync: false                   # facoltativo: solo per stimare i costi
+      - key: PRICE_OUTPUT_PER_MILLION
+        sync: false
