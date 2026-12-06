@@ -45,3 +45,4 @@ frontend/dist/
 *.tsbuildinfo
 .vite/
 backend/local_data/
+backend/experiments/

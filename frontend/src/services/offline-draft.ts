@@ -2,7 +2,7 @@
  * SCHEMA SENZA AI (quando il backend non c'è o lo studente sceglie di fare da sé)
  * -------------------------------------------------------------------------------
  * Nessuna regola automatica che "indovina" cosa tenere: le regole grammaticali
- * fisse non descrivono come gli studenti fanno gli schemi (vedi backend/experiments).
+ * fisse non descrivono come gli studenti fanno gli schemi.
  * Lo schema parte con il testo originale accanto e:
  *  - le parole che lo studente ha evidenziato sul PDF, una per riga, se ce ne sono;
  *  - altrimenti vuoto, da costruire selezionando parti del testo.

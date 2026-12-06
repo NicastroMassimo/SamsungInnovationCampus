@@ -26,7 +26,7 @@ Elio Torraj · Massimo Nicastro · Valentina Mandolfo · Davide Malloggi — Uni
 
 - **Il problema.** Ogni studente con DSA si costruisce gli schemi a modo suo: a rientri, a elenco, a mappa, con frasi intere o con poche parole. Gli strumenti più diffusi propongono invece a tutti la stessa mappa a riquadri e frecce, già pronta.
 - **La nostra idea.** marIA **impara lo stile dello studente dai suoi schemi già fatti**, gli propone uno schema nuovo in quello stile, glielo fa **correggere a mano, con un clic**, e **impara dalle correzioni**.
-- **Come l'abbiamo costruita.** Partendo dai dati veri: abbiamo misurato centinaia di righe di schemi reali di una studentessa universitaria con DSA prima di scrivere il codice, abbiamo confrontato diversi metodi su fascicoli tenuti da parte, e abbiamo fatto provare l'app. Le misure, anche quelle che hanno smentito le nostre ipotesi, sono in [Fatti ed esperimenti](#fatti-ed-esperimenti).
+- **Come l'abbiamo costruita.** Partendo dagli schemi veri di due studentesse universitarie con DSA, e facendo provare l'app a chi la userà.
 
 ---
 
@@ -35,12 +35,11 @@ Elio Torraj · Massimo Nicastro · Valentina Mandolfo · Davide Malloggi — Uni
 1. [Il problema](#il-problema)
 2. [La soluzione: marIA](#la-soluzione-maria)
 3. [Il percorso dello studente](#il-percorso-dello-studente)
-4. [Fatti ed esperimenti](#fatti-ed-esperimenti)
-5. [Accessibilità](#accessibilità)
-6. [Privacy: dove stanno i dati](#privacy-dove-stanno-i-dati)
-7. [Architettura tecnica](#architettura-tecnica)
-8. [Avviare il progetto](#avviare-il-progetto)
-9. [Limiti e prossimi passi](#limiti-e-prossimi-passi)
+4. [Accessibilità](#accessibilità)
+5. [Privacy: dove stanno i dati](#privacy-dove-stanno-i-dati)
+6. [Architettura tecnica](#architettura-tecnica)
+7. [Avviare il progetto](#avviare-il-progetto)
+8. [Limiti e prossimi passi](#limiti-e-prossimi-passi)
 
 ---
 
@@ -49,13 +48,8 @@ Elio Torraj · Massimo Nicastro · Valentina Mandolfo · Davide Malloggi — Uni
 Gli studenti con **Disturbi Specifici dell'Apprendimento** (dislessia, disortografia, discalculia…) usano spesso schemi e mappe come strumento compensativo. Ma lo schema "giusto" non è uguale per tutti.
 
 Siamo partiti da **due casi reali**, due studentesse universitarie con DSA che ci hanno dato i loro schemi:
-
-| | Caso studio 1 | Caso studio 2 |
-| :--- | :--- | :--- |
-| **Forma** | Pagina di testo con **rientri liberi**, 2–3 parole per riga | **Mappe mentali radiali** disegnate a mano |
-| **Quanto scrive** | Pochissimo: circa l'**11%** delle parole del testo | Frasi quasi complete |
-| **Da dove prende le parole** | Circa **9 su 10** sono copiate identiche dal testo | Titoli in maiuscolo, frasi riprese dal testo, frecce |
-| **Altro** | Domande tra parentesi come gancio per la memoria, pochi simboli (`+`, `=`, `→`) | Un colore per ramo |
+- la prima scrive **pochissimo**: una pagina con **rientri liberi**, due o tre parole per riga prese quasi sempre dal testo, e qualche domanda tra parentesi come gancio per la memoria;
+- la seconda disegna **mappe mentali radiali** a mano, con titoli in maiuscolo, **frasi quasi complete**, frecce e un colore per ramo.
 
 Due stili **opposti**. Un'app che impone uno dei due (o la classica mappa a riquadri) va bene al massimo per uno studente su due.
 
@@ -136,46 +130,6 @@ Gli schemi stanno in un archivio diviso per **materie** (marIA propone da sola l
 
 ---
 
-## Fatti ed esperimenti
-
-Samsung chiede che la direzione sia **sostenuta da fatti**. Queste sono le misure che hanno guidato le nostre scelte, comprese quelle che ci hanno dato torto.
-
-### Prima di scrivere il codice: misurare lo stile vero
-Abbiamo letto **7 fascicoli reali** della prima studentessa (circa 100.000 parole di appunti, 4.300 righe di schema), ricavando dai PDF le posizioni di ogni parola. Risultati principali:
-- tiene **dal 6% al 22%** delle parole del testo a seconda della materia (in media circa l'11%);
-- circa il **92%** delle parole dello schema compare identico nel testo: lo schema è una *selezione*, non una riscrittura;
-- rientri e spazi tra gruppi di parole seguono la **stessa griglia di 36 punti** (come i TAB di Word). L'app usa la stessa griglia, e lo schema scaricato in Word ha i rientri giusti.
-
-Una prima ipotesi, scritta prima di guardare i dati, descriveva il suo stile come "togliere le parole grammaticali". **Le misure l'hanno smentita**, e l'abbiamo abbandonata.
-
-### Esperimento: quali parole terrebbe la studentessa?
-Compito: dato un brano mai visto, scegliere le parole che lei terrebbe nello schema. **Due fascicoli (66 brani) tenuti da parte**: nessun metodo li ha visti prima della prova.
-
-| Metodo | Precisione | Richiamo | F1 | Parole tenute |
-| :--- | ---: | ---: | ---: | ---: |
-| Casuale, stessa quantità | 0,11 | 0,10 | 0,10 | 10% |
-| Togliere articoli, preposizioni, ausiliari (spaCy) | 0,17 | 0,92 | 0,28 | 59% |
-| Tenere solo nomi, nomi propri, numeri (spaCy) | 0,22 | 0,66 | 0,33 | 32% |
-| Classificatore sulle singole parole | 0,23 | 0,72 | 0,35 | 33% |
-| **LLM senza esempi** (Gemini) | 0,39 | 0,37 | **0,38** | 10% |
-| LLM con 30 esempi della studentessa | 0,42 | 0,35 | **0,38** | 9% |
-
-*(Nei brani di prova la studentessa tiene il 10,6% delle parole. Costo dell'intero esperimento con l'LLM: 0,11 €.)*
-
-**Cosa abbiamo imparato**
-- **Le regole grammaticali non descrivono lo stile**: tengono il 59% delle parole contro il suo 10%. Per questo marIA non usa liste di parole o regole fisse: tutto si impara dagli esempi.
-- **Un LLM fa meglio di tutti gli altri metodi**, e tiene la quantità giusta di parole.
-- **Risultato contrario alla nostra ipotesi:** dare all'LLM *molti* esempi presi da altre materie **non migliora la scelta delle parole** (differenza di F1 +0,006, intervallo al 95% da −0,014 a +0,024). L'LLM copia dagli esempi soprattutto *quanto* scrivere. Per questo nell'app **le correzioni recenti dello studente vengono mostrate per prime**, e quantità e stile vengono **misurati** e passati all'AI come numeri, invece di sperare che li deduca.
-
-Limiti dichiarati: un solo modello, 66 brani, etichette ricavate automaticamente (sottostimano tutti i metodi). Dettagli e codice per ripetere l'esperimento: [`backend/experiments/`](backend/experiments/).
-
-### Prove d'uso
-- **La prima studentessa ha provato l'app e le ha dato 9 su 10.** Ha preferito incollare il testo invece di caricare un PDF, e ha chiesto due cose che abbiamo poi realizzato: la **correzione ortografica mentre scrive** (in locale, gratuita, senza AI) e il **formato del testo anche su singole parole**.
-- **Prova completa con gli schemi di entrambe le studentesse** (2 dicembre): la descrizione dello stile è risultata precisa in tutti e due i casi, e gli schemi generati su testi nuovi somigliano ai loro (telegrafico con i TAB per la prima, titoli maiuscoli e frasi con frecce per la seconda). Tempi: circa 45 secondi per uno schema, circa 40 secondi per ogni foto di schema a mano da leggere.
-- **Costi misurati:** ogni chiamata all'AI viene registrata. Una giornata intensa di prove è costata **1,09 €**.
-
----
-
 ## Accessibilità
 
 Scelte basate sulla letteratura sui DSA e sulle linee guida WCAG:
@@ -234,8 +188,7 @@ flowchart LR
 │       └── repositories/  salvataggio locale (IndexedDB)
 ├── backend/           API FastAPI
 │   ├── app/               rotte, lettura dei PDF, misure dello stile, prompt, controllo della risposta
-│   ├── tests/             test automatici
-│   └── experiments/       esperimenti sui dati reali (i dati non sono nel repository)
+│   └── tests/             test automatici
 └── render.yaml        configurazione del backend su Render
 ```
 
@@ -280,6 +233,6 @@ Lo diciamo apertamente:
 
 **Gruppo 5 · Samsung Innovation Campus 2026 · Università di Pisa**
 
-Elio Torraj (backend, esperimenti e frontend) · Massimo Nicastro (frontend e deployment) · Valentina Mandolfo e Davide Malloggi (design e presentazione)
+Elio Torraj (backend e frontend) · Massimo Nicastro (frontend e deployment) · Valentina Mandolfo e Davide Malloggi (design e presentazione)
 
 </div>
