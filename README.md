@@ -18,7 +18,7 @@ Elio Torraj · Massimo Nicastro · Valentina Mandolfo · Davide Malloggi — Uni
 
 <img src="immagini/01-benvenuto.png" alt="La pagina di benvenuto di marIA, con il carosello che presenta il problema e l'app">
 
-> **Nota per la prova online.** Il server dell'AI è su un piano gratuito che si "addormenta" dopo 15 minuti senza richieste: la prima generazione può richiedere circa un minuto, le successive pochi secondi. Tutto il resto dell'app (editor, archivio, impostazioni) funziona subito, anche offline.
+> **Nota per la prova online.** Il server dell'AI è su un piano gratuito che si "addormenta" dopo 15 minuti senza richieste: la prima generazione può richiedere circa un minuto, le successive spesso meno. Tutto il resto dell'app (editor, archivio, impostazioni) funziona subito, anche offline.
 
 ---
 
@@ -92,7 +92,6 @@ Lo studente carica qualche coppia **testo di partenza + schema che ha già fatto
 
 <table>
 <tr>
-<td width="50%"><img src="frontend/public/benvenuto/insegna-lo-stile.webp" alt="Il caricamento delle coppie testo di partenza e schema associato"></td>
 <td width="50%"><img src="immagini/09-stili.png" alt="La pagina I miei stili, con il tipo di schema e le richieste di modifica allo stile"></td>
 </tr>
 </table>
@@ -104,7 +103,6 @@ Lo studente incolla gli appunti, allega un PDF o la **foto di una pagina del lib
 
 <table>
 <tr>
-<td width="50%"><img src="frontend/public/benvenuto/chat-allo-schema.webp" alt="Animazione: un testo sulla fotosintesi incollato nella chat diventa una mappa mentale"></td>
 <td width="50%"><img src="immagini/03-chat-risultato.png" alt="La risposta della chat: la mappa mentale sulla fotosintesi generata dall'AI, con il pulsante Apri e modifica"></td>
 </tr>
 </table>
@@ -116,7 +114,6 @@ La proposta è una **bozza**: lo studente la sistema come vuole. Sulle mappe i c
 
 <table>
 <tr>
-<td width="50%"><img src="frontend/public/benvenuto/nuovo-ramo.webp" alt="Animazione: si tocca il riquadro centrale di una mappa, si preme più e si scrive Pianeti nani nel nuovo ramo"></td>
 <td width="50%"><img src="immagini/08-pagina-a-rientri.png" alt="L'editor della pagina a rientri, con la barra compatta dei comandi"></td>
 </tr>
 </table>
@@ -126,15 +123,12 @@ La proposta è una **bozza**: lo studente la sistema come vuole. Sulle mappe i c
 ### 5. Più la usi, più ti somiglia
 Finito di correggere, «**Salva e insegna**»: marIA conta cosa è stato aggiunto, tolto, cambiato o spostato, e lo schema corretto diventa un esempio dello stile. Dalla generazione successiva l'AI lo vede **per primo**. Il ciclo *proposta → correzione → proposta migliore* è chiuso davvero, ed è verificato da un test automatico.
 
-<img src="frontend/public/benvenuto/impara-dalle-correzioni.webp" alt="Dopo Salva e insegna, marIA conferma quante modifiche ha imparato">
-
 ### 6. Studiare con calma: archivio, materie, schermo intero, tablet
 Gli schemi stanno in un archivio diviso per **materie** (marIA propone da sola la materia tra quelle già create), con preferiti, ricerca e cestino. Ogni schema si scarica in **Word, immagine o PDF**. A **schermo intero** resta solo lo schema. L'app si adatta al tablet e si installa dal browser.
 
 <table>
 <tr>
 <td width="50%"><img src="immagini/07-archivio.png" alt="L'archivio I miei schemi, con le materie e la mappa generata"></td>
-<td width="50%"><img src="frontend/public/benvenuto/schermo-intero.webp" alt="Una mappa a schermo intero, con i comandi piccoli ai bordi"></td>
 </tr>
 </table>
 
@@ -286,6 +280,6 @@ Lo diciamo apertamente:
 
 **Gruppo 5 · Samsung Innovation Campus 2026 · Università di Pisa**
 
-Elio Torraj (backend ed esperimenti) · Massimo Nicastro (frontend) · Valentina Mandolfo e Davide Malloggi (design e presentazione)
+Elio Torraj (backend, esperimenti e frontend) · Massimo Nicastro (frontend e deployment) · Valentina Mandolfo e Davide Malloggi (design e presentazione)
 
 </div>
